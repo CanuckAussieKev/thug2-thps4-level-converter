@@ -37,6 +37,7 @@ import { search, sub } from "thug2-level-converter-core/lib/re.ts";
 import { valueText } from "thug2-level-converter-core/lib/text.ts";
 import * as handEdits from "thug2-thugpro-compat/hand_edits.ts";
 import * as compat from "thug2-thugpro-compat/profile.ts";
+import * as thugproGoals from "thug2-thugpro-compat/thugpro_goals.ts";
 import * as thps4 from "./thps4.ts";
 import * as thps4Scripts from "./thps4_scripts.ts";
 import * as thugproEdits from "./thugpro_edits.ts";
@@ -102,6 +103,7 @@ export const COMPAT = {
     doorWalls: false,
     thugproNew: [] as thugproNew.NewEntry[],
     newFiles: {} as Record<string, thugproNew.FileRef>,
+    goals: { enabled: false, engineOnly: new Set<number>() } as thugproGoals.GoalSettings, // (TP-70)
 };
 
 // The compatibility profile's THPS4 data (thug2-thugpro-compat/profile.ts): "thugpro" (the default) or "none".
@@ -148,6 +150,7 @@ export function setCompat(name: string, withNew = true): void {
     for (const l of posKey?.levels ?? []) POS_KEY.add(l.toLowerCase());
     const door = profile.file("thps4_levels").door_walls as { enabled?: boolean } | undefined;
     COMPAT.doorWalls = door?.enabled === true;
+    COMPAT.goals = thugproGoals.goalSettings(profile.file("thps4_levels"));
 }
 
 // This project's own changes to THPS4's levels (`port_changes` in thug2-thugpro-compat/thugpro/thps4_levels.json -
@@ -531,6 +534,9 @@ interface Args {
 const sceneSectors = (scene4: thps4.Scene): Set<number> =>
     new Set(scene4.sectors.filter((s) => s.bone === -1 && !(s.flags & thps4.SEC_WEIGHTS)).map((s) => s.checksum));
 
+// The scripts a NeverScript text defines.
+const scriptNamesNs = (text: string): string[] => [...text.matchAll(/^script (\S+)/gm)].map((m) => m[1]!);
+
 // THUGPRO's files read this run (thugpro_new.loadFiles' cache).
 const NEW_FILES = new Map<string, Buffer | string>();
 
@@ -541,6 +547,8 @@ export function cmdConvert(args: Args): void {
     const structs = levelStructs(args.thps4);
     const thug2 = new pedsCars.Thug2Assets(args.thug2);
     const port = args.noScripts ? null : new thps4Scripts.Port(args.thps4, args.thug2);
+    // (TP-70: THUGPRO's goal scripts - read from its install; none there: ours)
+    const tpScripts = port !== null && COMPAT.goals.enabled ? thugproGoals.openThugpro(args.thugpro) : null;
     const wanted = args.levels.length ? args.levels : LEVELS;
     staging.prepareStaging(out, !args.levels.length);
     fs.mkdirSync(out, { recursive: true });
@@ -596,6 +604,7 @@ export function cmdConvert(args: Args): void {
         let extraText = "";
         let hasSetup = false;
         let hasGoals = false;
+        let goals: thugproGoals.GoalScripts | null = null;
         let stats: Map<string, number> | null = null;
         let converted: Struct[];
         let levelSources: scriptPort.Source[] = [];
@@ -629,6 +638,8 @@ export function cmdConvert(args: Args): void {
                     leftOut, // (PC-THPS4-8)
                     neverCreated: portChange("never_created", base), // (PC-THPS4-6)
                     emptyRestartScripts: portChange("empty_restart_scripts", base), // (PC-THPS4-9)
+                    // (TP-70: the pick-ups THUGPRO's goal scripts name)
+                    ...(tpScripts !== null ? { goalObjects: thugproGoals.goalNodes(tpScripts, load, port.thug2) } : {}),
                 },
             );
             ({ converted, kills, scripts: brought, text: extraText, hasSetup } = result);
@@ -714,9 +725,30 @@ export function cmdConvert(args: Args): void {
                 );
             }
             extraText += made.text;
-            // The level's goals_script (as THUGPRO's `<level>_Goals`): a multiplayer game's modes get their goals; THPS4's
-            // own single-player goals stay left out (round TPPASS2).
-            if (!new RegExp(`^script ${name}_goals\\b`, "im").test(extraText)) {
+            // The level's goals_script: THUGPRO's (TP-70: its `<level>_Goals` and the goal scripts it reaches, THUGPRO's
+            // own global ones among them - thug2-thugpro-compat/thugpro_goals.ts); without THUGPRO's, ours: a multiplayer
+            // game's modes get their goals, THPS4's own single-player goals stay left out (round TPPASS2).
+            if (tpScripts !== null) {
+                const defined = new Set([...brought.keys(), ...scriptNamesNs(extraText).map(qb.checksum)]);
+                const nodeNames = new Set(
+                    [...converted, ...moving].flatMap((n) =>
+                        n.get("Name") instanceof Name ? [(n.get("Name") as Name).value] : [],
+                    ),
+                );
+                goals = thugproGoals.goalScripts({
+                    thugpro: tpScripts,
+                    key: load,
+                    thug2: port.thug2,
+                    ours: { scripts: defined, nodes: nodeNames },
+                    engineOnly: COMPAT.goals.engineOnly,
+                });
+                if (goals !== null) {
+                    report.push(...goals.report);
+                    extraText += goals.globalsNs;
+                    hasGoals = true;
+                }
+            }
+            if (goals === null && !new RegExp(`^script ${name}_goals\\b`, "im").test(extraText)) {
                 extraText += `script ${name}_Goals {
     if InMultiplayerGame {
         add_multiplayer_mode_goals
@@ -786,6 +818,17 @@ export function cmdConvert(args: Args): void {
                 }
                 sharedReported = true;
             }
+            // (TP-70: THUGPRO's goal scripts appended - ours of the same name cut out)
+            if (goals !== null) {
+                const allNames = new Map([...goals.names, ...names]);
+                const scripts = goals.scripts;
+                fs.writeFileSync(
+                    qbPath,
+                    thugproGoals.replaceScripts(fs.readFileSync(qbPath), scripts, (d, m) =>
+                        scriptPort.appendScripts(d, m, allNames),
+                    ),
+                );
+            }
         };
 
         writeQb(text);
@@ -837,7 +880,7 @@ export function cmdConvert(args: Args): void {
         };
         if (load !== name) entry.load = load; // (TP-20: thug2-thugpro-compat/thugpro/thps4_levels.json)
         if (hasSetup) entry.setup_script = thps4Scripts.setupName(name);
-        if (hasGoals) entry.goals_script = `${name}_Goals`;
+        if (hasGoals) entry.goals_script = goals?.goalsScript ?? `${name}_Goals`;
         manifest.levels.push(entry);
     });
     portedLevels.writeManifest(path.join(out, portedLevels.MANIFEST), manifest);
