@@ -124,6 +124,26 @@ export function setCompat(name: string, withNew = true): void {
             new Map(Object.entries(profile.section("thps4_levels", s)).map(([k, v]) => [k.toLowerCase(), v])),
         ]),
     );
+    const format = profile.file("thps4_levels").collision_format as
+        | {
+              fixed_point?: boolean;
+              small_faces?: boolean;
+              large_faces?: string[];
+              camera_as_is?: string[];
+              drop?: number;
+          }
+        | undefined;
+    COLLISION.on = format !== undefined;
+    COLLISION.format =
+        format === undefined
+            ? {}
+            : { fixedPoint: format.fixed_point !== false, smallFaces: format.small_faces !== false, flagsFinal: true };
+    COLLISION.drop = format?.drop ?? 0x2000;
+    COLLISION.largeFaces = new Set((format?.large_faces ?? []).map((l) => l.toLowerCase()));
+    COLLISION.cameraAsIs = new Set((format?.camera_as_is ?? []).map((l) => l.toLowerCase()));
+    const posKey = profile.file("thps4_levels").node_position_key as { levels?: string[] } | undefined;
+    POS_KEY.clear();
+    for (const l of posKey?.levels ?? []) POS_KEY.add(l.toLowerCase());
     const door = profile.file("thps4_levels").door_walls as { enabled?: boolean } | undefined;
     COMPAT.doorWalls = door?.enabled === true;
 }
@@ -152,6 +172,55 @@ export function portChanges(rule: string, base: string): compat.Entry[] {
 
 // Whether a rule's port change applies to a level.
 export const portChange = (rule: string, base: string): boolean => portChanges(rule, base).length > 0;
+
+// TP-61: THUGPRO's THPS4 collision file (thugpro/thps4_levels.json `collision_format`, measured on the 9 shared
+// levels): exact float vertices (no fixed-point grid), small faces as THUG2's (an object with at most 256 vertices) but
+// not in the levels listed in `large_faces` (College's all large), and the face flags as THPS4's own with only the
+// camera bit inverted (as faceFlags) and `drop` taken off (THPS4's 0x2000 is on every face): every other bit kept
+// (0x1, 0x2, 0x200, 0x800, 0x4000, 0x8000, and the trigger bit on every object). Empty (as before TP-61) with
+// --compat none.
+export const COLLISION = {
+    on: false,
+    format: {} as geometry.ColFormat,
+    drop: 0x2000,
+    largeFaces: new Set<string>(),
+    cameraAsIs: new Set<string>(),
+};
+
+// The collision layout of a level (core geometry.ColFormat), and its faces' flags in THUG2's meaning.
+export function collisionFormat(base: string): geometry.ColFormat {
+    if (!COLLISION.on) return {};
+    return { ...COLLISION.format, ...(COLLISION.largeFaces.has(base.toLowerCase()) ? { smallFaces: false } : {}) };
+}
+
+// (`base`: the level - `camera_as_is` levels keep THPS4's camera bit uninverted)
+export function collisionFlags(flags: number, base = ""): number {
+    if (!COLLISION.on) return thps4.faceFlags(flags);
+    const camera = COLLISION.cameraAsIs.has(base.toLowerCase()) ? 0 : thps4.FACE_CAMERA;
+    return (flags ^ camera) & ~COLLISION.drop & 0xffff;
+}
+
+// TP-62: the levels whose nodes THUGPRO writes with THUG2's `Pos` where THPS4's own files (and the other levels) have
+// the legacy `Position` (z negated in the game: Pos = Position with z negated) - Lon, SF2, Zoo
+// (thugpro/thps4_levels.json `node_position_key`).
+export const POS_KEY = new Set<string>();
+
+export function positionAsPos(array: readonly Struct[], names: Map<number, string>, base: string): number {
+    if (!POS_KEY.has(base.toLowerCase())) return 0;
+    const pos = qb.checksum("Pos");
+    const position = qb.checksum("Position");
+    if (!names.has(pos)) names.set(pos, "Pos");
+    let changed = 0;
+    for (const node of array) {
+        node.entries = node.entries.map((entry) => {
+            const [k, v] = entry;
+            if (k === null || k.value !== position || !(v instanceof Vector) || v.values.length !== 3) return entry;
+            changed += 1;
+            return [new Name(pos), new Vector(v.kind, [v.values[0]!, v.values[1]!, -v.values[2]!])];
+        });
+    }
+    return changed;
+}
 
 // The profile's THUGPRO edits of a level (empty with --compat none).
 export const editsOf = (base: string): thugproEdits.LevelEdits => thugproEdits.levelEdits(COMPAT.edits, base);
@@ -420,7 +489,13 @@ export function convertGeometry(
     // THPS4's vertex colours are 255 = full (rgb; alpha 128 = full), levels and skies alike: halved for THUG2.
     const scene = geometry.convertScene(scene4, warnings, scene4.materials.map(thps4.toThug2Material), true);
     const converted = tex.depalettise(textures);
-    const col = geometry.convertCol(col4, keepTriggers, warnings, thps4.faceFlags);
+    const col = geometry.convertCol(
+        col4,
+        keepTriggers,
+        warnings,
+        (flags) => collisionFlags(flags, base),
+        collisionFormat(base),
+    );
     // (THPS4's materials have no z bias: the layers on other surfaces get one, or they shimmer - level_port/overlay_bias.ts)
     const biased = overlayBias.biasOverlays(scene);
     if (biased) report.push(`  ${biased} layer materials given a z bias over the surfaces under them`);
@@ -622,6 +697,8 @@ export function cmdConvert(args: Args): void {
         const animals = pedRigs.otherAnims([...converted, ...moving], names);
         const animsText = rigs.human || animals.length ? pedRigs.loadLevelAnimsNs(rigs.female > 0, animals) : "";
         pedsCars.offsetLinks(moving, converted.length);
+        const asPos = positionAsPos([...converted, ...moving], names, base); // (TP-62)
+        if (asPos) report.push(`  TP-62: ${asPos} nodes' Position written as Pos`);
         let text = nodes.nodeArrayNs(`${name}_NodeArray`, [...converted, ...moving], names, kills);
         text += pedsCars.scriptsNs(movingScripts) + extraText + netScripts + animsText;
         // (a TrickObject without its sector crashes the loader: convertScene leaves skinned sectors out)
