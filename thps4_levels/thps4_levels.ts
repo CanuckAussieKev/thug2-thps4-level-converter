@@ -35,6 +35,7 @@ import { resolveInstall } from "thug2-level-converter-core/lib/install.ts";
 import { requireNs } from "thug2-level-converter-core/lib/neverscript.ts";
 import { search, sub } from "thug2-level-converter-core/lib/re.ts";
 import { valueText } from "thug2-level-converter-core/lib/text.ts";
+import * as handEdits from "thug2-thugpro-compat/hand_edits.ts";
 import * as compat from "thug2-thugpro-compat/profile.ts";
 import * as thps4 from "./thps4.ts";
 import * as thps4Scripts from "./thps4_scripts.ts";
@@ -138,6 +139,7 @@ export function setCompat(name: string, withNew = true): void {
         format === undefined
             ? {}
             : { fixedPoint: format.fixed_point !== false, smallFaces: format.small_faces !== false, flagsFinal: true };
+    COLLISION.edits = profile.section("thps4_levels", "hand_edits");
     COLLISION.drop = format?.drop ?? 0x2000;
     COLLISION.largeFaces = new Set((format?.large_faces ?? []).map((l) => l.toLowerCase()));
     COLLISION.cameraAsIs = new Set((format?.camera_as_is ?? []).map((l) => l.toLowerCase()));
@@ -185,6 +187,7 @@ export const COLLISION = {
     drop: 0x2000,
     largeFaces: new Set<string>(),
     cameraAsIs: new Set<string>(),
+    edits: {} as Record<string, unknown>, // TP-37 / 38 / 39: hand_edits by level (hand_edits.levelColEdits)
 };
 
 // The collision layout of a level (core geometry.ColFormat), and its faces' flags in THUG2's meaning.
@@ -489,13 +492,20 @@ export function convertGeometry(
     // THPS4's vertex colours are 255 = full (rgb; alpha 128 = full), levels and skies alike: halved for THUG2.
     const scene = geometry.convertScene(scene4, warnings, scene4.materials.map(thps4.toThug2Material), true);
     const converted = tex.depalettise(textures);
-    const col = geometry.convertCol(
+    let col = geometry.convertCol(
         col4,
         keepTriggers,
         warnings,
         (flags) => collisionFlags(flags, base),
         collisionFormat(base),
     );
+    // (TP-37 / TP-38 / TP-39: THUGPRO's per-face edits of this level's collision, hand_edits.ts)
+    const colEdits = handEdits.levelColEdits(COLLISION.edits, outName);
+    if (colEdits !== undefined) {
+        const [edited, lines] = handEdits.applyColEdits(col, colEdits, outName);
+        col = edited;
+        report.push(...lines);
+    }
     // (THPS4's materials have no z bias: the layers on other surfaces get one, or they shimmer - level_port/overlay_bias.ts)
     const biased = overlayBias.biasOverlays(scene);
     if (biased) report.push(`  ${biased} layer materials given a z bias over the surfaces under them`);
@@ -701,14 +711,9 @@ export function cmdConvert(args: Args): void {
         if (asPos) report.push(`  TP-62: ${asPos} nodes' Position written as Pos`);
         let text = nodes.nodeArrayNs(`${name}_NodeArray`, [...converted, ...moving], names, kills);
         text += pedsCars.scriptsNs(movingScripts) + extraText + netScripts + animsText;
-        // (a TrickObject without its sector crashes the loader: convertScene leaves skinned sectors out)
+        // (TrickObject / Cluster stay on every node, also on skinned sectors convertScene leaves out - as THPS4 and
+        // THUGPRO have them; the graffiti code tolerates a missing sector: PC-THPS4-7 retired, round TPPASS2-GEO)
         text = createdInPlay(text, base, report);
-        // (PC-THPS4-7)
-        const [stripped, cleared] = portChange("trick_objects_without_sector", base)
-            ? nodes.stripMissingTrickObjects(text, sceneSectors(scene4))
-            : [text, 0];
-        text = stripped;
-        if (cleared) report.push(`  ${cleared} geometry nodes without a scene sector: TrickObject / Cluster dropped`);
         const levelDir = staging.freshLevelFolder(out, name);
         fs.mkdirSync(levelDir, { recursive: true });
         const qbPath = path.join(levelDir, `${name}.qb`);
