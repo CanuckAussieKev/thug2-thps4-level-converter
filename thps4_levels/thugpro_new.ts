@@ -20,6 +20,9 @@
 //   level_option    add  a host level option's script (<LVL>_LEVEL_CHANGE_0n), run with `off` at the start: THUGPRO's
 //                        default state (its host flags SERVER_LEVEL_CHANGE_0n_ON off - HandleLevelOptionObjects, run at
 //                        every game's start). Another state needs THUGPRO's protocol (its messages 155-159): not here
+//   option_items    add  (TP-55 family) THUGPRO's `<key>_option_items` global - the host's list of the level's options (text,
+//                        FLAG, toggle scripts, camera) - as the level's own global; its entries' toggle scripts are the
+//                        level_option scripts above
 //   sound           add  a LoadSound of THUGPRO's level start-up that a taken script plays
 //   model           add  (<LVL>_LevelChanges static / billboard models) shown_by_thugpro false: THUGPRO's shipped
 //                        scripts skip them (thugpro_levelchanges_add_static_model returns for replace_texture; its
@@ -61,6 +64,7 @@ export type Rule =
     | "level_object"
     | "proxim_object"
     | "level_option"
+    | "option_items"
     | "sound"
     | "model";
 
@@ -291,8 +295,10 @@ const lower = (v: QbValue | undefined, names: Names): string =>
     v instanceof Name ? (names.get(v.value) ?? hex8(v.value)).toLowerCase() : "";
 const text = (v: number, names: Names): string => names.get(v) ?? `#${hex8(v)}`;
 
-// Levels and what of them is left out whatever THUGPRO has: the skate shop is our main menu's backdrop - its door
-// stays open (TP-29 off, PC-THPS4-1 / PC-THPS4-2), so nothing of THUGPRO's may change it.
+// Levels and what of them is not run at the level's start whatever THUGPRO does: the skate shop is our main menu's
+// backdrop - its door stays open (TP-29 off, PC-THPS4-1 / PC-THPS4-2), so nothing of THUGPRO's may change it at the
+// start. The script itself is still brought (the host's option list names it - a host switching it is THUGPRO's protocol,
+// which no single-player game runs).
 export const LEFT_OUT: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     skateshop: {
         PRACTICE_LEVEL_CHANGE_01:
@@ -470,7 +476,9 @@ export function extractNew(base: string, key: string, thugpro: string, thps4Dir:
         if (!m || m[1]!.toLowerCase() !== key) continue;
         const scriptName = text(s, names);
         if (skip[scriptName] !== undefined) {
-            notTaken.push(`${scriptName}: ${skip[scriptName]}`);
+            // (brought as a script, not run at the start)
+            notTaken.push(`${scriptName}: brought, not run at the start - ${skip[scriptName]}`);
+            roots.push([s, ROWS.options]);
             continue;
         }
         push({
@@ -482,6 +490,21 @@ export function extractNew(base: string, key: string, thugpro: string, thps4Dir:
             file: fileId(id),
         });
         roots.push([s, ROWS.options]);
+    }
+    // 3b. the host's option list (`<key>_option_items`), by reference
+    const optionsName = `${key}_option_items`;
+    for (const f of files.values()) {
+        const found = [...f.file.globals].find(([gk]) => gk.value === checksum(optionsName));
+        if (found === undefined || !Array.isArray(found[1])) continue;
+        push({
+            id: ROWS.options,
+            op: "add",
+            rule: "option_items",
+            target: { level, global: text(checksum(optionsName), names) },
+            why: "THUGPRO's host option list: what the host's menu shows and the pro-set bits (messages 155-159) number",
+            file: fileId(f.id),
+        });
+        break;
     }
 
     // 4. the scripts the entries run, and the ones those call (THUGPRO's level files only)
@@ -664,6 +687,7 @@ export function applyNew(
     const lines: string[] = [];
     const helpers = new Set<string>();
     const taken: Buffer[] = [];
+    let globalsNs = "";
     const count = (r: Rule): void => {
         done.set(r, (done.get(r) ?? 0) + 1);
     };
@@ -738,6 +762,17 @@ export function applyNew(
                     count("level_option");
                 }
                 break;
+            case "option_items": {
+                const items = loaded.get(e.file)?.file.get(String(e.target.global));
+                if (!Array.isArray(items)) {
+                    errors.push(`${e.id} option_items: ${String(e.target.global)} not in ${files[e.file]?.entry}`);
+                    break;
+                }
+                globalsNs += `${String(e.target.global)} = ${qb.toNs(items, ctx.names)}
+`;
+                count("option_items");
+                break;
+            }
             case "level_object": {
                 const el = element(e);
                 if (el === null) break;
@@ -849,6 +884,7 @@ export function applyNew(
         start = startName(ctx.level);
         out += `script ${start} {\n${lines.join("\n")}\n}\n`;
     }
+    out += globalsNs;
     const skipped = mine.length - wanted.length;
     ctx.report.push(
         `  ${ctx.base}: THUGPRO's own content (thugpro_new) - ${[...done].map(([r, n]) => `${r} ${n}`).join(", ") || "none"}` +
@@ -942,7 +978,7 @@ export function checkNew(
             out.set(k, c);
         }
         c.total += 1;
-        const label = String(e.target.script ?? e.target.node ?? e.target.name ?? e.target.sound);
+        const label = String(e.target.script ?? e.target.node ?? e.target.name ?? e.target.sound ?? e.target.global);
         let ok: boolean;
         switch (e.rule) {
             case "script":
@@ -950,6 +986,9 @@ export function checkNew(
                 break;
             case "level_option":
                 ok = scripts.has(checksum(label)) && startNames.has(checksum(label));
+                break;
+            case "option_items":
+                ok = new qb.QbFile(ourQb, `${level}.qb`).globals.some(([gk]) => gk.value === checksum(label));
                 break;
             case "trigger_script": {
                 const t = pickNode(array, String(e.target.node))?.get("TriggerScript");
