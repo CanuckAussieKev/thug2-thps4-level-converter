@@ -242,11 +242,15 @@ export function extractEdits(base: string, key: string, thugpro: string, thps4Di
         if (pb !== null && maxDiff(pa, pb) > TOLERANCE) move.pos = [...pb];
         if (maxDiff(anglesOf(n), anglesOf(t)) > ANGLE_TOLERANCE) move.angles = anglesOf(t);
         if (move.pos || move.angles) out.moves[name] = move;
-        if (!SHAPE_CLASSES.has(cls)) continue;
+        // (TP-24 / TP-25's network flags on every class, not SHAPE_CLASSES' alone: THUGPRO took AbsentInNetGames off
+        // London's parked cars - Vehicles - and put it on SF2's pigeons; the edits apply by name to whatever node the port
+        // makes. CreatedAtStart stays the shapes' only: THUGPRO's peds, cars and game objects without it - 400 over the
+        // levels - are made by its own scripts, ours keep THPS4's - round TPGEO3)
         const fa = flagSet(n, names);
         const fb = flagSet(t, names);
         const flag: FlagEdit = {};
         for (const [f, written] of PRESENCE_FLAGS) {
+            if (f === "createdatstart" && !SHAPE_CLASSES.has(cls)) continue;
             if (fb.has(f) && !fa.has(f)) flag.add = [...(flag.add ?? []), written];
             if (fa.has(f) && !fb.has(f)) flag.remove = [...(flag.remove ?? []), written];
         }
