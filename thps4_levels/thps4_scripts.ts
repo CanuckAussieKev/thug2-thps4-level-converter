@@ -258,6 +258,13 @@ export class Nodes {
             [key(n, "Class"), key(n, cls)],
         ];
         for (const f of ["CreatedAtStart", "AbsentInNetGames"]) if (node.hasFlag(f)) entries.push([null, key(n, f)]);
+        // (THPS4's TrickObject and its Cluster stay on every node kind made here - the trams' waypoints, the buses, the
+        // TV game object - as THUGPRO's have them: graffiti names the cluster; round TPGEO3)
+        if (node.hasFlag("TrickObject")) {
+            entries.push([null, key(n, "TrickObject")]);
+            const cluster = node.get("Cluster");
+            if (cluster !== undefined) entries.push([key(n, "Cluster"), cluster]);
+        }
         for (const k of keys) {
             const value = node.get(k);
             if (value !== undefined) entries.push([key(n, k), value]);

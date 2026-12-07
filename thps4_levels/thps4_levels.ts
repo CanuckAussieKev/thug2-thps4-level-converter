@@ -603,6 +603,7 @@ export function cmdConvert(args: Args): void {
             // The level's scripts, game objects, waypoints, peds and vehicles (thps4_scripts.ts); the vehicles moved
             // by its scripts get their models (sectors, textures, collision added to the level's).
             const plan = port.vehicles.plan(array, names, thps4Scripts.movingNames(moving));
+            const [sectorsBefore, objectsBefore] = [scene4.sectors.length, col4.objects.length];
             const vehicleCollides = port.vehicles.addTo(plan, scene4, textures4, col4);
             levelSources = [files.qb, ...globSuffix(folder, "_scripts.qb")].map(
                 (p) => new scriptPort.Source(fs.readFileSync(p), "level"),
@@ -632,6 +633,21 @@ export function cmdConvert(args: Args): void {
             );
             ({ converted, kills, scripts: brought, text: extraText, hasSetup } = result);
             report.push(`  ${result.report}`);
+            // (a planned vehicle whose node the conversion left out - the goals' trams, cars and cranes - takes its
+            // model out again: with no node its sector and collision stayed at the model's own origin, at the world's,
+            // drawn and solid there. THUGPRO's collision has none of them either - round TPGEO3)
+            const kept = new Set(
+                converted
+                    .map((n) => n.get("Name"))
+                    .filter((v) => v instanceof Name)
+                    .map((v) => v.value),
+            );
+            const orphans = new Set([...plan.keys()].filter((v) => !kept.has(v)));
+            if (orphans.size) {
+                scene4.sectors = scene4.sectors.filter((s, i) => i < sectorsBefore || !orphans.has(s.checksum));
+                col4.objects = col4.objects.filter((o, i) => i < objectsBefore || !orphans.has(o.checksum));
+                report.push(`  ${orphans.size} vehicle models left out with their nodes`);
+            }
         } else {
             [converted, stats] = nodes.convertNodes(array, names, kills);
             kills = nodes.addKillRestarts(converted, kills, names);
