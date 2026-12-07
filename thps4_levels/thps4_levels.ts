@@ -595,6 +595,7 @@ export function cmdConvert(args: Args): void {
         let brought = new Map<number, Buffer>();
         let extraText = "";
         let hasSetup = false;
+        let hasGoals = false;
         let stats: Map<string, number> | null = null;
         let converted: Struct[];
         let levelSources: scriptPort.Source[] = [];
@@ -697,6 +698,17 @@ export function cmdConvert(args: Args): void {
                 );
             }
             extraText += made.text;
+            // The level's goals_script (as THUGPRO's `<level>_Goals`): a multiplayer game's modes get their goals; THPS4's
+            // own single-player goals stay left out (round TPPASS2).
+            if (!new RegExp(`^script ${name}_goals\\b`, "im").test(extraText)) {
+                extraText += `script ${name}_Goals {
+    if InMultiplayerGame {
+        add_multiplayer_mode_goals
+    }
+}
+`;
+                hasGoals = true;
+            }
         }
         // Every human ped on the skeleton its THUG2 profile's model is rigged to (a woman's on THPS6_human is twisted),
         // and the level's load_level_anims for the Ped_Female animations (thug2-level-converter-core/level_port/ped_rigs.ts).
@@ -809,6 +821,7 @@ export function cmdConvert(args: Args): void {
         };
         if (load !== name) entry.load = load; // (TP-20: thug2-thugpro-compat/thugpro/thps4_levels.json)
         if (hasSetup) entry.setup_script = thps4Scripts.setupName(name);
+        if (hasGoals) entry.goals_script = `${name}_Goals`;
         manifest.levels.push(entry);
     });
     portedLevels.writeManifest(path.join(out, portedLevels.MANIFEST), manifest);

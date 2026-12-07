@@ -42,8 +42,8 @@ test("rawScripts: a script's whole code by its name; renamed: THUGPRO's helpers 
     assert.equal(s[s.length - 1], 0x24);
     const ours = renamed(s, HELPER_MAP);
     assert.equal(ours.length, s.length);
-    assert.ok(namesIn(ours).has(checksum("thps4_tp_safe_kill")));
-    assert.ok(!namesIn(ours).has(checksum("THUGPRO_SafeKill")));
+    assert.ok(namesIn(ours).has(checksum("THUGPRO_SafeKill")));
+    // (the helpers keep THUGPRO's names since round TPPASS2: our own scripts, the same names)
     assert.ok(namesIn(ours).has(checksum("Node_X")));
     // (every helper our renaming points at is one of ours)
     const helpers = new Set(Object.keys(HELPER_SCRIPTS).map(checksum));

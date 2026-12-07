@@ -92,30 +92,31 @@ export const ROWS = {
     nodes: "TPN-THPS4-5",
 } as const;
 
-// THUGPRO's own scripts (its thugpro_qb.prx, not in a level's files) the taken scripts call, and ours for them.
+// THUGPRO's own scripts (its thugpro_qb.prx, not in a level's files) the taken scripts call, and ours for them (our own
+// implementations under THUGPRO's names since round TPPASS2: the taken scripts and THUGPRO's level files read alike).
 export const HELPERS: Readonly<Record<string, string>> = {
-    THUGPRO_SafeKill: "thps4_tp_safe_kill",
-    THUGPRO_ForceCreate: "thps4_tp_force_create",
-    THUGPRO_Televator: "thps4_tp_televator",
+    THUGPRO_SafeKill: "THUGPRO_SafeKill",
+    THUGPRO_ForceCreate: "THUGPRO_ForceCreate",
+    THUGPRO_Televator: "THUGPRO_Televator",
 };
 
 // Ours: THUG2's own commands doing what THUGPRO's helpers and its level-changes scripts do (the ideas from
 // Morten1337's thugpro - code\qb\thugpro\thugpro_utils.q, thugpro_dynamic.q -, written our way; its auto-kick
 // switching around the jump boost left out: THUGPRO's own setting, which THUG2 hasn't).
 export const HELPER_SCRIPTS: Readonly<Record<string, string>> = {
-    thps4_tp_safe_kill: `script thps4_tp_safe_kill {
+    THUGPRO_SafeKill: `script THUGPRO_SafeKill {
     if IsAlive name=<name> {
         Kill name=<name>
     }
 }
 `,
-    thps4_tp_force_create: `script thps4_tp_force_create {
-    thps4_tp_safe_kill name=<name>
+    THUGPRO_ForceCreate: `script THUGPRO_ForceCreate {
+    THUGPRO_SafeKill name=<name>
     Create name=<name>
 }
 `,
     // (run by the skater: a message, a sound, then the skater put at a node - with a jump boost if asked)
-    thps4_tp_televator: `script thps4_tp_televator {
+    THUGPRO_Televator: `script THUGPRO_Televator {
     if GotParam text {
         if ! InSplitScreenGame {
             create_panel_message id=leaving_message text=<text> pos=(320.0, 300.0) rgba=[118, 110, 14, 128]
@@ -171,7 +172,7 @@ script thps4_tp_proxim {
     // (a level node made a level object - movable - at a place: its geometry is in world space, the object's place an
     // offset)
     thps4_tp_level_object: `script thps4_tp_level_object {
-    thps4_tp_safe_kill name=<name>
+    THUGPRO_SafeKill name=<name>
     CreateFromStructure {pos=<pos> Angles=(0.0, 0.0, 0.0) name=<name> class=LevelObject CreatedAtStart CollisionMode=Geometry}
 }
 `,
@@ -188,8 +189,8 @@ script thps4_tp_proxim {
 };
 // (which helpers a helper needs)
 const NEEDS: Readonly<Record<string, readonly string[]>> = {
-    thps4_tp_force_create: ["thps4_tp_safe_kill"],
-    thps4_tp_level_object: ["thps4_tp_safe_kill"],
+    THUGPRO_ForceCreate: ["THUGPRO_SafeKill"],
+    thps4_tp_level_object: ["THUGPRO_SafeKill"],
 };
 
 export const startName = (level: string): string => `${level}_thugpro_new`;
@@ -374,7 +375,7 @@ export function extractNew(base: string, key: string, thugpro: string, thps4Dir:
                     rule: "trigger_script",
                     target: { level, node: text(nm.value, names), script: text(script.value, names) },
                     why: teleport
-                        ? "THUGPRO's teleport on it (THUGPRO_Televator: our thps4_tp_televator)"
+                        ? "THUGPRO's teleport on it (THUGPRO_Televator: our THUGPRO_Televator)"
                         : `THUGPRO's version: it calls THUGPRO's own ${calls.map((x) => text(x, names)).join(", ")}`,
                     file: fileId(key),
                 });
