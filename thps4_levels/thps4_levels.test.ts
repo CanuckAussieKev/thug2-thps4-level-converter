@@ -131,10 +131,9 @@ test("port changes: every entry has id / op / target / why, read whatever the pr
     setCompat("none");
     setPortChanges(true);
     const ids = PORT.changes.map((e) => e.id);
-    assert.deepEqual(
-        ids,
-        Array.from({ length: ids.length }, (_, i) => `PC-THPS4-${i + 1}`),
-    );
+    // (numbers are never reused: a retired change leaves a gap - PC-THPS4-7)
+    assert.equal(new Set(ids).size, ids.length);
+    for (const id of ids) assert.match(id, /^PC-THPS4-\d+$/);
     for (const e of PORT.changes) assert.ok(["add", "set", "remove"].includes(e.op) && e.why && e.rule, e.id);
     assert.ok(portChange("open_walls", "SkateShop") && portChange("open_walls", "skateshop"));
     assert.ok(!portChange("open_walls", "Alc"));
