@@ -249,8 +249,13 @@ export function extractEdits(base: string, key: string, thugpro: string, thps4Di
         const fa = flagSet(n, names);
         const fb = flagSet(t, names);
         const flag: FlagEdit = {};
+        // (a node of those classes THUGPRO doesn't make at the start at all - no CreatedAtStart - keeps THPS4's
+        // AbsentInNetGames: ours keeps THPS4's CreatedAtStart, so taking the flag off would make it in network games
+        // where THUGPRO has nothing - London's parked cars, round TPFIX; single-player keeps THPS4's)
+        const notMade = !SHAPE_CLASSES.has(cls) && fa.has("createdatstart") && !fb.has("createdatstart");
         for (const [f, written] of PRESENCE_FLAGS) {
             if (f === "createdatstart" && !SHAPE_CLASSES.has(cls)) continue;
+            if (f === "absentinnetgames" && notMade && fa.has(f) && !fb.has(f)) continue;
             if (fb.has(f) && !fa.has(f)) flag.add = [...(flag.add ?? []), written];
             if (fa.has(f) && !fb.has(f)) flag.remove = [...(flag.remove ?? []), written];
         }
