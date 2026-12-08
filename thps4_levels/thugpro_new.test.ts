@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { checksum, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import { pack } from "thug2-level-converter-core/lib/struct.ts";
 import {
+    applyNetScripts,
     applyNew,
     HELPER_MAP,
     HELPER_SCRIPTS,
@@ -118,4 +119,43 @@ test("ourLevelName: THUGPRO's level-keyed option names as our level's (the skate
     assert.equal(ourLevelName("alc_LEVEL_CHANGE_02", "alc", "alc"), "alc_LEVEL_CHANGE_02");
     assert.equal(ourLevelName("PRACTICE_Setup", "practice", "thps4_skateshop"), "PRACTICE_Setup");
     assert.equal(ourLevelName("other_LEVEL_CHANGE_01", "practice", "thps4_skateshop"), "other_LEVEL_CHANGE_01");
+});
+
+test("applyNetScripts (TP-75): THUGPRO's version in network games, ours elsewhere, under the dispatcher's names", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tpnet-"));
+    try {
+        const ours = Buffer.concat([Buffer.from([0x23]), name("TP_Test"), Buffer.from([0x01, 0x24])]);
+        const files = {
+            "x/x": {
+                prx: "data\\pre\\X_scripts.prx",
+                entry: "levels\\x\\x.qb",
+                size: code.length,
+                sha256: sha256(code),
+            },
+        };
+        const cache = new Map<string, Buffer | string>([["data\\pre\\x_scripts.prx|levels\\x\\x.qb", code]]);
+        const brought = new Map<number, Buffer>([[checksum("TP_Test"), ours]]);
+        const report: string[] = [];
+        const text = applyNetScripts(
+            { files, levels: { X: { TP_Test: { file: "x/x", why: "test" }, TP_None: { file: "x/x", why: "test" } } } },
+            { base: "x", names: new Map(), brought, report, thugpro: dir },
+            cache,
+        );
+        assert.ok(
+            text.startsWith(
+                "script TP_Test {\n    if InNetGame {\n        thug2decomp_thugpro_TP_Test <...> \n" +
+                    "    } else {\n        thug2decomp_vanilla_TP_Test <...> \n    }\n}\n",
+            ),
+        );
+        assert.equal(brought.has(checksum("TP_Test")), false);
+        const vanilla = brought.get(checksum("thug2decomp_vanilla_TP_Test"))!;
+        assert.equal(vanilla.readUInt32LE(2), checksum("thug2decomp_vanilla_TP_Test") >>> 0);
+        assert.equal(vanilla.length, ours.length);
+        const made = brought.get(checksum("thug2decomp_thugpro_TP_Test"))!;
+        assert.equal(made.readUInt32LE(2), checksum("thug2decomp_thugpro_TP_Test") >>> 0);
+        assert.ok(namesIn(made).has(checksum("Node_X")));
+        assert.ok(report.some((l) => /TP_None/.test(l)));
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
 });
