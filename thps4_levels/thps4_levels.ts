@@ -104,6 +104,7 @@ export const COMPAT = {
     thugproNew: [] as thugproNew.NewEntry[],
     newFiles: {} as Record<string, thugproNew.FileRef>,
     goals: { enabled: false, engineOnly: new Set<number>() } as thugproGoals.GoalSettings, // (TP-73)
+    setupState: new Map<string, Record<string, thugproEdits.FlagEdit>>(), // (TP-74)
 };
 
 // The compatibility profile's THPS4 data (thug2-thugpro-compat/profile.ts): "thugpro" (the default) or "none".
@@ -151,6 +152,16 @@ export function setCompat(name: string, withNew = true): void {
     const door = profile.file("thps4_levels").door_walls as { enabled?: boolean } | undefined;
     COMPAT.doorWalls = door?.enabled === true;
     COMPAT.goals = thugproGoals.goalSettings(profile.file("thps4_levels"));
+    // (TP-74: what THUGPRO's level setup scripts make / kill at every start, as node flags - hand-verified, round TPFIX)
+    COMPAT.setupState = new Map(
+        Object.entries(profile.section("thps4_levels", "setup_state")).map(([k, v]) => [
+            k.toLowerCase(),
+            ((v as { nodes?: Record<string, thugproEdits.FlagEdit> }).nodes ?? {}) as Record<
+                string,
+                thugproEdits.FlagEdit
+            >,
+        ]),
+    );
 }
 
 // This project's own changes to THPS4's levels (`port_changes` in thug2-thugpro-compat/thugpro/thps4_levels.json -
@@ -229,7 +240,20 @@ export function positionAsPos(array: readonly Struct[], names: Map<number, strin
 }
 
 // The profile's THUGPRO edits of a level (empty with --compat none).
-export const editsOf = (base: string): thugproEdits.LevelEdits => thugproEdits.levelEdits(COMPAT.edits, base);
+// TP-74's setup state joins TP-24's flags (a node in both: both edits).
+export function editsOf(base: string): thugproEdits.LevelEdits {
+    const edits = thugproEdits.levelEdits(COMPAT.edits, base);
+    const setup = COMPAT.setupState.get(base.toLowerCase());
+    if (!setup) return edits;
+    const flags: Record<string, thugproEdits.FlagEdit> = { ...edits.flags };
+    for (const [node, e] of Object.entries(setup)) {
+        const have = flags[node] ?? {};
+        const add = [...(have.add ?? []), ...(e.add ?? [])];
+        const remove = [...(have.remove ?? []), ...(e.remove ?? [])];
+        flags[node] = { ...(add.length ? { add } : {}), ...(remove.length ? { remove } : {}) };
+    }
+    return { ...edits, flags };
+}
 
 const vector = (values: readonly number[]): Vector => new Vector("vector", [...values]);
 
