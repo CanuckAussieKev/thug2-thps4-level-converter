@@ -108,15 +108,25 @@ export const HELPERS: Readonly<Record<string, string>> = {
 // Morten1337's thugpro - code\qb\thugpro\thugpro_utils.q, thugpro_dynamic.q -, written our way; its auto-kick
 // switching around the jump boost left out: THUGPRO's own setting, which THUG2 hasn't).
 export const HELPER_SCRIPTS: Readonly<Record<string, string>> = {
+    // (TP-70: written as THUGPRO's are - a call without a name does nothing - so the host options' toggle scripts, which
+    // call them, read the same on both sides)
     THUGPRO_SafeKill: `script THUGPRO_SafeKill {
-    if IsAlive name=<name> {
-        Kill name=<name>
+    if GotParam name {
+        if IsAlive name=<name> {
+            Kill name=<name>
+        }
     }
 }
 `,
     THUGPRO_ForceCreate: `script THUGPRO_ForceCreate {
-    THUGPRO_SafeKill name=<name>
-    Create name=<name>
+    if GotParam name {
+        if ! IsAlive name=<name> {
+            Create name=<name>
+        } else {
+            Kill name=<name>
+            Create name=<name>
+        }
+    }
 }
 `,
     // (run by the skater: a message, a sound, then the skater put at a node - with a jump boost if asked)
@@ -193,7 +203,6 @@ script thps4_tp_proxim {
 };
 // (which helpers a helper needs)
 const NEEDS: Readonly<Record<string, readonly string[]>> = {
-    THUGPRO_ForceCreate: ["THUGPRO_SafeKill"],
     thps4_tp_level_object: ["THUGPRO_SafeKill"],
 };
 
