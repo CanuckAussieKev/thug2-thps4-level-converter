@@ -972,6 +972,96 @@ export function hookStart(text: string, setup: string, start: string, hasSetup: 
     return [`${text}script ${setup} {\n    SpawnScript ${start} \n}\n`, true];
 }
 
+// --- THUGPRO's version of a THPS4 script in network games (TP-75) ----------------------------------------------------
+// thug2-thugpro-compat/thugpro/thps4_levels.json `net_scripts` (hand-verified, round TPFIX2): scripts THUGPRO edited so
+// that their object can be in a network game, where no path manager is made (the Alcatraz bar's movement skipped -
+// ALC_MoveBar under `if NOT InNetGame`; the San Francisco ball's scripts emptied). By reference: read from the user's
+// THUGPRO install as thugpro_new's files are. In a network game THUGPRO's runs, everywhere else THPS4's: the script
+// becomes `if InNetGame { thug2decomp_thugpro_<name> <...> } else { thug2decomp_vanilla_<name> <...> }` (the names
+// thug2_levels' scope split uses), so single-player keeps the original's. The core's absentInNetGames then counts only
+// what a network game runs (level_port/nodes.ts netRunningText): the object stays in network games, as on THUGPRO.
+
+export interface NetScript {
+    file: string; // an id of `files`
+    why: string;
+}
+export interface NetScripts {
+    files: Record<string, FileRef>;
+    levels: Record<string, Record<string, NetScript>>; // THPS4's level (folder) -> script name -> entry
+}
+
+export interface NetScriptContext {
+    base: string;
+    names: Names;
+    brought: Map<number, Buffer>; // THPS4's scripts brought along (compiled): the dispatched ones change here
+    report: string[];
+    thugpro: string;
+}
+
+// A compiled script (`23 16 <name> ...`) under another name.
+function asNamed(code: Uint8Array, name: string): Buffer {
+    const out = Buffer.from(code);
+    if (out[0] !== 0x23 || out[1] !== 0x16) throw new TypeError(`not a script's code (${hex8(out[0] ?? 0)})`);
+    out.writeUInt32LE(checksum(name) >>> 0, 2);
+    return out;
+}
+
+// The level's network-game scripts applied (ctx.brought changed); the NeverScript text of the dispatchers to add.
+export function applyNetScripts(
+    section: NetScripts,
+    ctx: NetScriptContext,
+    cache?: Map<string, Buffer | string>,
+): string {
+    const mine = Object.entries(section.levels).find(([k]) => k.toLowerCase() === ctx.base.toLowerCase())?.[1];
+    if (mine === undefined) return "";
+    const loaded = loadFiles(
+        ctx.thugpro,
+        section.files,
+        Object.values(mine).map((e) => e.file),
+        cache,
+    );
+    if (typeof loaded === "string") {
+        const warning = `  ${ctx.base}: TP-75 THUGPRO's network-game scripts left out: ${loaded}`;
+        ctx.report.push(warning);
+        process.stderr.write(`warning:${warning}\n`);
+        return "";
+    }
+    let text = "";
+    const done: string[] = [];
+    for (const [name, e] of Object.entries(mine)) {
+        const k = checksum(name);
+        const theirs = loaded.get(e.file)?.scripts.get(k);
+        const ours = ctx.brought.get(k);
+        if (theirs === undefined) {
+            ctx.report.push(`  ${ctx.base}: error: TP-75 ${name} not in ${section.files[e.file]?.entry}`);
+            process.stderr.write(`error: ${ctx.base}: TP-75 ${name} not in THUGPRO's file\n`);
+            continue;
+        }
+        if (ours === undefined) {
+            // (THPS4's level hasn't it among the scripts brought along: nothing runs it here - THUGPRO's not needed)
+            ctx.report.push(`  ${ctx.base}: TP-75 ${name}: not among the level's scripts, left out`);
+            continue;
+        }
+        const vanilla = `thug2decomp_vanilla_${name}`;
+        const thugpro = `thug2decomp_thugpro_${name}`;
+        for (const n of [name, vanilla, thugpro, "InNetGame"]) ctx.names.set(checksum(n), n);
+        for (const [c, t] of loaded.get(e.file)!.file.names) if (!ctx.names.has(c)) ctx.names.set(c, t);
+        ctx.brought.delete(k);
+        ctx.brought.set(checksum(vanilla), asNamed(ours, vanilla));
+        ctx.brought.set(
+            checksum(thugpro),
+            asNamed(Buffer.concat([renamed(theirs, HELPER_MAP), Buffer.from([0x01])]), thugpro),
+        );
+        text += `script ${name} {\n    if InNetGame {\n        ${thugpro} <...> \n    } else {\n        ${vanilla} <...> \n    }\n}\n`;
+        done.push(name);
+    }
+    if (done.length)
+        ctx.report.push(
+            `  ${ctx.base}: TP-75 THUGPRO's version in network games, THPS4's elsewhere: ${done.join(", ")}`,
+        );
+    return text;
+}
+
 // --- checking (a converted level against the profile: thugpro_inventory.ts) --------------------------------------------
 
 export interface NewCheck {

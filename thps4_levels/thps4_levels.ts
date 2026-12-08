@@ -105,6 +105,7 @@ export const COMPAT = {
     newFiles: {} as Record<string, thugproNew.FileRef>,
     goals: { enabled: false, engineOnly: new Set<number>() } as thugproGoals.GoalSettings, // (TP-73)
     setupState: new Map<string, Record<string, thugproEdits.FlagEdit>>(), // (TP-74)
+    netScripts: { files: {}, levels: {} } as thugproNew.NetScripts, // (TP-75)
 };
 
 // The compatibility profile's THPS4 data (thug2-thugpro-compat/profile.ts): "thugpro" (the default) or "none".
@@ -152,6 +153,9 @@ export function setCompat(name: string, withNew = true): void {
     const door = profile.file("thps4_levels").door_walls as { enabled?: boolean } | undefined;
     COMPAT.doorWalls = door?.enabled === true;
     COMPAT.goals = thugproGoals.goalSettings(profile.file("thps4_levels"));
+    // (TP-75: THUGPRO's versions of THPS4 scripts in network games - hand-verified, round TPFIX2)
+    const net = profile.file("thps4_levels").net_scripts as Partial<thugproNew.NetScripts> | undefined;
+    COMPAT.netScripts = { files: net?.files ?? {}, levels: net?.levels ?? {} };
     // (TP-74: what THUGPRO's level setup scripts make / kill at every start, as node flags - hand-verified, round TPFIX)
     COMPAT.setupState = new Map(
         Object.entries(profile.section("thps4_levels", "setup_state")).map(([k, v]) => [
@@ -749,6 +753,13 @@ export function cmdConvert(args: Args): void {
                 );
             }
             extraText += made.text;
+            // (TP-75: THUGPRO's network-game versions of THPS4 scripts, dispatched by InNetGame - before netGameNodes
+            // reads the scripts)
+            extraText += thugproNew.applyNetScripts(
+                COMPAT.netScripts,
+                { base, names, brought, report, thugpro: args.thugpro },
+                NEW_FILES,
+            );
             // The level's goals_script: THUGPRO's (TP-73: its `<level>_Goals` and the goal scripts it reaches, THUGPRO's
             // own global ones among them - thug2-thugpro-compat/thugpro_goals.ts); without THUGPRO's, ours: a multiplayer
             // game's modes get their goals, THPS4's own single-player goals stay left out (round TPPASS2).
