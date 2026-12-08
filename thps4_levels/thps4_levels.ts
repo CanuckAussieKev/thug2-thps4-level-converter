@@ -581,6 +581,8 @@ export function cmdConvert(args: Args): void {
     // (TP-73: THUGPRO's goal scripts - read from its install; none there: ours)
     const tpScripts = port !== null && COMPAT.goals.enabled ? thugproGoals.openThugpro(args.thugpro) : null;
     // TP-76: THUGPRO's kill zones, read from its install (none there: ours as they are)
+    // (the THUG2 sounds a kill's DeathSound may name - nodes.thug2Sound; round TPRULES)
+    nodes.useThug2Sounds(args.thug2);
     thugproKills.useInstall(COMPAT.killZones ? (tpScripts ?? thugproGoals.openThugpro(args.thugpro)) : null);
     const wanted = args.levels.length ? args.levels : LEVELS;
     staging.prepareStaging(out, !args.levels.length);

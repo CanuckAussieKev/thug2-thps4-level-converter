@@ -50,7 +50,10 @@ back - they must come out byte-identical - and parses every THPS4 level file.
 - Collision: version 8 -> 10, with THUG2's BSP trees, fixed-point vertices, small faces and the per-face "reach"
   bytes THUG2's ray test needs. Face flags: THPS4's camera flag inverted, flags THUG2 doesn't use dropped.
 - Nodes: restarts (the Player1 restart first), rails, level geometry, KOTH crowns; kill zones (water, out of bounds)
-  get THUG2's SK3_KillSkater(_Water). The restarts keep THPS4's trigger scripts (MakeSkaterGoto DropIn: the skater
+  get THUG2's SK3_KillSkater(_Water) with THPS4's own restart (`nodename=`), `Bail`, death sound and messages - read
+  through the level's wrapper scripts (`if (<SpotID = Park>)`, `if GotParam` followed with the caller's parameters);
+  naming none, the restart the trigger links is KillSkater's own choice. A kill on one side of an unknown condition
+  whose other side does something else (Zoo's Zoo_Tram_Script: a teleport outside network games) is no kill zone. The restarts keep THPS4's trigger scripts (MakeSkaterGoto DropIn: the skater
   drops in from the ramp's lip). The game modes' flags (TRG_CTF_Red / _Base..., TRG_Flag_Red...: capture the flag and
   the lobby's team flags - THUG2's own flag models and Team_Flag scripts) are kept for THUG2's net scripts.
 - Scripts and moving objects (`thps4_scripts.ts`; `--no-scripts` leaves them out): LevelObjects, ghost game objects
