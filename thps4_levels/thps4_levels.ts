@@ -38,6 +38,7 @@ import { valueText } from "thug2-level-converter-core/lib/text.ts";
 import * as handEdits from "thug2-thugpro-compat/hand_edits.ts";
 import * as compat from "thug2-thugpro-compat/profile.ts";
 import * as thugproGoals from "thug2-thugpro-compat/thugpro_goals.ts";
+import * as thugproKills from "thug2-thugpro-compat/thugpro_kills.ts";
 import * as thps4 from "./thps4.ts";
 import * as thps4Scripts from "./thps4_scripts.ts";
 import * as thugproEdits from "./thugpro_edits.ts";
@@ -104,7 +105,8 @@ export const COMPAT = {
     thugproNew: [] as thugproNew.NewEntry[],
     newFiles: {} as Record<string, thugproNew.FileRef>,
     goals: { enabled: false, engineOnly: new Set<number>() } as thugproGoals.GoalSettings, // (TP-73)
-    setupState: new Map<string, Record<string, thugproEdits.FlagEdit>>(), // (TP-74)
+    killZones: false, // (TP-76: THUGPRO's kill zones - thug2-thugpro-compat/thugpro_kills.ts)
+    setupState: new Map<string, Record<string, thugproEdits.FlagEdit>>(), // (TP-76)
     netScripts: { files: {}, levels: {} } as thugproNew.NetScripts, // (TP-75)
 };
 
@@ -153,10 +155,11 @@ export function setCompat(name: string, withNew = true): void {
     const door = profile.file("thps4_levels").door_walls as { enabled?: boolean } | undefined;
     COMPAT.doorWalls = door?.enabled === true;
     COMPAT.goals = thugproGoals.goalSettings(profile.file("thps4_levels"));
+    COMPAT.killZones = thugproKills.killSettings(profile.file("thps4_levels")).enabled;
     // (TP-75: THUGPRO's versions of THPS4 scripts in network games - hand-verified, round TPFIX2)
     const net = profile.file("thps4_levels").net_scripts as Partial<thugproNew.NetScripts> | undefined;
     COMPAT.netScripts = { files: net?.files ?? {}, levels: net?.levels ?? {} };
-    // (TP-74: what THUGPRO's level setup scripts make / kill at every start, as node flags - hand-verified, round TPFIX)
+    // (TP-76: what THUGPRO's level setup scripts make / kill at every start, as node flags - hand-verified, round TPFIX)
     COMPAT.setupState = new Map(
         Object.entries(profile.section("thps4_levels", "setup_state")).map(([k, v]) => [
             k.toLowerCase(),
@@ -244,7 +247,7 @@ export function positionAsPos(array: readonly Struct[], names: Map<number, strin
 }
 
 // The profile's THUGPRO edits of a level (empty with --compat none).
-// TP-74's setup state joins TP-24's flags (a node in both: both edits).
+// TP-76's setup state joins TP-24's flags (a node in both: both edits).
 export function editsOf(base: string): thugproEdits.LevelEdits {
     const edits = thugproEdits.levelEdits(COMPAT.edits, base);
     const setup = COMPAT.setupState.get(base.toLowerCase());
@@ -577,6 +580,8 @@ export function cmdConvert(args: Args): void {
     const port = args.noScripts ? null : new thps4Scripts.Port(args.thps4, args.thug2);
     // (TP-73: THUGPRO's goal scripts - read from its install; none there: ours)
     const tpScripts = port !== null && COMPAT.goals.enabled ? thugproGoals.openThugpro(args.thugpro) : null;
+    // TP-76: THUGPRO's kill zones, read from its install (none there: ours as they are)
+    thugproKills.useInstall(COMPAT.killZones ? (tpScripts ?? thugproGoals.openThugpro(args.thugpro)) : null);
     const wanted = args.levels.length ? args.levels : LEVELS;
     staging.prepareStaging(out, !args.levels.length);
     fs.mkdirSync(out, { recursive: true });
@@ -668,6 +673,7 @@ export function cmdConvert(args: Args): void {
                     emptyRestartScripts: portChange("empty_restart_scripts", base), // (PC-THPS4-9)
                     // (TP-73: the pick-ups THUGPRO's goal scripts name)
                     ...(tpScripts !== null ? { goalObjects: thugproGoals.goalNodes(tpScripts, load, port.thug2) } : {}),
+                    killKey: load, // (TP-76)
                 },
             );
             ({ converted, kills, scripts: brought, text: extraText, hasSetup } = result);
@@ -690,6 +696,7 @@ export function cmdConvert(args: Args): void {
         } else {
             [converted, stats] = nodes.convertNodes(array, names, kills);
             kills = nodes.addKillRestarts(converted, kills, names);
+            kills = thugproKills.killZones(load, kills, converted, names, report); // (TP-76)
         }
         const triggers = nodes.killTriggerNames(converted, kills);
         if (port !== null) {

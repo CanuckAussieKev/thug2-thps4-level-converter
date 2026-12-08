@@ -36,6 +36,7 @@ import { resolveInstall } from "thug2-level-converter-core/lib/install.ts";
 import { truthy } from "thug2-level-converter-core/lib/json.ts";
 import { maxOf, minOf, parseIntStrict, sumOf } from "thug2-level-converter-core/lib/numbers.ts";
 import { valueText } from "thug2-level-converter-core/lib/text.ts";
+import * as thugproKills from "thug2-thugpro-compat/thugpro_kills.ts";
 import * as thps4 from "./thps4.ts";
 
 // THPS4's script files whose scripts may be brought along (the level's own files: "level"; the designers' shared
@@ -744,6 +745,7 @@ export interface ConvertOptions {
     neverCreated?: boolean;
     emptyRestartScripts?: boolean;
     goalObjects?: ReadonlySet<number>; // (TP-73) goal pick-ups kept for THUGPRO's goal scripts
+    killKey?: string; // (TP-76) THUGPRO's load key of the level: its kill zones (thugpro_kills.ts)
 }
 
 export function convert(
@@ -815,6 +817,7 @@ export function convert(
     let starts: number[] = [];
     let out = new Map<number, Buffer>();
     let tr: scriptPort.Translator | null = null;
+    let killReport: string[] = [];
     for (let pass = 0; pass < 2; pass++) {
         const kept = madeKept.map((n) => {
             const name = nameOf(n);
@@ -823,6 +826,11 @@ export function convert(
         const ids = kept.filter((n) => made.ids.has(n));
         [converted, stats] = nodes.convertNodes(kept, names, killsIn, [], ids, wanted);
         kills = nodes.addKillRestarts(converted, killsIn, names);
+        // TP-76: the kill zones as THUGPRO's (thug2-thugpro-compat/thugpro_kills.ts; its install set by cmdConvert)
+        if (options.killKey !== undefined) {
+            killReport = [];
+            kills = thugproKills.killZones(options.killKey, kills, converted, names, killReport);
+        }
 
         // the scripts
         const nodeNames = new Set<number>();
@@ -977,6 +985,12 @@ export function convert(
         `scripts not; left out ${leftOutCount} statements: ${worst
             .slice(0, REPORTED)
             .map(([k, v]) => `${k} x${v}`)
-            .join(", ")}`;
+            .join(", ")}` +
+        killReport
+            .map(
+                (l) => `
+${l}`,
+            )
+            .join("");
     return { converted, kills, scripts: out, text, hasSetup: run.length > 0, report, translator };
 }
