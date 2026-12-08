@@ -188,7 +188,7 @@ export class Nodes {
     readonly objects = new Map<number, [scriptPort.Context, boolean]>(); // node name -> (context, created at start)
     readonly proximScripts: number[] = [];
     readonly gameModeObjects = new Set<number>(); // the game-mode flags (created by THUG2's game modes, not at start)
-    // TP-70: the goal pick-ups THUGPRO's goal scripts name (its goals make them by name: S-K-A-T-E, C-O-M-B-O letters)
+    // TP-73: the goal pick-ups THUGPRO's goal scripts name (its goals make them by name: S-K-A-T-E, C-O-M-B-O letters)
     goalObjects: ReadonlySet<number> = new Set();
     readonly counts = new Map<string, number>();
     private index: Map<qb.QbValue, number> | null = null;
@@ -330,7 +330,7 @@ export class Nodes {
                 );
             }
             if (this.goalObjects.has(name.value)) {
-                // (TP-70: a pick-up of THUGPRO's goals - the goal makes it by name when it starts; THPS4's own trigger
+                // (TP-73: a pick-up of THUGPRO's goals - the goal makes it by name when it starts; THPS4's own trigger
                 // script, THPS4's goal code, not run: THUG2's goal gives the pick-up its own)
                 this.count("goal objects (THUGPRO's goals)");
                 this.gameModeObjects.add(name.value);
@@ -743,7 +743,7 @@ export interface ConvertOptions {
     leftOut?: readonly string[];
     neverCreated?: boolean;
     emptyRestartScripts?: boolean;
-    goalObjects?: ReadonlySet<number>; // (TP-70) goal pick-ups kept for THUGPRO's goal scripts
+    goalObjects?: ReadonlySet<number>; // (TP-73) goal pick-ups kept for THUGPRO's goal scripts
 }
 
 export function convert(
@@ -877,7 +877,7 @@ export function convert(
             if (
                 !atStart &&
                 !made.gameModeObjects.has(k) &&
-                !made.goalObjects.has(k) && // (TP-70: THUGPRO's goals create them - its pros, letters)
+                !made.goalObjects.has(k) && // (TP-73: THUGPRO's goals create them - its pros, letters)
                 !translator.created.has(k) &&
                 !translator.referenced.has(k) &&
                 !waypoints.has(k) &&

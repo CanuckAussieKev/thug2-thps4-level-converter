@@ -103,7 +103,7 @@ export const COMPAT = {
     doorWalls: false,
     thugproNew: [] as thugproNew.NewEntry[],
     newFiles: {} as Record<string, thugproNew.FileRef>,
-    goals: { enabled: false, engineOnly: new Set<number>() } as thugproGoals.GoalSettings, // (TP-70)
+    goals: { enabled: false, engineOnly: new Set<number>() } as thugproGoals.GoalSettings, // (TP-73)
 };
 
 // The compatibility profile's THPS4 data (thug2-thugpro-compat/profile.ts): "thugpro" (the default) or "none".
@@ -547,7 +547,7 @@ export function cmdConvert(args: Args): void {
     const structs = levelStructs(args.thps4);
     const thug2 = new pedsCars.Thug2Assets(args.thug2);
     const port = args.noScripts ? null : new thps4Scripts.Port(args.thps4, args.thug2);
-    // (TP-70: THUGPRO's goal scripts - read from its install; none there: ours)
+    // (TP-73: THUGPRO's goal scripts - read from its install; none there: ours)
     const tpScripts = port !== null && COMPAT.goals.enabled ? thugproGoals.openThugpro(args.thugpro) : null;
     const wanted = args.levels.length ? args.levels : LEVELS;
     staging.prepareStaging(out, !args.levels.length);
@@ -638,7 +638,7 @@ export function cmdConvert(args: Args): void {
                     leftOut, // (PC-THPS4-8)
                     neverCreated: portChange("never_created", base), // (PC-THPS4-6)
                     emptyRestartScripts: portChange("empty_restart_scripts", base), // (PC-THPS4-9)
-                    // (TP-70: the pick-ups THUGPRO's goal scripts name)
+                    // (TP-73: the pick-ups THUGPRO's goal scripts name)
                     ...(tpScripts !== null ? { goalObjects: thugproGoals.goalNodes(tpScripts, load, port.thug2) } : {}),
                 },
             );
@@ -725,7 +725,7 @@ export function cmdConvert(args: Args): void {
                 );
             }
             extraText += made.text;
-            // The level's goals_script: THUGPRO's (TP-70: its `<level>_Goals` and the goal scripts it reaches, THUGPRO's
+            // The level's goals_script: THUGPRO's (TP-73: its `<level>_Goals` and the goal scripts it reaches, THUGPRO's
             // own global ones among them - thug2-thugpro-compat/thugpro_goals.ts); without THUGPRO's, ours: a multiplayer
             // game's modes get their goals, THPS4's own single-player goals stay left out (round TPPASS2).
             if (tpScripts !== null) {
@@ -818,7 +818,7 @@ export function cmdConvert(args: Args): void {
                 }
                 sharedReported = true;
             }
-            // (TP-70: THUGPRO's goal scripts appended - ours of the same name cut out)
+            // (TP-73: THUGPRO's goal scripts appended - ours of the same name cut out)
             if (goals !== null) {
                 const allNames = new Map([...goals.names, ...names]);
                 const scripts = goals.scripts;
