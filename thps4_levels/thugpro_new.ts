@@ -253,9 +253,32 @@ export function renamed(code: Uint8Array, map: ReadonlyMap<number, number>): Buf
     return out;
 }
 
+// A value with the names `map` names put as their new names (an option list's toggle scripts).
+export function renamedValue(v: QbValue, map: ReadonlyMap<number, number>): QbValue {
+    if (Array.isArray(v)) return v.map((x) => renamedValue(x, map));
+    if (v instanceof Name) {
+        const to = map.get(v.value);
+        return to === undefined ? v : new Name(to);
+    }
+    if (v instanceof Struct) return new Struct(v.entries.map(([k, x]) => [k, renamedValue(x, map)] as qb.Entry));
+    return v;
+}
+
 export const HELPER_MAP: ReadonlyMap<number, number> = new Map(
     Object.entries(HELPERS).map(([from, to]) => [checksum(from), checksum(to)]),
 );
+
+// A level's host options are named after its level key: `<key>_LEVEL_CHANGE_0n` (the toggles) and `<key>_option_items`
+// (their list). THUGPRO's scripts and our engine both find them by the level structure's `level`
+// (HandleLevelOptionObjects; game/online/thugpro_peer.cpp apply_level_flags / the host's /option). Where THUGPRO's key
+// isn't our level's (the skate shop: THUGPRO's "practice", ours "thps4_skateshop" - THUG2_NAMES), the names are ours,
+// or no network game would ever reach the toggle (round TPFIX2). Returns the name as ours.
+const LEVEL_KEYED = /^(\w+?)_(LEVEL_CHANGE_0[1-8]|option_items)$/i;
+export function ourLevelName(name: string, key: string, level: string): string {
+    const m = LEVEL_KEYED.exec(name);
+    if (!m || m[1]!.toLowerCase() !== key.toLowerCase() || key.toLowerCase() === level.toLowerCase()) return name;
+    return `${level}_${m[2]}`;
+}
 
 interface Loaded {
     data: Buffer;
@@ -673,6 +696,16 @@ export function applyNew(
     const key = mine[0]!.file.split("/")[0]!;
     const own = files[`${key}/${key}`] === undefined ? undefined : `${key}/${key}`;
     if (own !== undefined) ids.add(own);
+    // (THUGPRO's level-keyed names as ours: ourLevelName)
+    const keyed = new Map<number, number>();
+    for (const n of [1, 2, 3, 4, 5, 6, 7, 8].map((i) => `${key}_LEVEL_CHANGE_0${i}`).concat(`${key}_option_items`)) {
+        const to = ourLevelName(n, key, ctx.level);
+        if (to !== n) {
+            keyed.set(checksum(n), checksum(to));
+            ctx.names.set(checksum(to), to);
+        }
+    }
+    const codeMap = new Map([...HELPER_MAP, ...keyed]);
     const loaded = loadFiles(ctx.thugpro, files, ids, cache);
     if (typeof loaded === "string") {
         const warning = `  ${ctx.base}: THUGPRO's own content (thugpro_new, ${mine.length} entries) left out: ${loaded}`;
@@ -701,8 +734,8 @@ export function applyNew(
         done.set(r, (done.get(r) ?? 0) + 1);
     };
     const takeScript = (e: NewEntry, name: string, replacing: boolean): boolean => {
-        const s = checksum(name);
-        const code = loaded.get(e.file)?.scripts.get(s);
+        const code = loaded.get(e.file)?.scripts.get(checksum(name));
+        const s = keyed.get(checksum(name)) ?? checksum(name);
         if (code === undefined) {
             errors.push(`${e.id} ${e.rule}: ${name} not in ${files[e.file]?.entry}`);
             return false;
@@ -713,7 +746,7 @@ export function applyNew(
         }
         // (a line end after it, as the translator's scripts have: the file reads back one script per line -
         // make_menu_level parses the backdrop's scripts by lines)
-        const code2 = Buffer.concat([renamed(code, HELPER_MAP), Buffer.from([0x01])]);
+        const code2 = Buffer.concat([renamed(code, codeMap), Buffer.from([0x01])]);
         const used = namesIn(code2);
         for (const to of Object.values(HELPERS)) if (used.has(checksum(to))) helpers.add(to);
         ctx.brought.set(s, code2);
@@ -767,7 +800,7 @@ export function applyNew(
             }
             case "level_option":
                 if (takeScript(e, String(e.target.script), false)) {
-                    lines.push(`    ${String(e.target.script)} off `);
+                    lines.push(`    ${ourLevelName(String(e.target.script), key, ctx.level)} off `);
                     count("level_option");
                 }
                 break;
@@ -777,7 +810,7 @@ export function applyNew(
                     errors.push(`${e.id} option_items: ${String(e.target.global)} not in ${files[e.file]?.entry}`);
                     break;
                 }
-                globalsNs += `${String(e.target.global)} = ${qb.toNs(items, ctx.names)}
+                globalsNs += `${ourLevelName(String(e.target.global), key, ctx.level)} = ${qb.toNs(renamedValue(items, keyed), ctx.names)}
 `;
                 count("option_items");
                 break;
@@ -987,7 +1020,11 @@ export function checkNew(
             out.set(k, c);
         }
         c.total += 1;
-        const label = String(e.target.script ?? e.target.node ?? e.target.name ?? e.target.sound ?? e.target.global);
+        const label = ourLevelName(
+            String(e.target.script ?? e.target.node ?? e.target.name ?? e.target.sound ?? e.target.global),
+            e.file.split("/")[0]!,
+            level,
+        );
         let ok: boolean;
         switch (e.rule) {
             case "script":

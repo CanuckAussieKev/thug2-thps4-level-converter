@@ -15,6 +15,7 @@ import {
     loadFiles,
     type NewEntry,
     namesIn,
+    ourLevelName,
     rawScripts,
     renamed,
     sha256,
@@ -106,4 +107,15 @@ test("missing install or a different file: a reason, never a failure; applyNew t
     } finally {
         fs.rmSync(empty, { recursive: true, force: true });
     }
+});
+
+test("ourLevelName: THUGPRO's level-keyed option names as our level's (the skate shop)", () => {
+    assert.equal(
+        ourLevelName("PRACTICE_LEVEL_CHANGE_01", "practice", "thps4_skateshop"),
+        "thps4_skateshop_LEVEL_CHANGE_01",
+    );
+    assert.equal(ourLevelName("PRACTICE_option_items", "practice", "thps4_skateshop"), "thps4_skateshop_option_items");
+    assert.equal(ourLevelName("alc_LEVEL_CHANGE_02", "alc", "alc"), "alc_LEVEL_CHANGE_02");
+    assert.equal(ourLevelName("PRACTICE_Setup", "practice", "thps4_skateshop"), "PRACTICE_Setup");
+    assert.equal(ourLevelName("other_LEVEL_CHANGE_01", "practice", "thps4_skateshop"), "other_LEVEL_CHANGE_01");
 });
