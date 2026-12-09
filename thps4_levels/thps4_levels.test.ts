@@ -7,7 +7,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
-import { Tok } from "thug2-level-converter-core/level_port/script_port.ts";
+import type { Thug2Assets } from "thug2-level-converter-core/level_port/peds_cars.ts";
+import { BOUNCY, Tok } from "thug2-level-converter-core/level_port/script_port.ts";
 import { zfightGates } from "thug2-level-converter-core/level_port/zfight_gate.ts";
 import { pack } from "thug2-level-converter-core/lib/struct.ts";
 import { hex8 } from "thug2-level-converter-core/lib/text.ts";
@@ -26,7 +27,7 @@ import {
     setPortChanges,
     skyName,
 } from "./thps4_levels.ts";
-import { GAME_MODE_NAMES, isEmptyScript, makeSkaterGoto, setupName } from "./thps4_scripts.ts";
+import { GAME_MODE_NAMES, isEmptyScript, makeSkaterGoto, Nodes, setupName } from "./thps4_scripts.ts";
 
 test("levels take THPS4's own names; the skate shop stays prefixed, its load script the profile's", () => {
     setCompat("thugpro");
@@ -188,4 +189,45 @@ zfightGates("thps4", {
     sf2: 222, // measured 17
     thps4_skateshop: 265, // measured 52
     zoo: 232, // measured 25
+});
+
+test("a THPS4 bouncy LevelObject stays a bouncy object, with its Type (round FIX)", () => {
+    // London's TRG_Lon_CopperBikeRace_Lap2_Hurdle01 as THPS4's Lon.qb has it (round AUDIT-C set 2, C6): Class=LevelObject
+    // Type=Bouncy_TrashCan Bouncy CreatedAtStart, Bounciness / Gravity / HitSound THUG2 doesn't read.
+    const names = new Map<number, string>();
+    const k = (n: string) => {
+        names.set(qb.checksum(n), n);
+        return new qb.Name(qb.checksum(n));
+    };
+    const node = (name: string, bouncy: boolean) =>
+        new qb.Struct([
+            [k("Position"), new qb.Vector("vector", [1, 2, 3])],
+            [k("Name"), k(name)],
+            [k("Class"), k("LevelObject")],
+            [k("Type"), k("Bouncy_TrashCan")],
+            [null, k("CreatedAtStart")],
+            ...(bouncy ? ([[null, k("Bouncy")]] as qb.Entry[]) : []),
+            [k("Bounciness"), 1],
+            [k("HitSound"), k("HitMetalCan_11")],
+        ]);
+    const hurdle = node("Hurdle01", true);
+    const plain = node("Sign01", false);
+    const made = new Nodes(
+        [hurdle, plain],
+        names,
+        new Set([qb.checksum("Hurdle01"), qb.checksum("Sign01")]),
+        new Set(),
+        new Set(),
+        {} as Thug2Assets,
+    );
+    const out = made.convert(hurdle)!;
+    assert.equal(out.hasFlag("Bouncy"), true);
+    assert.equal(out.hasFlag("CreatedAtStart"), true);
+    assert.deepEqual(out.get("Type"), k("Bouncy_TrashCan"));
+    assert.equal(out.get("Bounciness"), undefined);
+    assert.equal(out.get("HitSound"), undefined);
+    assert.deepEqual(made.objects.get(qb.checksum("Hurdle01")), [BOUNCY, true]);
+    const other = made.convert(plain)!;
+    assert.equal(other.hasFlag("Bouncy"), false);
+    assert.deepEqual(other.get("Type"), k("Normal"));
 });
