@@ -219,11 +219,14 @@ test("a THPS4 bouncy LevelObject stays a bouncy object, with its Type (round FIX
         new Set(),
         new Set(),
         {} as Thug2Assets,
+        new Set(),
+        new Set([qb.checksum("Hurdle01")]),
     );
     const out = made.convert(hurdle)!;
     assert.equal(out.hasFlag("Bouncy"), true);
     assert.equal(out.hasFlag("CreatedAtStart"), true);
     assert.deepEqual(out.get("Type"), k("Bouncy_TrashCan"));
+    assert.deepEqual(out.get("CollisionMode"), k("Geometry"));
     assert.equal(out.get("Bounciness"), undefined);
     assert.equal(out.get("HitSound"), undefined);
     assert.deepEqual(made.objects.get(qb.checksum("Hurdle01")), [BOUNCY, true]);

@@ -307,7 +307,7 @@ export class Nodes {
                 // ports have them: THUG2 makes a LevelObject with the Bouncy flag a rigid body - composite object +
                 // bouncyobj_add_components: suspend, rigidbody, model, sound - src/engine/objects/node_objects.cpp
                 // create_node_object 0x00468EC0; without it a game object that draws and, without CollisionMode, doesn't
-                // collide. THPS4's own Type kept (a tag only: entity.cpp). THPS4's bounce fields - Bounciness, Gravity,
+                // collide. CollisionMode kept as THPS4 and THUGPRO have it - the rigid body doesn't read it. THPS4's own Type kept (a tag only: entity.cpp). THPS4's bounce fields - Bounciness, Gravity,
                 // UpMagnitude, ConstRot, BounceRot, HitSound... - THUG2 doesn't read; its CollideScript / BounceScript
                 // (rigidbody_component.cpp) name THPS4 scripts this port doesn't bring along: left out.)
                 this.count("bouncy objects");
@@ -316,6 +316,7 @@ export class Nodes {
                     node,
                     [
                         ...this.base(node, "LevelObject"),
+                        ...this.collision(node),
                         [null, key(n, "Bouncy")],
                         [key(n, "Type"), type instanceof Name ? type : key(n, "Normal")],
                         [key(n, "SuspendDistance"), 0],
