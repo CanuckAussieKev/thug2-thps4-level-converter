@@ -706,11 +706,25 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     const roots: [number, scriptPort.Context][] = [[checksum(goalsScript), scriptPort.NONE]];
     const rootSet = new Set<number>([checksum(goalsScript)]);
     // (the career's own peds' trigger scripts too - College's intro: no goal names them, and the scripts and globals
-    // they name - the intro's speech box script, its text - are brought by the rounds below)
+    // they name - the intro's speech box script, its text - are brought by the rounds below; the scripts they call run
+    // on the ped too: `runners` gives the rounds' roots of them his context, not none - SCH_Ped_ExplainsGoals' path,
+    // animation and stream members)
     for (const [node, script, context] of made.triggers) {
         if (thps4Scripts.CAREER_ONLY_PEDS.has(node) && candidates.has(node) && !rootSet.has(script)) {
             roots.push([script, context]);
             rootSet.add(script);
+            const todo = [script];
+            while (todo.length) {
+                const body = bodies.get(todo.pop()!) ?? [];
+                body.forEach((t, k) => {
+                    const name = t.t === 0x16 ? t.name()! : 0;
+                    const lineStart = k === 0 || scriptPort.EOL.includes(body[k - 1]!.t);
+                    if (lineStart && bodies.has(name) && !runners.has(name)) {
+                        runners.set(name, context);
+                        todo.push(name);
+                    }
+                });
+            }
         }
     }
     const globals = new Set<number>();
