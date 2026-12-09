@@ -83,6 +83,12 @@ export function isEmptyScript(code: Uint8Array): boolean {
 export const REWRITES = new Map([[checksum("MakeSkaterGoto"), makeSkaterGoto]]);
 // The made peds' trigger script (THUG2's ped AI, standing).
 export const PED_STAND = "thps4_ped_stand";
+// THPS4's peds that exist only for its career (round THPS4INTRO): College's TRG_IntroPed, the photographer who walks up
+// and explains the goals at a new career's start (THPS4 Sch.qb: TriggerScript TRG_IntroPedScript ->
+// Sch_Scripts.qb SCH_Ped_ExplainsGoals, which kills him - `Die` - outside the career, and in it once goals are won).
+// Free skate follows THPS4 (he is gone: a placeholder); the career makes him with his trigger script and path
+// (Nodes.career: a scripted ped - thps4_career.ts keeps him always).
+export const CAREER_ONLY_PEDS: ReadonlySet<number> = new Set(["TRG_IntroPed"].map(checksum));
 
 // The level's own setup script (runs THPS4's setup / startup scripts): not <level>_setup - with THPS4's level names
 // (alc) that is THPS4's own setup script's name (its Levels.qb: setup_script=alc_setup), which it spawns.
@@ -203,6 +209,8 @@ export class Nodes {
     readonly gameModeObjects = new Set<number>(); // the game-mode flags (created by THUG2's game modes, not at start)
     // TP-73: the goal pick-ups THUGPRO's goal scripts name (its goals make them by name: S-K-A-T-E, C-O-M-B-O letters)
     goalObjects: ReadonlySet<number> = new Set();
+    // the career's nodes (thps4_career.ts): CAREER_ONLY_PEDS made as scripted peds, not placeholders
+    career = false;
     readonly counts = new Map<string, number>();
     private index: Map<qb.QbValue, number> | null = null;
 
@@ -456,6 +464,10 @@ export class Nodes {
         }
         if (cls === "pedestrian") {
             if (this.movingNames.has(name.value)) return this.leftOut(null);
+            if (CAREER_ONLY_PEDS.has(name.value)) {
+                if (!this.career) return this.leftOut("career-only peds");
+                return this.scriptedPed(node);
+            }
             const kind = nodes.typeOf(node, n);
             const animal = ANIMALS[kind];
             const model = node.get("model");
@@ -507,6 +519,32 @@ export class Nodes {
             return this.leftOut("proximity nodes");
         }
         return this.leftOut(`${cls || "unknown"} nodes`);
+    }
+
+    // A career-only ped (CAREER_ONLY_PEDS) as THPS4 has him: his own trigger script run on him (PED context - the path,
+    // animation and stream members), his Links to his path; no ped logic (his script moves him: NoPedLogic, as the
+    // animals). His profile / rig as a standing ped's; thps4_peds.ts then makes him THPS4's own person.
+    private scriptedPed(node: Struct): Struct {
+        const n = this.names;
+        const type = node.get("Type");
+        if (!(type instanceof Name)) throw new TypeError("a pedestrian's Type is not a name");
+        const chosen = profile(n.get(type.value) ?? "", this.assets);
+        const rig = this.assets.rig(chosen);
+        this.count("career-only peds (scripted)");
+        const entries: qb.Entry[] = [
+            ...this.base(node, "Pedestrian"),
+            [key(n, "Type"), key(n, rig.type)],
+            [null, key(n, "NoPedLogic")],
+            [key(n, "skeletonName"), key(n, rig.skeleton)],
+            [key(n, "AnimName"), key(n, rig.anims)],
+            [key(n, "profile"), key(n, chosen)],
+            [key(n, "SuspendDistance"), 0],
+            [key(n, "lod_dist1"), 200],
+            [key(n, "lod_dist2"), 201],
+        ];
+        const trigger = node.get("TriggerScript");
+        if (trigger instanceof Name) entries.push([key(n, "TriggerScript"), trigger]);
+        return this.made(node, entries, scriptPort.PED);
     }
 
     indexOf(node: Struct): number | undefined {

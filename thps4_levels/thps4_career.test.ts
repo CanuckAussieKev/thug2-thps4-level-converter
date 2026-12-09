@@ -3,15 +3,18 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checksum } from "thug2-level-converter-core/level_port/qb.ts";
+import { checksum, Name, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import { Tok } from "thug2-level-converter-core/level_port/script_port.ts";
 import {
+    animRewrites,
     type CareerLevel,
     callLocalCommands,
     careerJson,
+    careerMode,
     goalWrapperCalls,
     runnerContexts,
     SCREEN_ELEMENT,
+    scriptRunners,
     type Thps4LevelInfo,
     wrapperGoalType,
 } from "./thps4_career.ts";
@@ -25,6 +28,8 @@ const level = (goals: string[]): CareerLevel => ({
     names: new Map(),
     nodeCount: 0,
     leftOutGoals: [],
+    leftOutAnims: new Map(),
+    streams: [],
     report: [],
 });
 
@@ -148,4 +153,105 @@ test("runnerContexts and callLocalCommands: who runs a handed-out script; Create
     assert.equal(runners.has(checksum("S_obj_id")), false);
     assert.equal(callLocalCommands(body), 1);
     assert.equal(body[0]!.name(), checksum("Create"));
+});
+
+// (round THPS4INTRO)
+const nm = (s: string) => new Tok(0x16, Buffer.from(Uint32Array.of(checksum(s)).buffer), 0);
+const op = (t: number) => new Tok(t, Buffer.alloc(0), 0);
+const EQ = op(0x07);
+const NL = op(0x01);
+
+test("careerMode: GameModeEquals is_career asks for the ported career", () => {
+    const out = careerMode([nm("GameModeEquals"), nm("is_career")])!;
+    assert.deepEqual(
+        out.map((t) => t.name()),
+        [checksum("GameModeEquals"), checksum("is_ported_career")],
+    );
+});
+
+test("scriptRunners: triggers, RunScriptOnObject, goal params and callers; anything else not known", () => {
+    const S = (n: string) => checksum(n);
+    const bodies = new Map<number, Tok[]>([
+        [S("intro"), [NL, nm("explain"), NL]],
+        [S("explain"), [NL, nm("Obj_PlayAnim"), nm("anim"), EQ, nm("Walk"), NL]],
+        [S("starter"), [NL, nm("RunScriptOnObject"), nm("id"), EQ, nm("Painter"), nm("hanging"), NL]],
+        [S("hanging"), [NL]],
+        [
+            S("goals"),
+            [
+                NL,
+                nm("AddGoal"),
+                op(0x03),
+                nm("trigger_obj_id"),
+                EQ,
+                nm("Pro"),
+                nm("trigger_wait_script"),
+                EQ,
+                nm("waiting"),
+                nm("success"),
+                EQ,
+                nm("won"),
+                op(0x04),
+                NL,
+            ],
+        ],
+        [S("waiting"), [NL]],
+        [S("won"), [NL]],
+        [S("spawner"), [NL, nm("SpawnScript"), nm("spawned"), NL]],
+        [S("spawned"), [NL, nm("hanging"), NL]],
+    ]);
+    const runners = scriptRunners(bodies, new Map(), [[S("Photo"), S("intro")]]);
+    assert.deepEqual([...runners.get(S("explain"))!], [S("Photo")]);
+    assert.deepEqual([...runners.get(S("waiting"))!], [S("Pro")]);
+    assert.equal(runners.get(S("won")), null); // (a goal's success script: no object)
+    assert.equal(runners.get(S("spawned")), null);
+    assert.equal(runners.get(S("hanging")), null); // (called by a script of runners not known too)
+    const global = new Map([
+        [
+            S("params"),
+            new Struct([
+                [new Name(S("trigger_obj_id")), new Name(S("Pro2"))],
+                [new Name(S("goal_start_trigger_script")), new Name(S("won"))],
+            ]),
+        ],
+    ]);
+    assert.equal(scriptRunners(bodies, global, []).get(S("won")), null); // (still named by the goals script's success=)
+});
+
+test("animRewrites: kept when every runner has the animations, else left out with why", () => {
+    const S = (n: string) => checksum(n);
+    const text = (n: number) =>
+        ["Walk", "Talk", "Photo", "Pigeon", "Obj_PlayAnim", "Obj_WaitAnimFinished", "anim"].find((w) => S(w) === n) ??
+        String(n);
+    const leftOut = new Map<number, Set<string>>();
+    let current: number | null = S("a");
+    const runners = new Map<number, Set<number> | null>([
+        [S("a"), new Set([S("Photo")])],
+        [S("b"), new Set([S("Pigeon")])],
+        [S("c"), null],
+    ]);
+    const sets = new Map([[S("Photo"), new Set([S("Walk")])]]);
+    const rw = animRewrites(
+        () => current,
+        runners,
+        (n) => sets.get(n) ?? null,
+        text,
+        leftOut,
+    );
+    const play = (a: string) => rw.get(S("Obj_PlayAnim"))!([nm("Obj_PlayAnim"), nm("anim"), EQ, nm(a)]);
+    assert.notEqual(play("Walk"), null);
+    assert.equal(play("Talk"), null);
+    assert.notEqual(rw.get(S("Obj_WaitAnimFinished"))!([nm("Obj_WaitAnimFinished")]), null);
+    current = S("b");
+    assert.equal(play("Walk"), null);
+    current = S("c");
+    assert.equal(play("Walk"), null);
+    assert.deepEqual(
+        [...leftOut].map(([k, v]) => [k, [...v]]),
+        [
+            [S("a"), ["Obj_PlayAnim: Photo hasn't Talk"]],
+            [S("b"), ["Obj_PlayAnim: Pigeon has no THPS4 animation set"]],
+            [S("c"), ["Obj_PlayAnim: run by objects not known"]],
+        ],
+    );
 });

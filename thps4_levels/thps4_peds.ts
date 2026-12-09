@@ -480,6 +480,22 @@ export class Thps4Peds {
     // `skaters`. `more`: names the level's people need besides. The skeleton loaded first (either set may be alone).
     baseScript(female: boolean, more: Iterable<number> = [], skaters = false): string {
         const rig = female ? pedRigs.THPS4_FEMALE : pedRigs.THPS4_MALE;
+        const wanted = this.baseWanted(female, more, skaters);
+        const skeleton = `    LoadSkeleton name="skeletons/${SKELETON}.ske" ${rig.skeleton}\n`;
+        return `script ${rig.anims} {\n${skeleton}${this.loads(rig.reference ?? rig.skeleton, wanted)}\n}\n`;
+    }
+
+    // The animations (desc checksums) of the man's / woman's base set (baseScript's, without the skating peds' ones).
+    baseAnims(female: boolean): Set<number> {
+        return new Set(this.baseWanted(female, [], false).keys());
+    }
+
+    // The animations of THPS4's set `set` (an Extra_Anims set) whose files are there (extraScript loads those).
+    setAnims(set: number): Set<number> {
+        return new Set((this.sets.get(set)?.anims ?? []).filter(([, f]) => this.animFile(f) !== null).map(([d]) => d));
+    }
+
+    private baseWanted(female: boolean, more: Iterable<number>, skaters: boolean): Map<number, string> {
         const cat = female ? this.female : this.male;
         const base = this.sets.get(checksum(female ? "animload_Ped_F" : "animload_human"));
         const wanted = new Map<number, string>();
@@ -502,8 +518,7 @@ export class Thps4Peds {
             if (file === undefined) throw new FormatError(`THPS4's ${IDLE[female ? 1 : 0]} not found`);
             wanted.set(d, file);
         }
-        const skeleton = `    LoadSkeleton name="skeletons/${SKELETON}.ske" ${rig.skeleton}\n`;
-        return `script ${rig.anims} {\n${skeleton}${this.loads(rig.reference ?? rig.skeleton, wanted)}\n}\n`;
+        return wanted;
     }
 
     // A THPS4 animation set (animload_ped_photo...) under our name and reference: [our script's name, its
@@ -661,6 +676,19 @@ export function ownPeople(
         node.remove("Extra_Anims");
         if (extra !== null) node.entries.push([key("Extra_Anims"), key(extra[0])]);
     }
+    return out;
+}
+
+// The animations THPS4's node `source` has as THPS4's own person (personOf): its sex's base set and its Extra_Anims
+// set - or null when it isn't one (an animal, a profile that doesn't convert: THUG2's sets, not known here). The career
+// keeps a ped animation command only where every object running it has every animation it names (thps4_career.ts
+// animRewrites): one that isn't loaded crashes (0x00482BA0).
+export function nodeAnims(peds: Thps4Peds, source: Struct, level: string): Set<number> | null {
+    const person = personOf(peds, source, level);
+    if (person === null) return null;
+    const out = peds.baseAnims(person[0].rig === pedRigs.THPS4_FEMALE);
+    const extra = source.get("Extra_Anims");
+    if (person[1] !== null && extra instanceof Name) for (const d of peds.setAnims(extra.value)) out.add(d);
     return out;
 }
 

@@ -40,6 +40,9 @@ export const LEFT_OUT_GOALS: readonly { pattern: RegExp; reason: string }[] = [
     },
     { pattern: /^AddGoal_Tour/i, reason: "the tour: THUG2 has no tour goal" },
 ];
+// The ped animation commands the career keeps where the animations are the running object's (animRewrites).
+export const ANIM_COMMANDS = ["Obj_PlayAnim", "Obj_CycleAnim", "Obj_WaitAnimFinished"] as const;
+
 // THPS4 commands script_port leaves out of level scripts that the career's goal scripts keep (THUG2 has them; in the
 // career they are the goals' own: freezing the skater for a goal's intro, the goal panels).
 export const KEPT_IN = [
@@ -53,6 +56,22 @@ export const KEPT_IN = [
     "UnPauseGame",
     "LaunchPanelMessage",
     "Goal_GotLetter",
+    // (round THPS4INTRO: the goals' cameras - their start / success camera animations, College's CAM_INTRO - played on
+    // the converted cameras the career's LoadCameras loads (thps4_cameras.ts); one the level hasn't adds no movie -
+    // CameraAnimMovie::read_in finds no asset - and SkaterCamAnimFinished is then true, as before)
+    "PlaySkaterCamAnim",
+    "KillSkaterCamAnim",
+    "SetSkaterCamAnimSkippable",
+    // (the intro's speech box hands the pause key back - THUG2's restore_start_key_binding, the kill_start_key_binding
+    // it pairs with is brought already)
+    "restore_start_key_binding",
+    // (the career's object streams: THPS4's own, the converter's stream pack - core stream_pack.ts; THUG2's peds have
+    // a stream component always)
+    "Obj_PlayStream",
+    "Obj_StopStream",
+    // (the career's ped animations: kept only where every object running the script has every animation it names -
+    // animRewrites; the others left out and listed)
+    ...ANIM_COMMANDS,
 ];
 
 // A goal registration with THPS4's pro_specific_challenge flag: a pro challenge (left out - THUG2 has none of THPS4's
@@ -60,6 +79,19 @@ export const KEPT_IN = [
 export const PRO_CHALLENGE = checksum("pro_specific_challenge");
 
 type Rewrite = (toks: scriptPort.Tok[]) => scriptPort.Tok[] | null;
+
+// `GameModeEquals is_career` as THUG2's ported career's flag (is_ported_career - the pipeline's mode_portedcareer has
+// is_career=0): THPS4's career test. Only College's intro asks it (Sch_Scripts.qb SCH_Ped_ExplainsGoals: in the
+// career, with no goal points yet - the career's own, PortedCareer keeps them apart from THUG2's); no THPS4 goal file
+// or other level script names is_career.
+const IS_CAREER = checksum("is_career");
+const IS_PORTED_CAREER = checksum("is_ported_career");
+export const careerMode: Rewrite = (toks) =>
+    toks.map((t) =>
+        t.t === 0x16 && t.name() === IS_CAREER
+            ? new scriptPort.Tok(0x16, Buffer.from(Uint32Array.of(IS_PORTED_CAREER).buffer), t.i)
+            : t,
+    );
 
 // The career's statement rewrites: MakeSkaterGoto kept for the skater scripts THUG2 has (SkaterInit - goal_start's reset
 // of the skater -, DropIn...), any other target left out; a goal wrapper's call with pro_specific_challenge left out.
@@ -69,7 +101,10 @@ export function careerRewrites(thug2Scripts: ReadonlySet<number>, wrappers: Iter
         return target !== undefined && target.t === 0x16 && thug2Scripts.has(target.name()!) ? toks : null;
     };
     const challenge: Rewrite = (toks) => (toks.some((t) => t.name() === PRO_CHALLENGE) ? null : toks);
-    const out = new Map<number, Rewrite>([[checksum("MakeSkaterGoto"), goto]]);
+    const out = new Map<number, Rewrite>([
+        [checksum("MakeSkaterGoto"), goto],
+        [checksum("GameModeEquals"), careerMode],
+    ]);
     for (const w of wrappers) out.set(w, challenge);
     return out;
 }
@@ -269,6 +304,235 @@ function valueNames(value: qb.QbValue, out: number[] = []): number[] {
     return out;
 }
 
+// The goal params' keys naming a script goal_utilities runs on the goal's trigger_obj_id (THPS4 goal_utilities.qb:
+// `RunScriptOnObject id=<trigger_obj_id> <trigger_wait_script>` and the others).
+const TRIGGER_SCRIPT_KEYS: ReadonlySet<number> = new Set(
+    ["trigger_wait_script", "next_trigger_script", "goal_start_trigger_script", "trigger_success_script"].map(checksum),
+);
+const TRIGGER_OBJ_ID = checksum("trigger_obj_id");
+const RUN_ON_OBJECT = checksum("RunScriptOnObject");
+const GOTO = checksum("goto");
+const ID = checksum("id");
+const TRIGGER_SCRIPT = checksum("TriggerScript");
+
+// The objects (node names) that run each script of `bodies` - null where one of them isn't known. A script runs on:
+// the nodes whose TriggerScript it is (`triggers`: [node, script]); `RunScriptOnObject id=<node> <script>`'s node; the
+// trigger_obj_id of the goal params (a statement's or structure's, a global's) that name it under TRIGGER_SCRIPT_KEYS;
+// and the objects of every script calling it (a statement starting with it, or `goto` it). A goal wrapper's params
+// without a trigger_obj_id have the wrapper's own (`defaults`: wrapper -> node - its generic params' trigger_obj_id).
+// (The node array's TriggerScript entries are `triggers`, not a script named elsewhere.) Named anywhere else - a
+// SpawnScript, a speech box's pad_choose_script, a parameter set to it, RunScriptOnObject with an id passed in - or by
+// nothing, its runners aren't known (null), nor those of what it calls.
+export function scriptRunners(
+    bodies: ReadonlyMap<number, readonly scriptPort.Tok[]>,
+    globals: ReadonlyMap<number, qb.QbValue>,
+    triggers: Iterable<readonly [number, number]>,
+    defaults: ReadonlyMap<number, number> = new Map(),
+): Map<number, Set<number> | null> {
+    const direct = new Map<number, Set<number>>();
+    const unknown = new Set<number>();
+    const callers = new Map<number, Set<number>>(); // callee -> callers
+    const add = (script: number, node: number): void => {
+        if (!direct.has(script)) direct.set(script, new Set());
+        direct.get(script)!.add(node);
+    };
+    for (const [node, script] of triggers) if (bodies.has(script)) add(script, node);
+    // a scope's (a statement's or a structure's) `key = <name>` pairs and its trigger_obj_id
+    interface Scope {
+        object: number | null;
+        pairs: [number, number][];
+    }
+    const settle = (scope: Scope): void => {
+        for (const [k, v] of scope.pairs) {
+            if (TRIGGER_SCRIPT_KEYS.has(k) && scope.object !== null) add(v, scope.object);
+            else unknown.add(v);
+        }
+    };
+    const walkGlobal = (value: qb.QbValue): void => {
+        if (Array.isArray(value)) {
+            for (const v of value) walkGlobal(v);
+            return;
+        }
+        if (!(value instanceof Struct)) return;
+        const scope: Scope = { object: null, pairs: [] };
+        for (const [k, v] of value.entries) {
+            if (v instanceof Name) {
+                if (k !== null && k.value === TRIGGER_OBJ_ID) scope.object = v.value;
+                else if (k !== null && k.value === TRIGGER_SCRIPT) continue;
+                else if (bodies.has(v.value)) scope.pairs.push([k?.value ?? 0, v.value]);
+            } else walkGlobal(v);
+        }
+        settle(scope);
+    };
+    for (const value of globals.values()) walkGlobal(value);
+    for (const [script, body] of bodies) {
+        const scopes: Scope[] = [{ object: null, pairs: [] }];
+        let lineStart = true;
+        let runOn: { id: number | null; target: number | null; seen: boolean } | null = null;
+        let gotoNext = false;
+        let command = 0; // (the line's first name)
+        for (let k = 0; k < body.length; k++) {
+            const tok = body[k]!;
+            const top = scopes.at(-1)!;
+            if (scriptPort.EOL.includes(tok.t)) {
+                if (scopes.length === 1) {
+                    if (runOn !== null && runOn.target !== null) {
+                        if (runOn.id !== null) add(runOn.target, runOn.id);
+                        else unknown.add(runOn.target);
+                    }
+                    runOn = null;
+                    settle(top);
+                    scopes[0] = { object: null, pairs: [] };
+                }
+                lineStart = true;
+                gotoNext = false;
+                command = 0;
+                continue;
+            }
+            if (tok.t === 0x03) {
+                scopes.push({ object: scopes.length === 1 ? (defaults.get(command) ?? null) : null, pairs: [] });
+                continue;
+            }
+            if (tok.t === 0x04) {
+                if (scopes.length > 1) settle(scopes.pop()!);
+                continue;
+            }
+            if (tok.t === 0x2d) {
+                k += 1; // (a local: <name>)
+                lineStart = false;
+                continue;
+            }
+            if (tok.t !== 0x16) continue;
+            const name = tok.name()!;
+            const keyed = body[k + 1]?.t === 0x07;
+            if (keyed) {
+                const value = body[k + 2];
+                if (value?.t === 0x16) {
+                    const v = value.name()!;
+                    if (name === TRIGGER_OBJ_ID) top.object = v;
+                    else if (runOn !== null && name === ID) runOn.id = v;
+                    else if (bodies.has(v)) top.pairs.push([name, v]);
+                } else if (runOn !== null && name === ID) runOn.id = null;
+                k += value?.t === 0x2d ? 3 : 2;
+                lineStart = false;
+                continue;
+            }
+            if (lineStart || gotoNext) {
+                lineStart = false;
+                command = name;
+                if (name === RUN_ON_OBJECT && scopes.length === 1) {
+                    runOn = { id: null, target: null, seen: false };
+                    continue;
+                }
+                if (name === GOTO) {
+                    gotoNext = true;
+                    continue;
+                }
+                gotoNext = false;
+                if (bodies.has(name)) {
+                    if (!callers.has(name)) callers.set(name, new Set());
+                    callers.get(name)!.add(script);
+                }
+                continue;
+            }
+            if (runOn !== null && !runOn.seen && scopes.length === 1) {
+                runOn.seen = true;
+                if (bodies.has(name)) runOn.target = name;
+                continue;
+            }
+            if (bodies.has(name)) unknown.add(name);
+        }
+        if (runOn !== null && runOn.target !== null) {
+            if (runOn.id !== null) add(runOn.target, runOn.id);
+            else unknown.add(runOn.target);
+        }
+        settle(scopes[0]!);
+    }
+    // the objects of the callers added, to a fixed point
+    const runners = new Map<number, Set<number>>();
+    for (const name of bodies.keys()) runners.set(name, new Set(direct.get(name) ?? []));
+    for (let grew = true; grew; ) {
+        grew = false;
+        for (const [callee, from] of callers) {
+            const set = runners.get(callee)!;
+            for (const c of from) {
+                for (const node of runners.get(c) ?? []) {
+                    if (!set.has(node)) {
+                        set.add(node);
+                        grew = true;
+                    }
+                }
+            }
+        }
+    }
+    // not known: named elsewhere, run by nothing known, or called by such a script
+    const notKnown = new Set<number>(unknown);
+    for (const [name, set] of runners) if (!set.size) notKnown.add(name);
+    const calls = new Map<number, number[]>(); // caller -> callees
+    for (const [callee, from] of callers) for (const c of from) calls.set(c, [...(calls.get(c) ?? []), callee]);
+    const todo = [...notKnown];
+    while (todo.length) {
+        for (const callee of calls.get(todo.pop()!) ?? []) {
+            if (!notKnown.has(callee)) {
+                notKnown.add(callee);
+                todo.push(callee);
+            }
+        }
+    }
+    const out = new Map<number, Set<number> | null>();
+    for (const [name, set] of runners) out.set(name, notKnown.has(name) ? null : set);
+    return out;
+}
+
+// The names of the animations a ped animation statement plays (its `anim...=<name>` parameters), or null when one is
+// passed in (`anim=<anim>`) or isn't a name.
+export function namedAnims(toks: readonly scriptPort.Tok[], text: (n: number) => string): number[] | null {
+    const out: number[] = [];
+    for (let k = 1; k + 2 < toks.length; k++) {
+        const t = toks[k]!;
+        if (t.t !== 0x16 || toks[k + 1]!.t !== 0x07 || !text(t.name()!).toLowerCase().includes("anim")) continue;
+        const v = toks[k + 2]!;
+        if (v.t !== 0x16) return null;
+        out.push(v.name()!);
+        k += 2;
+    }
+    return out;
+}
+
+// The career's rewrites of the ped animation commands (ANIM_COMMANDS): a statement kept when every object running the
+// script being translated (`runners`, scriptRunners) has every animation it names (`anims`: a node's set, null when not
+// known - thps4_peds.ts nodeAnims); otherwise left out, and why in `leftOut` (script -> reasons).
+export function animRewrites(
+    current: () => number | null,
+    runners: ReadonlyMap<number, Set<number> | null>,
+    anims: (node: number) => ReadonlySet<number> | null,
+    text: (n: number) => string,
+    leftOut: Map<number, Set<string>>,
+): Map<number, Rewrite> {
+    const note = (script: number, why: string): null => {
+        if (!leftOut.has(script)) leftOut.set(script, new Set());
+        leftOut.get(script)!.add(why);
+        return null;
+    };
+    const check: Rewrite = (toks) => {
+        const script = current();
+        if (script === null) return null;
+        const command = text(toks[0]!.name()!);
+        const objects = runners.get(script);
+        if (objects === undefined || objects === null) return note(script, `${command}: run by objects not known`);
+        const named = namedAnims(toks, text);
+        if (named === null) return note(script, `${command}: an animation passed in`);
+        for (const node of objects) {
+            const set = anims(node);
+            if (set === null) return note(script, `${command}: ${text(node)} has no THPS4 animation set`);
+            const missing = named.filter((a) => !set.has(a));
+            if (missing.length) return note(script, `${command}: ${text(node)} hasn't ${missing.map(text).join(", ")}`);
+        }
+        return toks;
+    };
+    return new Map(ANIM_COMMANDS.map((c) => [checksum(c), check]));
+}
+
 export interface CareerInput {
     thps4: string;
     port: thps4Scripts.Port;
@@ -283,6 +547,9 @@ export interface CareerInput {
     level: string; // the converted level's name (sch)
     // the career nodes' peds made THPS4's own people (their node names THPS4's; the names table the career's): how many
     people?: ((careerNodes: Struct[], names: Map<number, string>) => number) | undefined;
+    // a THPS4 node's animations as THPS4's own person, null when not known (thps4_peds.ts nodeAnims) - for the ped
+    // animation commands (animRewrites); without it they are all left out
+    anims?: ((node: number) => ReadonlySet<number> | null) | undefined;
 }
 
 export interface CareerLevel {
@@ -294,6 +561,10 @@ export interface CareerLevel {
     names: Map<number, string>;
     nodeCount: number;
     leftOutGoals: { what: string; reason: string; source: string }[];
+    // the ped animation commands left out (animRewrites): script -> reasons
+    leftOutAnims: Map<string, string[]>;
+    // the streams the career's scripts play on objects (Obj_PlayStream <name>), for the stream pack
+    streams: number[];
     report: string[];
 }
 
@@ -347,6 +618,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         }
     });
     const made = new thps4Scripts.Nodes(array, names, input.sectors, new Set(), new Set(), port.assets);
+    made.career = true; // (CAREER_ONLY_PEDS: College's intro photographer)
     const gameObjects = new Set<number>();
     for (const n of array) {
         if (n instanceof Struct && nodes.classOf(n, names) === "gameobject" && n.get("Name") instanceof Name)
@@ -394,11 +666,53 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     const rewrites = careerRewrites(port.thug2.scripts, wrapperTypes.keys());
     const runners = runnerContexts(sources.flatMap((s) => [...s.scripts.values()]));
     for (const s of sources) for (const body of s.scripts.values()) callLocalCommands(body);
+    // (the ped animation commands: kept where the objects running them have the animations - animRewrites)
+    const bodies = new Map<number, scriptPort.Tok[]>();
+    const sourceGlobals = new Map<number, qb.QbValue>();
+    for (const s of sources) {
+        for (const [k, v] of s.scripts) bodies.set(k, v);
+        for (const [k, v] of s.globals) sourceGlobals.set(k, v);
+    }
+    const nodeTriggers: [number, number][] = [];
+    for (const n of array) {
+        const nodeName = n instanceof Struct ? n.get("Name") : undefined;
+        const trigger = n instanceof Struct ? n.get("TriggerScript") : undefined;
+        if (nodeName instanceof Name && trigger instanceof Name)
+            nodeTriggers.push([nodeName.value, map.get(trigger.value) ?? trigger.value]);
+    }
+    // (a goal wrapper's own trigger_obj_id: its generic params' - thps4_AddGoal_Collect's Goal_Collect_GenericParams)
+    const wrapperObjects = new Map<number, number>();
+    for (const w of wrapperTypes.keys()) {
+        for (const t of bodies.get(w) ?? []) {
+            const value = t.t === 0x16 ? sourceGlobals.get(t.name()!) : undefined;
+            const object = value instanceof Struct ? value.get("trigger_obj_id") : undefined;
+            if (object instanceof Name) wrapperObjects.set(w, object.value);
+        }
+    }
+    const scriptObjects = scriptRunners(bodies, sourceGlobals, nodeTriggers, wrapperObjects);
+    const leftOutAnims = new Map<number, Set<string>>();
+    const nameText = (n: number): string => names.get(n) ?? `#${n.toString(16).padStart(8, "0")}`;
+    for (const [k, v] of animRewrites(
+        () => translator?.translating ?? null,
+        scriptObjects,
+        input.anims ?? (() => null),
+        nameText,
+        leftOutAnims,
+    ))
+        rewrites.set(k, v);
     const thug2 = port.thug2;
     let translator: scriptPort.Translator | null = null;
     let out = new Map<number, Buffer>();
     const roots: [number, scriptPort.Context][] = [[checksum(goalsScript), scriptPort.NONE]];
     const rootSet = new Set<number>([checksum(goalsScript)]);
+    // (the career's own peds' trigger scripts too - College's intro: no goal names them, and the scripts and globals
+    // they name - the intro's speech box script, its text - are brought by the rounds below)
+    for (const [node, script, context] of made.triggers) {
+        if (thps4Scripts.CAREER_ONLY_PEDS.has(node) && candidates.has(node) && !rootSet.has(script)) {
+            roots.push([script, context]);
+            rootSet.add(script);
+        }
+    }
     const globals = new Set<number>();
     for (let round = 0; round < 20; round++) {
         translator = new scriptPort.Translator(sources, thug2, translatable, nodeNames, allNames, names, {
@@ -439,6 +753,8 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     for (const name of candidates.keys()) {
         const text = (names.get(name) ?? "").toLowerCase();
         if (named.has(name) || [...tr.createdPrefixes].some((p) => text.startsWith(p))) todo.push(name);
+        // (the career's own peds - College's intro photographer: run by his trigger script, named by no goal)
+        else if (thps4Scripts.CAREER_ONLY_PEDS.has(name)) todo.push(name);
     }
     while (todo.length) {
         const name = todo.pop()!;
@@ -510,7 +826,31 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     // (round THPS4PEDS: the peds THPS4's own people - thps4_peds.ts, through the level's converter)
     const people = input.people?.(careerNodes, names) ?? 0;
     if (people) report.push(`career peds as THPS4's own people: ${people}`);
+    // the streams the scripts play on objects (Obj_PlayStream <name>: the first name after it)
+    const streams = new Set<number>();
+    const playStream = checksum("Obj_PlayStream");
+    for (const code of out.values()) {
+        const toks = [...scriptPort.plainTokens(code)];
+        toks.forEach(([t, p], k) => {
+            const next = toks[k + 1];
+            if (t === 0x16 && scriptPort.u32(p) === playStream && next !== undefined && next[0] === 0x16)
+                streams.add(scriptPort.u32(next[1]));
+        });
+    }
+    const animsLeftOut = new Map<string, string[]>();
+    for (const [script, why] of [...leftOutAnims].sort(([a], [b]) => nameText(a).localeCompare(nameText(b)))) {
+        if (!out.has(script)) continue; // (a script translated in an earlier round only)
+        animsLeftOut.set(nameText(script), [...why].sort());
+    }
+    if (animsLeftOut.size) {
+        report.push(
+            `ped animation commands left out in ${animsLeftOut.size} scripts: ${[...animsLeftOut]
+                .map(([s, w]) => `${s} (${w.join("; ")})`)
+                .join(", ")}`,
+        );
+    }
     tr.usedGlobals = globals;
+    names.set(IS_PORTED_CAREER, "is_ported_career"); // (careerMode's)
     let text = tr.globalsNs();
     text += `${nodesName} = [\n${careerNodes.map((n) => `    ${qb.toNs(n, names, 1)}`).join("\n")}\n]\n`;
     let bytes = 0;
@@ -532,6 +872,8 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         names,
         nodeCount: careerNodes.length,
         leftOutGoals,
+        leftOutAnims: animsLeftOut,
+        streams: [...streams].sort((a, b) => a - b),
         report,
     };
 }

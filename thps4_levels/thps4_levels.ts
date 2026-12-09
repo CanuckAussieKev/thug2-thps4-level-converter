@@ -28,10 +28,11 @@ import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { Name, Struct, Vector } from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 import * as staging from "thug2-level-converter-core/level_port/staging.ts";
+import * as streamPack from "thug2-level-converter-core/level_port/stream_pack.ts";
 import * as tex from "thug2-level-converter-core/level_port/tex.ts";
 import { exitWith, isMain, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
 import { parseConverterArgs } from "thug2-level-converter-core/lib/converter_args.ts";
-import { resolveInstall } from "thug2-level-converter-core/lib/install.ts";
+import { findCaseless, resolveInstall } from "thug2-level-converter-core/lib/install.ts";
 import { requireNs } from "thug2-level-converter-core/lib/neverscript.ts";
 import { search, sub } from "thug2-level-converter-core/lib/re.ts";
 import { valueText } from "thug2-level-converter-core/lib/text.ts";
@@ -40,6 +41,7 @@ import * as compat from "thug2-thugpro-compat/profile.ts";
 import * as thugproGoals from "thug2-thugpro-compat/thugpro_goals.ts";
 import * as thugproKills from "thug2-thugpro-compat/thugpro_kills.ts";
 import * as thps4 from "./thps4.ts";
+import * as thps4Cameras from "./thps4_cameras.ts";
 import * as thps4Career from "./thps4_career.ts";
 import * as thps4Peds from "./thps4_peds.ts";
 import * as thps4Scripts from "./thps4_scripts.ts";
@@ -112,6 +114,62 @@ export const COMPAT = {
     setupState: new Map<string, Record<string, thugproEdits.FlagEdit>>(), // (TP-76)
     netScripts: { files: {}, levels: {} } as thugproNew.NetScripts, // (TP-75)
 };
+
+// THPS4's stream files (Data\streams\Snd<first hex digit>\Snd<checksum>.dee: Bink audio, as THUG2's pcm.wad entries).
+export function thps4Stream(thps4Dir: string, stream: number): string | null {
+    const hex = stream.toString(16).padStart(8, "0");
+    const data = path.join(resolveInstall(thps4Dir, "thps4"), "data");
+    const folder = findCaseless(data, "streams", `Snd${hex[0]}`);
+    return folder === null ? null : findCaseless(folder, `Snd${hex}.dee`);
+}
+
+// The checksums of THUG2's own streams (its pcm.dat), none when it isn't there.
+function thug2Streams(thug2Dir: string): Set<number> {
+    const file = findCaseless(thug2Dir, "Data", "streams", "pcm", "pcm.dat");
+    const out = new Set<number>();
+    if (file === null) return out;
+    const index = fs.readFileSync(file);
+    const count = index.readUInt32LE(0);
+    for (let k = 0; k < count && 16 + k * 12 <= index.length; k++) out.add(index.readUInt32LE(4 + k * 12));
+    return out;
+}
+
+// The stream pack written (the career's streams THUG2 hasn't, with the pack's earlier ones); its report line.
+function writeStreams(thps4Dir: string, thug2Dir: string, out: string, wanted: ReadonlySet<number>): string {
+    const have = thug2Streams(thug2Dir);
+    const streams = new Map<number, Buffer>();
+    const folder = path.join(out, "streams", "thps4");
+    const oldIndex = path.join(folder, streamPack.INDEX);
+    const oldWad = path.join(folder, streamPack.WAD);
+    if (fs.existsSync(oldIndex) && fs.existsSync(oldWad)) {
+        const index = fs.readFileSync(oldIndex);
+        const wad = fs.readFileSync(oldWad);
+        for (let k = 0; k < index.readUInt32LE(0); k++) {
+            const [c, at, size] = [0, 4, 8].map((o) => index.readUInt32LE(4 + k * 12 + o)) as [number, number, number];
+            streams.set(c, wad.subarray(at, at + size));
+        }
+    }
+    const missing: string[] = [];
+    let shared = 0;
+    for (const c of wanted) {
+        if (have.has(c)) {
+            shared += 1;
+            continue;
+        }
+        const file = thps4Stream(thps4Dir, c);
+        if (file === null) missing.push(c.toString(16).padStart(8, "0"));
+        else streams.set(c, fs.readFileSync(file));
+    }
+    streamPack.writeStreamPack(
+        out,
+        "thps4",
+        [...streams].map(([checksum, data]) => ({ checksum, data })),
+    );
+    return (
+        `career streams: ${streams.size} in streams${path.sep}thps4 (THUG2 has ${shared})` +
+        (missing.length ? `; not in THPS4's files: ${missing.join(", ")}` : "")
+    );
+}
 
 // The compatibility profile's THPS4 data (thug2-thugpro-compat/profile.ts): "thugpro" (the default) or "none".
 export function setCompat(name: string, withNew = true): void {
@@ -597,6 +655,7 @@ export function cmdConvert(args: Args): void {
     const modelsWritten = new Set<string>(); // (THPS4's vehicle models written to <out>\models, lower case)
     let careerFiles: ReturnType<typeof thps4Career.goalScriptFiles> | null = null; // (THPS4's scripts, read once)
     const careerLevels: thps4Career.ConvertedCareerLevel[] = [];
+    const careerStreams = new Set<number>(); // (the streams the careers' scripts play on objects: the stream pack)
     wanted.forEach((folderName, index) => {
         const folder = findFolder(levelsDir, folderName);
         if (!folder) {
@@ -941,6 +1000,11 @@ export function cmdConvert(args: Args): void {
         if (port !== null && !args.noCareer) {
             const levelDefined = new scriptPort.Source(fs.readFileSync(qbPath), "level", true); // (THUG2-format)
             careerFiles ??= thps4Career.goalScriptFiles(args.thps4);
+            const sourceNodes = new Map<number, Struct>();
+            for (const n of array) {
+                const v = n instanceof Struct ? n.get("Name") : undefined;
+                if (v instanceof Name && !sourceNodes.has(v.value)) sourceNodes.set(v.value, n as Struct);
+            }
             const careerResult = thps4Career.careerLevel({
                 thps4: args.thps4,
                 port,
@@ -967,10 +1031,24 @@ export function cmdConvert(args: Args): void {
                               return mine.rigs.size;
                           }
                         : undefined,
+                // (their animations, for the ped animation commands the career keeps - round THPS4INTRO)
+                anims:
+                    peds !== null && peds.unusable === null
+                        ? (node) => {
+                              const source = sourceNodes.get(node);
+                              return source === undefined ? null : thps4Peds.nodeAnims(peds, source, base);
+                          }
+                        : undefined,
             });
             if (careerResult !== null) {
                 const careerPath = path.join(levelDir, `${name}_career.qb`);
-                common.nsCompile(args.ns, careerResult.text, careerPath);
+                // (THPS4's cameras of the level - the goals' start / success cameras, College's CAM_INTRO - made
+                // THUG2's, beside the level's files, and the career's LoadCameras loading them: thps4_cameras.ts)
+                const cameras = thps4Cameras.levelCameras(q, folder);
+                const camerasText = thps4Cameras.writeCameras(cameras, levelDir, name);
+                if (cameras.length) careerResult.report.push(`career cameras: ${cameras.length}`);
+                common.nsCompile(args.ns, careerResult.text + camerasText, careerPath);
+                for (const c of careerResult.streams) careerStreams.add(c);
                 fs.writeFileSync(
                     careerPath,
                     scriptPort.appendScripts(fs.readFileSync(careerPath), careerResult.scripts, careerResult.names),
@@ -1028,6 +1106,10 @@ export function cmdConvert(args: Args): void {
         report.push(peds.write(out));
         for (const [what, why] of peds.failures) report.push(`  THPS4's person left THUG2's: ${what} - ${why}`);
     }
+    // THPS4's streams the career plays on its objects (College's intro: photoguy_sch_goal_intro) THUG2's pcm.wad
+    // hasn't: <out>/streams/thps4/pcm.wad + pcm.dat (core stream_pack.ts), installed with the levels; the engine adds
+    // the pack to the game's stream index. A partial convert keeps the pack's other streams.
+    if (careerStreams.size) report.push(writeStreams(args.thps4, args.thug2, out, careerStreams));
     // THPS4's career (thps4_career.ts): careers/thps4.json, for make_menu_level - written for a full convert (every
     // level of the career converted)
     if (careerLevels.length && !args.levels.length) {

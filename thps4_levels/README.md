@@ -75,6 +75,12 @@ back - they must come out byte-identical - and parses every THPS4 level file.
   get random skateboarders standing there. `make_menu_level.ts` copies them into the front end too (seen after SKATE
   NOW).
 - Level structure: THPS4's name, sky and lighting (from its Levels.qb); no music, no goals.
+- The career (`thps4_career.ts`, unless `--no-career`): each level's `<level>_career.qb`, loaded only in THUG2's ported
+  career - THPS4's goals, the nodes they use, and THPS4's camera animations of the level (`thps4_cameras.ts`: the goals'
+  start / success cameras and College's CAM_INTRO, their key counts widened for THUG2's loader, loaded by the career's
+  LoadCameras); College's intro photographer (TRG_IntroPed) only there, as in THPS4 (free skate leaves him out); the
+  ped animation commands kept where every object running them has the animations; the streams the career plays on
+  objects THUG2 hasn't in `<staging>\streams\thps4\pcm.wad` + `pcm.dat` (core `stream_pack.ts`).
 
 The THUG2 writers, the geometry conversion, the node arrays and the installing are shared with `thug2-thug1-level-converter/thug1_levels`
 (`thug2-level-converter-core/level_port`); this folder has THPS4's own reader (`thps4.ts`) and `thps4_levels.ts`. `levels.json` also
