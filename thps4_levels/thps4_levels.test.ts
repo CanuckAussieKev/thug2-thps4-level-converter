@@ -8,7 +8,7 @@ import * as path from "node:path";
 import { test } from "node:test";
 import type { Thug2Assets } from "thug2-level-converter-core/level_port/peds_cars.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
-import { BOUNCY, Tok, VEHICLE } from "thug2-level-converter-core/level_port/script_port.ts";
+import { BOUNCY, OBJECT, Tok, VEHICLE } from "thug2-level-converter-core/level_port/script_port.ts";
 import { zfightGates } from "thug2-level-converter-core/level_port/zfight_gate.ts";
 import { pack } from "thug2-level-converter-core/lib/struct.ts";
 import { hex8 } from "thug2-level-converter-core/lib/text.ts";
@@ -295,6 +295,59 @@ test("a THPS4 Vehicle stays a THUG2 Vehicle of its own model, with the car skele
     assert.deepEqual(made.triggers, [[qb.checksum("tev_TramB01"), qb.checksum("tev_TramB01Script"), VEHICLE]]);
     // (no model: left out, a placeholder)
     assert.deepEqual(made.convert(lost)!.get("Class"), k("LeftOut"));
+});
+
+test("a GameObject THPS4 creates at the start with a trigger script is a script object; cash icons not (round VEH2)", () => {
+    // College's TRG_Car_Generator_North as THPS4's Data\levels\Sch\Sch.qb has it (lines 27036-27049): Class=GameObject
+    // type=COMBO_B CreatedAtStart AbsentInNetGames, Model gameobjects\combo\goal_combo_b\goal_combo_b.mdl, lod_dist1 400 /
+    // lod_dist2 401, SuspendDistance 100000, TriggerScript TRG_Car_Generator_NorthScript. Alcatraz's TRG_Cash_Icon_04
+    // (alc.qb): Class=GameObject Type=Goal_Money CreatedAtStart AbsentInNetGames, TriggerScript TRG_Cash_Icon_04Script -
+    // killed outside career by THPS4's initialize_cash_icons (scripts\cash_icons.qb 39-60).
+    const names = new Map<number, string>();
+    const k = (n: string) => {
+        names.set(qb.checksum(n), n);
+        return new qb.Name(qb.checksum(n));
+    };
+    const object = (name: string, type: string, model: string, script: string) =>
+        new qb.Struct([
+            [k("Position"), new qb.Vector("vector", [-842.7298583984375, -408.76727294921875, -6270.27294921875])],
+            [k("Angles"), new qb.Vector("vector", [0, 0, 0])],
+            [k("Name"), k(name)],
+            [k("Class"), k("GameObject")],
+            [k("Type"), k(type)],
+            [null, k("CreatedAtStart")],
+            [null, k("AbsentInNetGames")],
+            [k("Model"), model],
+            [k("lod_dist1"), 400],
+            [k("lod_dist2"), 401],
+            [k("SuspendDistance"), 100000],
+            [k("TriggerScript"), k(script)],
+        ]);
+    const generator = object(
+        "TRG_Car_Generator_North",
+        "COMBO_B",
+        "gameobjects\\combo\\goal_combo_b\\goal_combo_b.mdl",
+        "TRG_Car_Generator_NorthScript",
+    );
+    const cash = object(
+        "TRG_Cash_Icon_04",
+        "Goal_Money",
+        "gameobjects\\goal_money\\goal_money.mdl",
+        "TRG_Cash_Icon_04Script",
+    );
+    const made = new Nodes([generator, cash], names, new Set(), new Set(), new Set(), {
+        modelExists: () => true,
+    } as unknown as Thug2Assets);
+    const out = made.convert(generator)!;
+    assert.deepEqual(out.get("Class"), k("GameObject"));
+    assert.deepEqual(out.get("Type"), k("Ghost"));
+    assert.equal(out.get("model"), "none");
+    assert.equal(out.hasFlag("CreatedAtStart"), true);
+    assert.equal(out.hasFlag("AbsentInNetGames"), true);
+    assert.deepEqual(made.triggers, [
+        [qb.checksum("TRG_Car_Generator_North"), qb.checksum("TRG_Car_Generator_NorthScript"), OBJECT],
+    ]);
+    assert.deepEqual(made.convert(cash)!.get("Class"), k("LeftOut"));
 });
 
 test("THPS4's install's cut-short model file names are found (round VEH)", () => {

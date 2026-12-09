@@ -6,7 +6,9 @@
 // its switch without jumps, `object:command`). What's made of the nodes:
 //   LevelObject        THUG2's LevelObject (THPS4's sectors are in the object's own space, as THUG2's): moved by its
 //                      trigger script (run by the object).
-//   GameObject Ghost   THUG2's ghost game object (model="none"): a script's controller.
+//   GameObject Ghost   THUG2's ghost game object (model="none"): a script's controller; so is a GameObject of another
+//                      Type THPS4 creates at the start with a trigger script (College's car generators), except the
+//                      cash icons THPS4 kills outside career (round VEH2).
 //   GameObject (model) the game modes' flags (TRG_CTF_Red / _Base, TRG_Flag_Red...: capture the flag, the lobby's
 //                      team flags) kept - THPS4's are THUG2's own (Type Flag_Red, gameobjects\flags\ models THUG2 has,
 //                      trigger scripts calling Team_Flag / Team_Flag_Base, which THUG2 has), and THUG2's net\ctf.qb
@@ -89,6 +91,9 @@ export const setupName = (level: string): string => `${level}_ported_setup`;
 // flag models. (As thug2-level-converter-core/thaw/thaw_scripts.ts keeps THAW's.)
 export const FLAG_MODELS = "gameobjects\\flags\\";
 export const GAME_MODE_NAMES = /^trg_(ctf_(red|blue|green|yellow)(_base)?|flag_(red|blue|green|yellow))$/i;
+// THPS4's cash icons: the names initialize_cash_icons forms ("TRG_CASH_ICON_0%i" / "TRG_CASH_ICON_%i", 1..25 -
+// THPS4's scripts\cash_icons.qb 39-60) and kills outside career.
+export const CASH_ICONS = /^trg_cash_icon_\d\d$/i;
 const FLAG_KEYS = new Set(["Type", "model", "lod_dist1", "lod_dist2"].map(checksum));
 // The animals THUG2 has itself (THPS4's Type: THUG2's skeleton and animations for it, as THUG2's own levels set its
 // pigeons up - Boston's TRG_Pigeon: Class=Pedestrian Type=Anl_Pigeon NoPedLogic dont_target SkeletonName=Anl_Pigeon
@@ -383,8 +388,19 @@ export class Nodes {
                     false,
                 );
             }
-            if (nodes.typeOf(node, n) !== "ghost") return this.leftOut("goal objects");
-            this.count("script objects");
+            if (nodes.typeOf(node, n) !== "ghost") {
+                // (round VEH2: a GameObject of another Type THPS4 makes at the level's start, with a trigger script, runs it
+                // in free skate too - College's car generators TRG_Car_Generator_North / _South, Type Combo_B, whose
+                // Sch_CarGenerator_North / _South create the random traffic (Sch_Scripts.qb 2589-2653): made the script
+                // object a Ghost is. Not the cash icons: THPS4's load_level runs initialize_cash_icons (Levels.qb 464),
+                // which kills TRG_CASH_ICON_01..25 outside career (cash_icons.qb 39-60). The others stay goal objects.)
+                const atStart =
+                    node.hasFlag("CreatedAtStart") &&
+                    node.get("TriggerScript") instanceof Name &&
+                    !CASH_ICONS.test(qb.nameText(name.value, n));
+                if (!atStart) return this.leftOut("goal objects");
+                this.count("script objects (other types, created at the start)");
+            } else this.count("script objects");
             return this.made(
                 node,
                 [
