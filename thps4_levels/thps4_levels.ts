@@ -40,6 +40,7 @@ import * as compat from "thug2-thugpro-compat/profile.ts";
 import * as thugproGoals from "thug2-thugpro-compat/thugpro_goals.ts";
 import * as thugproKills from "thug2-thugpro-compat/thugpro_kills.ts";
 import * as thps4 from "./thps4.ts";
+import * as thps4Career from "./thps4_career.ts";
 import * as thps4Scripts from "./thps4_scripts.ts";
 import * as thugproEdits from "./thugpro_edits.ts";
 import * as thugproNew from "./thugpro_new.ts";
@@ -551,6 +552,7 @@ interface Args {
     out: string | undefined;
     ns: string;
     noScripts: boolean;
+    noCareer: boolean;
     thugpro: string; // THUGPRO's install (thugpro_new's files are read from it)
     thugproBanners: boolean;
     legacyNames: boolean;
@@ -587,6 +589,8 @@ export function cmdConvert(args: Args): void {
     let report: string[] = [];
     const skiesDone = new Set<string>();
     const modelsWritten = new Set<string>(); // (THPS4's vehicle models written to <out>\models, lower case)
+    let careerFiles: ReturnType<typeof thps4Career.goalScriptFiles> | null = null; // (THPS4's scripts, read once)
+    const careerLevels: thps4Career.ConvertedCareerLevel[] = [];
     wanted.forEach((folderName, index) => {
         const folder = findFolder(levelsDir, folderName);
         if (!folder) {
@@ -900,6 +904,42 @@ export function cmdConvert(args: Args): void {
         if (stats !== null) report.push(`  nodes: ${converted.length} of ${array.length} kept ${valueText(stats)}`);
         report.push(`  ${triggers.size} kill zones`);
 
+        // THPS4's career of the level (thps4_career.ts): its own .qb beside the level's, loaded only in the ported
+        // career - the level's files above are as they were.
+        if (port !== null && !args.noCareer) {
+            const levelDefined = new scriptPort.Source(fs.readFileSync(qbPath), "level", true); // (THUG2-format)
+            careerFiles ??= thps4Career.goalScriptFiles(args.thps4);
+            const careerResult = thps4Career.careerLevel({
+                thps4: args.thps4,
+                port,
+                files: careerFiles,
+                levelFiles: [files.qb, ...globSuffix(folder, "_scripts.qb")],
+                array,
+                names: new Map(names),
+                sectors: sceneSectors(scene4),
+                converted: [...converted, ...moving],
+                levelScripts: new Set(levelDefined.scripts.keys()),
+                struct,
+                level: name,
+            });
+            if (careerResult !== null) {
+                const careerPath = path.join(levelDir, `${name}_career.qb`);
+                common.nsCompile(args.ns, careerResult.text, careerPath);
+                fs.writeFileSync(
+                    careerPath,
+                    scriptPort.appendScripts(fs.readFileSync(careerPath), careerResult.scripts, careerResult.names),
+                );
+                for (const line of careerResult.report) report.push(`  ${line}`);
+                careerLevels.push({
+                    base,
+                    name,
+                    load,
+                    display: typeof struct?.get("name") === "string" ? String(struct.get("name")) : base,
+                    result: careerResult,
+                });
+            }
+        }
+
         // The sky.
         let sky: string | null = null;
         const skyValue = struct?.get("sky");
@@ -936,6 +976,14 @@ export function cmdConvert(args: Args): void {
         manifest.levels.push(entry);
     });
     portedLevels.writeManifest(path.join(out, portedLevels.MANIFEST), manifest);
+    // THPS4's career (thps4_career.ts): careers/thps4.json, for make_menu_level - written for a full convert (every
+    // level of the career converted)
+    if (careerLevels.length && !args.levels.length) {
+        const career = thps4Career.careerJson(thps4Career.levelInfo(careerFiles ?? []), careerLevels);
+        fs.mkdirSync(path.join(out, "careers"), { recursive: true });
+        fs.writeFileSync(path.join(out, "careers", "thps4.json"), `${JSON.stringify(career, null, 2)}\n`);
+        print(`career: careers/thps4.json - ${(career.levels as unknown[]).length} levels`);
+    }
     print(report.join("\n"));
     print(`wrote ${out} (${manifest.levels.length} levels)`);
     print(staging.installHint(out));
@@ -1002,6 +1050,8 @@ export function main(argv: readonly string[] = process.argv.slice(2)): number {
             out: { kind: "string" },
             ns: { kind: "string", default: "" },
             "no-scripts": { kind: "flag" },
+            // no THPS4 career (thps4_career.ts: the levels' career .qb files and careers/thps4.json)
+            "no-career": { kind: "flag" },
             // compatibility profile (thug2-level-converter-core/compat): thugpro - the skate shop's load script as THUGPRO's (default),
             // or none
             compat: { kind: "string", default: "thugpro" },
@@ -1037,6 +1087,7 @@ export function main(argv: readonly string[] = process.argv.slice(2)): number {
         out: parsed.strings.get("out"),
         ns: parsed.strings.get("ns")!,
         noScripts: parsed.flags.get("no-scripts")!,
+        noCareer: parsed.flags.get("no-career")!,
         legacyNames: parsed.flags.get("legacy-names")!,
         thugpro: parsed.strings.get("thugpro")!,
         thugproBanners: parsed.flags.get("thugpro-banners")!,
