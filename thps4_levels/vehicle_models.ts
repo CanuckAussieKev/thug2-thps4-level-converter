@@ -1,0 +1,239 @@
+// NOT ORIGINAL - THPS4's vehicle models (Game\data\models\<path>mdl.dat / tex.dat / col.dat / .qb) as THUG2's model
+// files, for the THPS4 Vehicle nodes the port keeps as THUG2 Vehicles (thps4_scripts.ts, round VEH).
+//
+// A THUG2 Vehicle (spawn_automobile 0x00578170 -> THUG2's car_add_components, scripts\game\ped.qb) draws
+// models\<model> (a model path is used as it is - make_model_file_name 0x00487A70), collides with that model's
+// collision (collision component, CollisionMode=Geometry: the model asset's collision - ContactShapeModule::
+// set_up_hit_shape 0x0041C890), and loads models\<model> with .qb for its node array (nodearray component 0x00427F20:
+// the array named <file>_NodeArray), whose RailNodes its rail manager moves with it and whose ObjectHooks its skitch
+// component hangs the skater on. THUG2's own models of THPS4's vehicles are THPS4's files in THUG2's form, measured on
+// Veh_BusUK (THPS4's Game\data\models\Veh\Veh_BusUK against THUG2's Data\models\veh\Veh_BusUK):
+//   - .mdl.xbx: the same sectors (checksums, bones, flags, boxes) in THUG2's scene layout, the vertex colours' rgb
+//     halved (THPS4's 200 -> THUG2's 100: 255 = full -> 128 = full, as the converted levels'), and THPS4's hierarchy
+//     (the 6 objects after the sectors: checksum, parent, index, 4x4 matrix) byte for byte;
+//   - .qb: THPS4's node array as it is - the legacy Position key, the rails, object hooks and level geometry entries;
+//   - car skeleton: THPS4's car.ske and THUG2's car.ske.xbx have the same 6 bones (names, parents) - the sectors' bone
+//     numbers mean the same in both (the shadow, the body, four wheels), so a car keeps its skeletonName=car and THUG2's
+//     car physics component spins its wheels (AutomobileDynamicsModule, car_physics.h).
+// Written to <staging>\models\thps4\<THPS4's path> - never a path of THUG2's own (THUG2 ships veh\veh_busuk,
+// veh\veh_taxiuk... of its own, which the overlay would replace for every level) - and copied into the overlay's
+// models folder by make_menu_level (thug2-level-converter-core level_port/ported_levels.ts).
+
+import * as fs from "node:fs";
+import * as path from "node:path";
+import * as common from "thug2-level-converter-core/level_port/common.ts";
+import * as geometry from "thug2-level-converter-core/level_port/geometry.ts";
+import * as nodes from "thug2-level-converter-core/level_port/nodes.ts";
+import * as qb from "thug2-level-converter-core/level_port/qb.ts";
+import { checksum, Name, Struct } from "thug2-level-converter-core/level_port/qb.ts";
+import * as tex from "thug2-level-converter-core/level_port/tex.ts";
+import * as thug2Col from "thug2-level-converter-core/level_port/thug2_col.ts";
+import * as thug2Scene from "thug2-level-converter-core/level_port/thug2_scene.ts";
+import { findPath, resolveInstall } from "thug2-level-converter-core/lib/install.ts";
+import * as thps4 from "./thps4.ts";
+
+// The folder under the overlay's models (and the node's model path's first part).
+export const MODELS_FOLDER = "thps4";
+
+export interface Model {
+    scene: thps4.Scene;
+    textures: tex.TexFile;
+    col: thps4.ColFile | null;
+    nodeArray: qb.QbFile | null; // the model's .qb (its node array: rails, object hooks...)
+    boned: boolean; // sectors on bones (THPS4's cars and trams: the car skeleton's shadow, body and wheels)
+}
+
+// The node's model in THUG2: models\thps4\<THPS4's path, lower case> (".mdl" kept: a path is used as it is).
+export function thug2ModelName(file: string): string {
+    return `${MODELS_FOLDER}\\${file.toLowerCase().replaceAll("/", "\\")}`;
+}
+
+// os.path.splitext(p)[0]
+function withoutExtension(p: string): string {
+    const slash = Math.max(p.lastIndexOf("\\"), p.lastIndexOf("/"));
+    const dot = p.lastIndexOf(".");
+    return dot <= slash ? p : p.slice(0, dot);
+}
+
+// A file of `dir` named `name` (case ignored), or else the one whose name `name` begins with, the longest: THPS4's
+// install has some long names cut short (Levels\Cnv\Veh_CnvBigCoaster_Body2\Veh_CnvBigCoaster_Body2mdl.da, ...Head2
+// and Levels\Lon\Veh_ElephantTruck_Wheel - 29 characters of 30), the files the game names in full.
+export function findModelFile(dir: string, name: string): string | null {
+    const wanted = name.toLowerCase();
+    let best: string | null = null;
+    for (const e of fs.readdirSync(dir)) {
+        const have = e.toLowerCase();
+        if (have === wanted) return path.join(dir, e);
+        if (wanted.startsWith(have) && have.length >= wanted.length - 2 && (best === null || e.length > best.length))
+            best = e;
+    }
+    return best === null ? null : path.join(dir, best);
+}
+
+export class VehicleModels {
+    // THPS4's vehicle models, read once each.
+    readonly modelsDir: string;
+    private readonly cache = new Map<string, Model | null>();
+
+    constructor(thps4Dir: string) {
+        this.modelsDir = path.join(resolveInstall(thps4Dir, "thps4"), "data", "models");
+    }
+
+    model(file: string): Model | null {
+        const k = file.toLowerCase();
+        if (!this.cache.has(k)) {
+            const parts = withoutExtension(file).split(/[\\/]/);
+            const stem = parts.at(-1)!;
+            const dir = findPath(this.modelsDir, ...parts.slice(0, -1));
+            let found: Model | null = null;
+            const mdl = dir === null ? null : findModelFile(dir, `${stem}mdl.dat`);
+            const texFile = dir === null ? null : findModelFile(dir, `${stem}tex.dat`);
+            if (dir !== null && mdl !== null && texFile !== null) {
+                const scene = thps4.readScene(fs.readFileSync(mdl), mdl);
+                const colFile = findModelFile(dir, `${stem}col.dat`);
+                const qbFile = findModelFile(dir, `${stem}.qb`);
+                found = {
+                    scene,
+                    textures: tex.readTex(fs.readFileSync(texFile), texFile),
+                    col: colFile === null ? null : thps4.readCol(fs.readFileSync(colFile), colFile),
+                    nodeArray: qbFile === null ? null : new qb.QbFile(fs.readFileSync(qbFile), qbFile),
+                    boned: scene.sectors.some((s) => s.bone >= 0),
+                };
+            }
+            this.cache.set(k, found);
+        }
+        return this.cache.get(k)!;
+    }
+
+    plan(
+        array: readonly qb.QbValue[],
+        names: ReadonlyMap<number, string>,
+        movingNames: ReadonlySet<number>,
+    ): Map<number, string> {
+        // {node name: THPS4 model path} for the Vehicle nodes whose model THPS4 has (not peds_cars.ts's cars).
+        const out = new Map<number, string>();
+        for (const node of array) {
+            if (!(node instanceof Struct) || nodes.classOf(node, names) !== "vehicle") continue;
+            const name = node.get("Name");
+            const file = node.get("model");
+            if (name instanceof Name && !movingNames.has(name.value) && typeof file === "string" && this.model(file)) {
+                out.set(name.value, file);
+            }
+        }
+        return out;
+    }
+}
+
+// THPS4's scene of a model in THUG2's form: every sector (convertScene's, which leaves sectors on bones out of a level,
+// given them with their bone kept), the vertex colours halved, and THPS4's hierarchy after the sectors as it is.
+export function modelScene(scene: thps4.Scene, warnings: string[]): thug2Scene.Scene {
+    const unboned = scene.sectors.map((s) => ({ ...s, bone: -1 }));
+    const out = geometry.convertScene({ sectors: unboned }, warnings, scene.materials.map(thps4.toThug2Material), true);
+    if (out.sectors.length !== scene.sectors.length) throw new Error("convertScene left a model's sector out");
+    out.sectors.forEach((s, i) => {
+        s.bone = scene.sectors[i]!.bone;
+    });
+    if (scene.tail.length < 4) throw new Error("a THPS4 model without its hierarchy count");
+    out.hierarchyCount = scene.tail.readInt32LE(0);
+    out.tail = Buffer.from(scene.tail.subarray(4));
+    return out;
+}
+
+// The keys and flags of the model's rails and object hooks THUG2 reads (CRailManager's AddNode; the hooks' Position) -
+// as THUG2's own Veh_BusUK.qb keeps them (THPS4's legacy Position: the game reads it as the levels' nodes).
+const RAIL_KEYS: ReadonlySet<number> = new Set(
+    ["Position", "Pos", "Angles", "Name", "Class", "Type", "TerrainType"].map(checksum),
+);
+const RAIL_FLAGS: ReadonlySet<number> = new Set(["CreatedAtStart", "LipOverride", "DefaultLine"].map(checksum));
+const KEPT_CLASSES: ReadonlySet<string> = new Set(["railnode", "objecthook"]);
+
+export interface ModelNodes {
+    arrayName: string;
+    kept: Struct[];
+    names: Map<number, string>;
+    scriptsLeftOut: number; // rails' / geometry's TriggerScripts (gap scripts of THPS4's levels: not brought)
+    leftOut: Map<string, number>; // node classes left out (level geometry entries, the trains' sub-objects...)
+}
+
+// The model's node array for THUG2: its rails and object hooks (Links renumbered among them; TriggerScripts left
+// out), the rest - level geometry entries, which a Vehicle doesn't read, and sub-objects - left out.
+export function modelNodes(model: Model, stem: string): ModelNodes {
+    const q = model.nodeArray;
+    const names = new Map(q?.names ?? []);
+    const arrayName = `${stem}_NodeArray`;
+    const out: ModelNodes = { arrayName, kept: [], names, scriptsLeftOut: 0, leftOut: new Map() };
+    const raw = q?.get(arrayName);
+    if (!Array.isArray(raw)) return out;
+    const array = nodes.expandIncludes(raw, new Map(q!.globals.map(([k, v]) => [k.value, v])));
+    const index = new Map<number, number>();
+    array.forEach((node, i) => {
+        if (node instanceof Struct && KEPT_CLASSES.has(nodes.classOf(node, names))) index.set(i, index.size);
+    });
+    array.forEach((node, i) => {
+        if (!(node instanceof Struct)) return;
+        if (!index.has(i)) {
+            const cls = nodes.classOf(node, names) || "unknown";
+            out.leftOut.set(cls, (out.leftOut.get(cls) ?? 0) + 1);
+            if (node.get("TriggerScript") !== undefined) out.scriptsLeftOut += 1;
+            return;
+        }
+        const entries: qb.Entry[] = node.entries.filter(([k, v]) =>
+            k === null ? v instanceof Name && RAIL_FLAGS.has(v.value) : RAIL_KEYS.has(k.value),
+        );
+        const links = node.get("Links");
+        if (Array.isArray(links)) {
+            const to = links
+                .filter((l): l is number => typeof l === "number" && index.has(l))
+                .map((l) => index.get(l)!);
+            if (to.length) entries.push([new Name(checksum("Links")), to]);
+        }
+        if (node.get("TriggerScript") !== undefined) out.scriptsLeftOut += 1;
+        out.kept.push(new Struct(entries));
+    });
+    return out;
+}
+
+export interface WriteOptions {
+    faceFlags: (flags: number) => number; // THPS4's face flags in THUG2's meaning (the levels' collisionFlags)
+    colFormat: geometry.ColFormat; // the level's collision format (the levels' collisionFormat)
+}
+
+// The model's THUG2 files in <out>\models\thps4\<path>: <stem>.mdl.xbx, .tex.xbx, .col.xbx (when THPS4's has one) and
+// .qb (its rails and object hooks), each read back by THUG2's readers. Returns the report line.
+export function writeModel(model: Model, file: string, out: string, ns: string, options: WriteOptions): string {
+    const parts = withoutExtension(thug2ModelName(file)).split("\\");
+    const stem = parts.at(-1)!;
+    const dir = path.join(out, "models", ...parts.slice(0, -1));
+    fs.mkdirSync(dir, { recursive: true });
+    const warnings: string[] = [];
+    const scene = modelScene(model.scene, warnings);
+    let data = thug2Scene.writeScene(scene);
+    thug2Scene.readScene(data, stem);
+    fs.writeFileSync(path.join(dir, `${stem}.mdl.xbx`), data);
+    tex.depalettise(model.textures);
+    tex.checkLoadable(model.textures, stem);
+    data = tex.writeTex(model.textures);
+    tex.readTex(data, stem);
+    fs.writeFileSync(path.join(dir, `${stem}.tex.xbx`), data);
+    let faces = 0;
+    if (model.col !== null) {
+        const col = geometry.convertCol(model.col, () => false, warnings, options.faceFlags, options.colFormat);
+        faces = col.objects.reduce((a, o) => a + o.faces.length, 0);
+        data = thug2Col.writeCol(col);
+        thug2Col.readCol(data, stem);
+        fs.writeFileSync(path.join(dir, `${stem}.col.xbx`), data);
+    }
+    const m = modelNodes(model, stem);
+    nodes.fixTerrains(m.kept, m.names);
+    const text = `${m.arrayName} = [\n${m.kept.map((r) => `    ${qb.toNs(r, m.names, 1)}`).join("\n")}\n]\n`;
+    common.nsCompile(ns, text, path.join(dir, `${stem}.qb`));
+    const left = [...m.leftOut].map(([k, v]) => `${v} ${k}`).join(", ");
+    return (
+        `${thug2ModelName(file)}: ${scene.sectors.length} sector(s)${model.boned ? " on the car skeleton's bones" : ""}, ` +
+        `${model.textures.textures.length} texture(s), ${model.col === null ? "no collision" : `${faces} collision face(s)`}, ` +
+        `${m.kept.length} rail / hook node(s)` +
+        (left ? `; left out: ${left}` : "") +
+        (m.scriptsLeftOut ? `, ${m.scriptsLeftOut} TriggerScript(s)` : "") +
+        (warnings.length ? `; ${warnings.join("; ")}` : "")
+    );
+}

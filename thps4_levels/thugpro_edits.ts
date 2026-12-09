@@ -253,8 +253,24 @@ export function extractEdits(base: string, key: string, thugpro: string, thps4Di
         // AbsentInNetGames: ours keeps THPS4's CreatedAtStart, so taking the flag off would make it in network games
         // where THUGPRO has nothing - London's parked cars, round TPFIX; single-player keeps THPS4's)
         const notMade = !SHAPE_CLASSES.has(cls) && fa.has("createdatstart") && !fb.has("createdatstart");
+        // (TP-78, round VEH: a Vehicle THUGPRO keeps without its model - model "none": THUG2's model component draws
+        // nothing for it, model_component_init.cpp set_up_mesh, and its collision has no model to read - shows nothing
+        // in THUGPRO's network games, made or not (Carnival's 8 ferris cars, the top hat, Shipyard's shack cranes...):
+        // out of network games here too; single-player keeps THPS4's own, with its model)
+        const tpModel = t.get("model");
+        const ownModel = n.get("model");
+        const modelLess =
+            cls === "vehicle" &&
+            typeof tpModel === "string" &&
+            tpModel.toLowerCase() === "none" &&
+            typeof ownModel === "string" &&
+            ownModel.toLowerCase() !== "none";
         for (const [f, written] of PRESENCE_FLAGS) {
             if (f === "createdatstart" && !SHAPE_CLASSES.has(cls)) continue;
+            if (f === "absentinnetgames" && modelLess) {
+                if (!fa.has(f)) flag.add = [...(flag.add ?? []), written];
+                continue;
+            }
             if (f === "absentinnetgames" && notMade && fa.has(f) && !fb.has(f)) continue;
             if (fb.has(f) && !fa.has(f)) flag.add = [...(flag.add ?? []), written];
             if (fa.has(f) && !fb.has(f)) flag.remove = [...(flag.remove ?? []), written];

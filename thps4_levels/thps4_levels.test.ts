@@ -8,7 +8,7 @@ import * as path from "node:path";
 import { test } from "node:test";
 import type { Thug2Assets } from "thug2-level-converter-core/level_port/peds_cars.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
-import { BOUNCY, Tok } from "thug2-level-converter-core/level_port/script_port.ts";
+import { BOUNCY, Tok, VEHICLE } from "thug2-level-converter-core/level_port/script_port.ts";
 import { zfightGates } from "thug2-level-converter-core/level_port/zfight_gate.ts";
 import { pack } from "thug2-level-converter-core/lib/struct.ts";
 import { hex8 } from "thug2-level-converter-core/lib/text.ts";
@@ -28,6 +28,7 @@ import {
     skyName,
 } from "./thps4_levels.ts";
 import { GAME_MODE_NAMES, isEmptyScript, makeSkaterGoto, Nodes, setupName } from "./thps4_scripts.ts";
+import { findModelFile, thug2ModelName } from "./vehicle_models.ts";
 
 test("levels take THPS4's own names; the skate shop stays prefixed, its load script the profile's", () => {
     setCompat("thugpro");
@@ -219,7 +220,7 @@ test("a THPS4 bouncy LevelObject stays a bouncy object, with its Type (round FIX
         new Set(),
         new Set(),
         {} as Thug2Assets,
-        new Set(),
+        new Map(),
         new Set([qb.checksum("Hurdle01")]),
     );
     const out = made.convert(hurdle)!;
@@ -233,4 +234,81 @@ test("a THPS4 bouncy LevelObject stays a bouncy object, with its Type (round FIX
     const other = made.convert(plain)!;
     assert.equal(other.hasFlag("Bouncy"), false);
     assert.deepEqual(other.get("Type"), k("Normal"));
+});
+
+test("a THPS4 Vehicle stays a THUG2 Vehicle of its own model, with the car skeleton (round VEH)", () => {
+    // Alcatraz's tev_TramB01 as THPS4's Alc.qb has it: SkeletonName=car, model levels\alc\veh_alctram\veh_alctram.mdl,
+    // Type=AlcTram, CollisionMode=Geometry, SuspendDistance 100000, lod_dist1 300 / lod_dist2 350, CreatedAtStart
+    // AbsentInNetGames, TriggerScript tev_TramB01Script.
+    const names = new Map<number, string>();
+    const k = (n: string) => {
+        names.set(qb.checksum(n), n);
+        return new qb.Name(qb.checksum(n));
+    };
+    const tram = new qb.Struct([
+        [k("Position"), new qb.Vector("vector", [1696.5464, -725.5769, 1444.5526])],
+        [k("Name"), k("tev_TramB01")],
+        [k("Class"), k("Vehicle")],
+        [k("Type"), k("AlcTram")],
+        [k("SkeletonName"), k("car")],
+        [k("model"), "levels\\alc\\veh_alctram\\veh_alctram.mdl"],
+        [k("CollisionMode"), k("Geometry")],
+        [k("SuspendDistance"), 100000],
+        [k("lod_dist1"), 300],
+        [k("lod_dist2"), 350],
+        [null, k("CreatedAtStart")],
+        [null, k("AbsentInNetGames")],
+        [k("TriggerScript"), k("tev_TramB01Script")],
+    ]);
+    const lost = new qb.Struct([
+        [k("Position"), new qb.Vector("vector", [0, 0, 0])],
+        [k("Name"), k("tev_NoModel")],
+        [k("Class"), k("Vehicle")],
+        [k("model"), "levels\\alc\\veh_nothere\\veh_nothere.mdl"],
+    ]);
+    const made = new Nodes(
+        [tram, lost],
+        names,
+        new Set(),
+        new Set(),
+        new Set(),
+        {} as Thug2Assets,
+        new Map([
+            [
+                qb.checksum("tev_TramB01"),
+                { model: thug2ModelName("levels\\alc\\veh_alctram\\veh_alctram.mdl"), boned: true },
+            ],
+        ]),
+    );
+    const out = made.convert(tram)!;
+    assert.equal(out.get("Class") instanceof qb.Name && (out.get("Class") as qb.Name).value, qb.checksum("Vehicle"));
+    assert.equal(out.get("model"), "thps4\\levels\\alc\\veh_alctram\\veh_alctram.mdl");
+    assert.deepEqual(out.get("skeletonName"), k("car"));
+    assert.deepEqual(out.get("Type"), k("AlcTram"));
+    assert.equal(out.get("SuspendDistance"), 100000);
+    assert.equal(out.get("lod_dist1"), 300);
+    assert.equal(out.get("lod_dist2"), 350);
+    assert.equal(out.hasFlag("CreatedAtStart"), true);
+    assert.equal(out.hasFlag("AbsentInNetGames"), true);
+    assert.equal(out.hasFlag("NoCollision"), false);
+    assert.deepEqual(made.objects.get(qb.checksum("tev_TramB01")), [VEHICLE, true]);
+    assert.deepEqual(made.triggers, [[qb.checksum("tev_TramB01"), qb.checksum("tev_TramB01Script"), VEHICLE]]);
+    // (no model: left out, a placeholder)
+    assert.deepEqual(made.convert(lost)!.get("Class"), k("LeftOut"));
+});
+
+test("THPS4's install's cut-short model file names are found (round VEH)", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "veh"));
+    try {
+        fs.writeFileSync(path.join(dir, "Veh_CnvBigCoaster_Body2mdl.da"), "");
+        fs.writeFileSync(path.join(dir, "Veh_CnvBigCoaster_Body2.qb"), "");
+        assert.equal(
+            findModelFile(dir, "veh_cnvbigcoaster_body2mdl.dat"),
+            path.join(dir, "Veh_CnvBigCoaster_Body2mdl.da"),
+        );
+        assert.equal(findModelFile(dir, "veh_cnvbigcoaster_body2.qb"), path.join(dir, "Veh_CnvBigCoaster_Body2.qb"));
+        assert.equal(findModelFile(dir, "veh_cnvbigcoaster_body2tex.dat"), null);
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
 });

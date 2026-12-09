@@ -43,6 +43,7 @@ import * as thps4 from "./thps4.ts";
 import * as thps4Scripts from "./thps4_scripts.ts";
 import * as thugproEdits from "./thugpro_edits.ts";
 import * as thugproNew from "./thugpro_new.ts";
+import * as vehicleModels_ from "./vehicle_models.ts";
 
 export const STAGING = "thug2-decomp-thps4";
 
@@ -585,6 +586,7 @@ export function cmdConvert(args: Args): void {
     const manifest: { levels: Record<string, unknown>[] } = { levels: [] };
     let report: string[] = [];
     const skiesDone = new Set<string>();
+    const modelsWritten = new Set<string>(); // (THPS4's vehicle models written to <out>\models, lower case)
     wanted.forEach((folderName, index) => {
         const folder = findFolder(levelsDir, folderName);
         if (!folder) {
@@ -626,7 +628,7 @@ export function cmdConvert(args: Args): void {
             report.push(`  peds and cars: ${moving.length} nodes, ${valueText(movingStats)}`);
         }
         const geometryRead = readGeometry(folder, base);
-        const [scene4, textures4, col4] = geometryRead;
+        const [scene4, , col4] = geometryRead;
         const edits = editsOf(base);
         openWalls(col4, base, report);
         thugproEdits.removeDuplicateFaces(col4, edits, base, report); // (TP-28)
@@ -640,15 +642,18 @@ export function cmdConvert(args: Args): void {
         let levelSources: scriptPort.Source[] = [];
         if (port !== null) {
             // The level's scripts, game objects, waypoints, peds and vehicles (thps4_scripts.ts); the vehicles moved
-            // by its scripts get their models (sectors, textures, collision added to the level's).
+            // by its scripts THUG2 Vehicles of their THPS4 models (vehicle_models.ts, written below for the kept ones).
             const plan = port.vehicles.plan(array, names, thps4Scripts.movingNames(moving));
-            const [sectorsBefore, objectsBefore] = [scene4.sectors.length, col4.objects.length];
-            const vehicleCollides = port.vehicles.addTo(plan, scene4, textures4, col4);
+            const vehicleModels = new Map(
+                [...plan].map(([node, file]) => [
+                    node,
+                    { model: vehicleModels_.thug2ModelName(file), boned: port.vehicles.model(file)!.boned },
+                ]),
+            );
             levelSources = [files.qb, ...globSuffix(folder, "_scripts.qb")].map(
                 (p) => new scriptPort.Source(fs.readFileSync(p), "level"),
             );
             const collides = new Set(col4.objects.filter((o) => o.faces.length).map((o) => o.checksum));
-            for (const c of vehicleCollides) collides.add(c);
             const leftOut = portChanges("left_out_commands", base).flatMap(
                 (c) => (c.target as { script_commands: string[] }).script_commands,
             );
@@ -662,7 +667,7 @@ export function cmdConvert(args: Args): void {
                 moving,
                 struct,
                 name,
-                new Set(plan.keys()),
+                vehicleModels,
                 collides,
                 {
                     leftOut, // (PC-THPS4-8)
@@ -675,21 +680,29 @@ export function cmdConvert(args: Args): void {
             );
             ({ converted, kills, scripts: brought, text: extraText, hasSetup } = result);
             report.push(`  ${result.report}`);
-            // (a planned vehicle whose node the conversion left out - the goals' trams, cars and cranes - takes its
-            // model out again: with no node its sector and collision stayed at the model's own origin, at the world's,
-            // drawn and solid there. THUGPRO's collision has none of them either - round TPGEO3)
+            // (the kept Vehicles' models in THUG2's files: <staging>\models\thps4\..., each once - the goals' trams,
+            // cars and cranes the conversion left out bring none)
             const kept = new Set(
                 converted
                     .map((n) => n.get("Name"))
                     .filter((v) => v instanceof Name)
                     .map((v) => v.value),
             );
-            const orphans = new Set([...plan.keys()].filter((v) => !kept.has(v)));
-            if (orphans.size) {
-                scene4.sectors = scene4.sectors.filter((s, i) => i < sectorsBefore || !orphans.has(s.checksum));
-                col4.objects = col4.objects.filter((o, i) => i < objectsBefore || !orphans.has(o.checksum));
-                report.push(`  ${orphans.size} vehicle models left out with their nodes`);
+            const files4 = [
+                ...new Set([...plan].filter(([node]) => kept.has(node)).map(([, file]) => file.toLowerCase())),
+            ];
+            for (const file of files4.sort()) {
+                if (modelsWritten.has(file)) continue;
+                modelsWritten.add(file);
+                report.push(
+                    `  vehicle model ${vehicleModels_.writeModel(port.vehicles.model(file)!, file, out, args.ns, {
+                        faceFlags: collisionFlags,
+                        colFormat: collisionFormat(base),
+                    })}`,
+                );
             }
+            const goalOnly = [...plan.keys()].filter((v) => !kept.has(v));
+            if (goalOnly.length) report.push(`  ${goalOnly.length} Vehicle(s) with a model left out with their nodes`);
         } else {
             [converted, stats] = nodes.convertNodes(array, names, kills);
             kills = nodes.addKillRestarts(converted, kills, names);

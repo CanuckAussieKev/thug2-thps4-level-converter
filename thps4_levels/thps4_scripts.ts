@@ -12,9 +12,10 @@
 //                      trigger scripts calling Team_Flag / Team_Flag_Base, which THUG2 has), and THUG2's net\ctf.qb
 //                      and SK4_Scripts create them by those names; the goal pick-ups (money, letters, icons, tapes)
 //                      left out - goals aren't ported.
-//   Vehicle            Car_Generic01 cars: THUG2's own cars (peds_cars.ts); the others (trams, rides, trains, cranes:
-//                      moved by their scripts) LevelObjects of their THPS4 model (vehicle_models: the model's sectors
-//                      in the level's scene, as one sector of the node's name in the object's own space).
+//   Vehicle            Car_Generic01 cars: THUG2's own cars (peds_cars.ts); the others (trams, rides, trains, cranes,
+//                      cars on their own paths: moved by their scripts) THUG2 Vehicles of their THPS4 model
+//                      (vehicle_models.ts: the model in THUG2's files, its rails and skitch hooks; the car skeleton
+//                      where THPS4's has it) - THPS4's own class, as THUGPRO keeps them (round VEH).
 //   Pedestrian         walkers (Obj_FollowPathLinked): THUG2's ped AI walking (peds_cars.ts); the others standing
 //                      THUG2 peds at their place (THUG2's ped AI, a profile like THPS4's model); animals left out.
 //   Waypoint           kept (the objects' paths), ped paths as peds_cars.ts makes them.
@@ -31,13 +32,12 @@ import * as pedsCars from "thug2-level-converter-core/level_port/peds_cars.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { checksum, Name, Struct, Vector } from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
-import * as tex from "thug2-level-converter-core/level_port/tex.ts";
 import { resolveInstall } from "thug2-level-converter-core/lib/install.ts";
 import { truthy } from "thug2-level-converter-core/lib/json.ts";
-import { maxOf, minOf, parseIntStrict, sumOf } from "thug2-level-converter-core/lib/numbers.ts";
+import { parseIntStrict } from "thug2-level-converter-core/lib/numbers.ts";
 import { valueText } from "thug2-level-converter-core/lib/text.ts";
 import * as thugproKills from "thug2-thugpro-compat/thugpro_kills.ts";
-import * as thps4 from "./thps4.ts";
+import { VehicleModels } from "./vehicle_models.ts";
 
 // THPS4's script files whose scripts may be brought along (the level's own files: "level"; the designers' shared
 // files). Goals, menus, peds' and the skater's scripts are THPS4's game, not the level's.
@@ -173,6 +173,12 @@ export function profile(model: string, assets: pedsCars.Thug2Assets): string {
 
 type Trigger = [number, number, scriptPort.Context]; // (node name, script, context)
 
+// A kept Vehicle's model: the node's model in THUG2 (vehicle_models.thug2ModelName) and whether its sectors are on bones.
+export interface VehicleModel {
+    model: string;
+    boned: boolean;
+}
+
 export class Nodes {
     // The THPS4 node array's nodes made THUG2's (see the top); kept whole by nodes.convertNodes (asIs), placeholders
     // (Class=LeftOut) where left out, so the Links (indices) stay right.
@@ -183,7 +189,7 @@ export class Nodes {
     readonly collides: ReadonlySet<number>; // the collision objects' names (CollisionMode=Geometry needs one)
     readonly movingNames: ReadonlySet<number>; // nodes peds_cars.ts made again (peds, cars)
     readonly pedPaths: ReadonlySet<number>; // array indices of the waypoints peds_cars.ts made again
-    readonly vehicleSectors: ReadonlySet<number>; // vehicles made LevelObjects (their model's sector in the scene)
+    readonly vehicleModels: ReadonlyMap<number, VehicleModel>; // the Vehicles kept: their THUG2 model (vehicle_models.ts)
     readonly ids = new Set<Struct>();
     readonly triggers: Trigger[] = [];
     readonly objects = new Map<number, [scriptPort.Context, boolean]>(); // node name -> (context, created at start)
@@ -201,7 +207,7 @@ export class Nodes {
         movingNames: ReadonlySet<number>,
         pedPaths: ReadonlySet<number>,
         assets: pedsCars.Thug2Assets,
-        vehicleSectors: ReadonlySet<number> = new Set(),
+        vehicleModels: ReadonlyMap<number, VehicleModel> = new Map(),
         collides: ReadonlySet<number> = new Set(),
     ) {
         this.array = array;
@@ -211,7 +217,7 @@ export class Nodes {
         this.collides = collides;
         this.movingNames = movingNames;
         this.pedPaths = pedPaths;
-        this.vehicleSectors = vehicleSectors;
+        this.vehicleModels = vehicleModels;
     }
 
     count(what: string): void {
@@ -399,13 +405,29 @@ export class Nodes {
         }
         if (cls === "vehicle") {
             if (this.movingNames.has(name.value)) return this.leftOut(null);
-            if (this.vehicleSectors.has(name.value)) {
-                this.count("vehicles (their models)");
-                return this.made(
-                    node,
-                    [...this.base(node, "LevelObject"), ...this.collision(node), ...objectEntries()],
-                    scriptPort.OBJECT,
-                );
+            const vehicle = this.vehicleModels.get(name.value);
+            if (vehicle !== undefined) {
+                // (round VEH: THUG2's Vehicle - spawn_automobile, car_add_components - of THPS4's model in THUG2's
+                // files: the same motion component as a LevelObject's (its scripts' Obj_ commands are the same
+                // members; the VEHICLE context has every component the OBJECT one has), its model's collision
+                // (car_add_components gives every Vehicle without NoCollision its model's - THUG2's own Vehicle nodes
+                // carry no CollisionMode, and London's wallride bus TRG_Lon_Car_BusWallride04 has none in THPS4 either),
+                // rails and skitch hooks, the car skeleton where THPS4's node names it (its cars and trams: THPS4's
+                // car.ske is THUG2's). THPS4's Type, suspend and LOD distances - THUG2's own vehicles' units.)
+                this.count(vehicle.boned ? "vehicles (THPS4's models, car skeleton)" : "vehicles (THPS4's models)");
+                const type = node.get("Type");
+                const skeleton = node.get("SkeletonName");
+                const entries: qb.Entry[] = [
+                    ...this.base(node, "Vehicle"),
+                    [key(n, "Type"), type instanceof Name ? type : key(n, "Default")],
+                    [key(n, "model"), vehicle.model],
+                ];
+                if (vehicle.boned && skeleton instanceof Name) entries.push([key(n, "skeletonName"), skeleton]);
+                for (const k of ["SuspendDistance", "lod_dist1", "lod_dist2"]) {
+                    const value = node.get(k);
+                    if (value !== undefined) entries.push([key(n, k), value]);
+                }
+                return this.made(node, entries, scriptPort.VEHICLE);
             }
             return this.leftOut("vehicles without a model");
         }
@@ -472,234 +494,6 @@ export class Nodes {
             });
         }
         return this.index.get(node);
-    }
-}
-
-// --- vehicles' models ---------------------------------------------------------------------------------------------
-
-function boundsOf(positions: readonly number[][]): [number[], number[]] {
-    const lo = [0, 1, 2].map((k) => minOf(positions.map((p) => p[k]!)));
-    const hi = [0, 1, 2].map((k) => maxOf(positions.map((p) => p[k]!)));
-    const center = [0, 1, 2].map((k) => (lo[k]! + hi[k]!) / 2);
-    // (Python: sum(...) - compensated (sumOf) - of (p[k] - c[k]) ** 2, then ** 0.5)
-    const radius = Math.sqrt(
-        maxOf(
-            positions.map((p) =>
-                sumOf(
-                    [0, 1, 2].map((k) => {
-                        const d = p[k]! - center[k]!;
-                        return d * d;
-                    }),
-                ),
-            ),
-        ),
-    );
-    return [
-        [...lo, ...hi],
-        [...center, radius],
-    ];
-}
-
-export function mergeSectors(sectorsIn: readonly thps4.Sector[], name: number): [thps4.Sector, boolean] | null {
-    // A model's sectors as one sector of the checksum `name` (a THUG2 LevelObject draws the one sector of its name):
-    // their vertex arrays one after another, the strips moved along. Skinned models (THPS4's cars and trams: a
-    // skeleton - shadow quad, body, four wheels) keep only the body, the largest, turned from their Z-up bone space
-    // to the level's Y-up (x, z, -y) - the wheels sit at bones not converted. null when nothing is left.
-    let sectors = sectorsIn;
-    let turn = false;
-    if (sectors.some((s) => s.bone >= 0)) {
-        let largest = sectors[0]!;
-        for (const s of sectors) if (s.positions.length > largest.positions.length) largest = s;
-        sectors = [largest];
-        turn = true;
-    }
-    sectors = sectors.filter((s) => s.positions.length && s.meshes.length);
-    if (!sectors.length) return null;
-    const normals = sectors.every((s) => thps4.SEC_NORMALS & s.flags && s.normals !== undefined);
-    const textured = sectors.filter((s) => s.flags & thps4.SEC_TEXCOORDS);
-    const sets = textured.length ? maxOf(textured.map((s) => s.uvSets || 0)) : 0;
-    const out: thps4.Sector = {
-        checksum: name,
-        bone: -1,
-        positions: [],
-        colors: [],
-        meshes: [],
-        flags: thps4.SEC_COLORS | (sets ? thps4.SEC_TEXCOORDS : 0) | (normals ? thps4.SEC_NORMALS : 0),
-        bbox: [],
-        sphere: [],
-    };
-    if (normals) out.normals = [];
-    if (sets) {
-        out.uvSets = sets;
-        out.uvs = [];
-    }
-    const turned = (v: number[]): number[] => thps4.floats(v[0]!, v[2]!, -v[1]!);
-    for (const s of sectors) {
-        const base = out.positions.length;
-        const count = s.positions.length;
-        if (turn) {
-            out.positions.push(...s.positions.map(turned));
-            if (normals) out.normals!.push(...s.normals!.map(turned));
-        } else {
-            out.positions.push(...s.positions);
-            if (normals) out.normals!.push(...s.normals!);
-        }
-        if (s.colors !== undefined) out.colors!.push(...s.colors);
-        else for (let k = 0; k < count; k++) out.colors!.push([255, 255, 255, 128]);
-        if (sets) {
-            const have = s.flags & thps4.SEC_TEXCOORDS ? s.uvSets || 0 : 0;
-            for (let k = 0; k < count; k++) {
-                const uv = have ? thps4.floats(...s.uvs![k]!) : thps4.floats();
-                while (uv.length < 2 * sets) uv.push(...(uv.length ? uv.slice(0, 2) : thps4.floats(0.0, 0.0)));
-                out.uvs!.push(uv.slice(0, 2 * sets));
-            }
-        }
-        for (const mesh of s.meshes) {
-            out.meshes.push({ flags: mesh.flags, material: mesh.material, strip: mesh.strip.map((v) => v + base) });
-        }
-    }
-    [out.bbox, out.sphere] = boundsOf(out.positions);
-    return [out, turn];
-}
-
-export function mergeCol(objects: readonly thps4.ColObject[], name: number, turn: boolean): thps4.ColObject | null {
-    // A model's collision objects as one object of the checksum `name` (THUG2's LevelObject collides with the
-    // object of its name), turned as mergeSectors turned the scene.
-    const verts: number[][] = [];
-    const intensities: number[][] = [];
-    const faces: [number, number, number, number, number][] = [];
-    for (const o of objects) {
-        const base = verts.length;
-        verts.push(...o.verts.map(([x, y, z]) => (turn ? thps4.floats(x!, z!, -y!) : thps4.floats(x!, y!, z!))));
-        intensities.push(...o.intensities);
-        faces.push(
-            ...o.faces.map(([f, t, a, b, c]): [number, number, number, number, number] => [
-                f,
-                t,
-                a + base,
-                b + base,
-                c + base,
-            ]),
-        );
-    }
-    if (!verts.length || !faces.length) return null;
-    const lo = [0, 1, 2].map((k) => minOf(verts.map((v) => v[k]!)));
-    const hi = [0, 1, 2].map((k) => maxOf(verts.map((v) => v[k]!)));
-    return {
-        checksum: name,
-        flags: objects[0]!.flags,
-        smallFaces: 0,
-        fixedVerts: 0,
-        bbox: [lo[0]!, lo[1]!, lo[2]!, 1.0, hi[0]!, hi[1]!, hi[2]!, 1.0],
-        value: objects[0]!.value,
-        verts,
-        intensities,
-        faces,
-    };
-}
-
-export type Model = [thps4.Scene, tex.TexFile, thps4.ColFile | null];
-
-// os.path.splitext(p)[0]
-function withoutExtension(p: string): string {
-    const slash = Math.max(p.lastIndexOf("\\"), p.lastIndexOf("/"));
-    const dot = p.lastIndexOf(".");
-    if (dot <= slash) return p;
-    // (a name of only leading dots has no extension)
-    const nameStart = slash + 1;
-    if (/^\.+$/.test(p.slice(nameStart, dot + 1))) return p;
-    return p.slice(0, dot);
-}
-
-export class VehicleModels {
-    // THPS4's vehicles moved by their scripts (not Car_Generic01's: those are THUG2's cars), each made a LevelObject
-    // of its model (Game\data\models\<model>mdl.dat / tex.dat / col.dat): its sector, materials, textures and
-    // collision added to the level's (addTo).
-    readonly modelsDir: string;
-    private readonly cache = new Map<string, Model | null>();
-
-    constructor(thps4Dir: string) {
-        this.modelsDir = path.join(resolveInstall(thps4Dir, "thps4"), "data", "models");
-    }
-
-    model(file: string): Model | null {
-        const k = file.toLowerCase();
-        if (!this.cache.has(k)) {
-            const base = path.join(this.modelsDir, ...withoutExtension(file).split(/[\\/]/));
-            let found: Model | null = null;
-            if (fs.existsSync(`${base}mdl.dat`) && fs.existsSync(`${base}tex.dat`)) {
-                const scene = thps4.readScene(read(`${base}mdl.dat`), `${base}mdl.dat`);
-                const col = fs.existsSync(`${base}col.dat`)
-                    ? thps4.readCol(read(`${base}col.dat`), `${base}col.dat`)
-                    : null;
-                found = [scene, tex.readTex(read(`${base}tex.dat`), `${base}tex.dat`), col];
-            }
-            this.cache.set(k, found);
-        }
-        return this.cache.get(k)!;
-    }
-
-    plan(
-        array: readonly qb.QbValue[],
-        names: ReadonlyMap<number, string>,
-        movingNames: ReadonlySet<number>,
-    ): Map<number, string> {
-        // {node name: model path} for the vehicles that get their model.
-        const out = new Map<number, string>();
-        for (const node of array) {
-            if (!(node instanceof Struct) || nodes.classOf(node, names) !== "vehicle") continue;
-            const name = node.get("Name");
-            const file = node.get("model");
-            if (name instanceof Name && !movingNames.has(name.value) && typeof file === "string" && this.model(file)) {
-                out.set(name.value, file);
-            }
-        }
-        return out;
-    }
-
-    addTo(
-        plan: Map<number, string>,
-        scene4: thps4.Scene,
-        textures: tex.TexFile,
-        col4: thps4.ColFile | null,
-    ): Set<number> {
-        // The planned vehicles' sectors / materials / textures / collision into the level's THPS4 scene, its THUG2
-        // texture dictionary and its THPS4 collision. Returns the names of those that got collision.
-        const materials = new Set(scene4.materials.map((m) => m.checksum));
-        const haveTex = new Set(textures.textures.map((t) => t.checksum));
-        const collides = new Set<number>();
-        const ordered = [...plan].sort((a, b) => a[0] - b[0] || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
-        for (const [name, file] of ordered) {
-            const [scene, modelTex, col] = this.model(file)!;
-            const merged = mergeSectors(scene.sectors, name);
-            if (merged === null) {
-                // (no sector: no LevelObject - THUG2's creates one's collision from its sector, a null read)
-                plan.delete(name);
-                continue;
-            }
-            const [sector, turn] = merged;
-            scene4.sectors.push(sector);
-            for (const m of scene.materials) {
-                if (!materials.has(m.checksum)) {
-                    scene4.materials.push(m);
-                    materials.add(m.checksum);
-                }
-            }
-            for (const t of modelTex.textures) {
-                if (!haveTex.has(t.checksum)) {
-                    textures.textures.push(t);
-                    haveTex.add(t.checksum);
-                }
-            }
-            if (col4 !== null && col !== null) {
-                const obj = mergeCol(col.objects, name, turn);
-                if (obj !== null) {
-                    col4.objects.push(obj);
-                    collides.add(name);
-                }
-            }
-        }
-        return collides;
     }
 }
 
@@ -782,14 +576,14 @@ export function convert(
     moving: readonly Struct[],
     struct: Struct | undefined,
     level: string,
-    vehicleSectors: ReadonlySet<number> = new Set(),
+    vehicleModels: ReadonlyMap<number, VehicleModel> = new Map(),
     collides: ReadonlySet<number> = new Set(),
     options: ConvertOptions = {},
 ): ConvertResult {
     // The level's node array made THUG2's with its scripts (see the top). levelSources: script_port.Source of the
     // level's own .qb files; killsIn: the kill scripts (nodes.killScripts); sectors: the scene's sector checksums;
-    // moving: peds_cars.ts's nodes for the level; struct: THPS4's level structure; vehicleSectors: the vehicles
-    // whose model's sector is in the scene (VehicleModels); collides: the collision objects' names. Returns the
+    // moving: peds_cars.ts's nodes for the level; struct: THPS4's level structure; vehicleModels: the Vehicle nodes
+    // whose THPS4 model is there (VehicleModels.plan), with their THUG2 model; collides: the collision objects' names. Returns the
     // converted nodes, kills, the scripts {name: THUG2 bytes}, NeverScript text to add (globals, setup script, ped
     // scripts), whether there's a setup script, the report line and the Translator.
     const made = new Nodes(
@@ -799,7 +593,7 @@ export function convert(
         movingNames(moving),
         pedPaths(array, names, moving),
         port.assets,
-        vehicleSectors,
+        vehicleModels,
         collides,
     );
     made.goalObjects = options.goalObjects ?? new Set();

@@ -59,8 +59,12 @@ back - they must come out byte-identical - and parses every THPS4 level file.
 - Scripts and moving objects (`thps4_scripts.ts`; `--no-scripts` leaves them out): LevelObjects, ghost game objects
   and waypoints kept, run by THPS4's own scripts translated to THUG2's (thug2-level-converter-core/level_port/script_port.ts: the
   sectors' / rails' trigger scripts - gaps -, the objects', the level's setup / startup scripts); the vehicles moved
-  by scripts (trams, rides, trains, cranes...) LevelObjects of their THPS4 models; peds that don't walk stand as THUG2
-  peds; pigeons as THUG2's own; goals, goal objects, the other animals, particles and proximity nodes left out.
+  by scripts (trams, rides, trains, cranes, cars on their own paths...) stay THUG2 Vehicles of their THPS4 models
+  (`vehicle_models.ts`: `<staging>\models\thps4\<THPS4's path>` - the model's scene with its bones and hierarchy,
+  textures, collision and the rails / skitch hooks of its node array, as THUG2's own models of THPS4's vehicles are
+  made; the car skeleton where THPS4's node names it), copied into the overlay by make_menu_level; peds that don't
+  walk stand as THUG2 peds; pigeons as THUG2's own; goals, goal objects, the other animals, particles and proximity
+  nodes left out.
 - Peds and cars (every level: `PEDS_CARS` in thps4_levels.ts; `thug2-level-converter-core/level_port/peds_cars.ts`): made again
   as THUG2's own, run by THUG2's scripts, added after the converted nodes. The cars (Car_Generic01 in THPS4) keep
   their model when THUG2 has it (`Data\models\veh\...`, else a sedan) and drive the same waypoints with THUG2's
