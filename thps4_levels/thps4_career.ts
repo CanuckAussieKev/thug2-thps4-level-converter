@@ -281,6 +281,8 @@ export interface CareerInput {
     levelScripts: ReadonlySet<number>; // the scripts the level's .qb defines (used as they are)
     struct: Struct | undefined; // THPS4's level structure (Levels.qb level_<x>)
     level: string; // the converted level's name (sch)
+    // the career nodes' peds made THPS4's own people (their node names THPS4's; the names table the career's): how many
+    people?: ((careerNodes: Struct[], names: Map<number, string>) => number) | undefined;
 }
 
 export interface CareerLevel {
@@ -505,6 +507,9 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
             leftOutGoals.push({ what: `${level}: ${k.slice(10).replace(PREFIX, "")} x${v}`, reason, source: file });
         }
     }
+    // (round THPS4PEDS: the peds THPS4's own people - thps4_peds.ts, through the level's converter)
+    const people = input.people?.(careerNodes, names) ?? 0;
+    if (people) report.push(`career peds as THPS4's own people: ${people}`);
     tr.usedGlobals = globals;
     let text = tr.globalsNs();
     text += `${nodesName} = [\n${careerNodes.map((n) => `    ${qb.toNs(n, names, 1)}`).join("\n")}\n]\n`;

@@ -41,6 +41,7 @@ import * as thugproGoals from "thug2-thugpro-compat/thugpro_goals.ts";
 import * as thugproKills from "thug2-thugpro-compat/thugpro_kills.ts";
 import * as thps4 from "./thps4.ts";
 import * as thps4Career from "./thps4_career.ts";
+import * as thps4Peds from "./thps4_peds.ts";
 import * as thps4Scripts from "./thps4_scripts.ts";
 import * as thugproEdits from "./thugpro_edits.ts";
 import * as thugproNew from "./thugpro_new.ts";
@@ -575,6 +576,11 @@ export function cmdConvert(args: Args): void {
     const structs = levelStructs(args.thps4);
     const thug2 = new pedsCars.Thug2Assets(args.thug2);
     const port = args.noScripts ? null : new thps4Scripts.Port(args.thps4, args.thug2);
+    // THPS4's own people (thps4_peds.ts: its ped and pro models, skeleton and animations), where THPS4's skeleton is
+    // THUG2's Ped_F; the peds whose models don't convert, and all without it, keep THUG2's (peds_cars / profile())
+    const peds =
+        port === null ? null : new thps4Peds.Thps4Peds(args.thps4, { thug2: args.thug2, thug2Anims: port.thug2.anims });
+    const report0 = peds?.unusable ? [`THPS4's own people left out: ${peds.unusable}`] : [];
     // (TP-73: THUGPRO's goal scripts - read from its install; none there: ours)
     const tpScripts = port !== null && COMPAT.goals.enabled ? thugproGoals.openThugpro(args.thugpro) : null;
     // TP-76: THUGPRO's kill zones, read from its install (none there: ours as they are)
@@ -586,7 +592,7 @@ export function cmdConvert(args: Args): void {
     staging.prepareStaging(out, !args.levels.length);
     fs.mkdirSync(out, { recursive: true });
     const manifest: { levels: Record<string, unknown>[] } = { levels: [] };
-    let report: string[] = [];
+    let report: string[] = report0;
     const skiesDone = new Set<string>();
     const modelsWritten = new Set<string>(); // (THPS4's vehicle models written to <out>\models, lower case)
     let careerFiles: ReturnType<typeof thps4Career.goalScriptFiles> | null = null; // (THPS4's scripts, read once)
@@ -816,12 +822,38 @@ export function cmdConvert(args: Args): void {
         }
         // Every human ped on the skeleton its THUG2 profile's model is rigged to (a woman's on THPS6_human is twisted),
         // and the level's load_level_anims for the Ped_Female animations (thug2-level-converter-core/level_port/ped_rigs.ts).
-        const rigs = pedRigs.fixPedRigs([...converted, ...moving], names, (v) => thug2.femaleRigs.has(v));
+        // (THPS4's own people first: their nodes' profiles ours, their rigs THPS4's skeleton - thps4_peds.ts)
+        const own =
+            peds !== null && peds.unusable === null
+                ? thps4Peds.ownPeople(peds, [...converted, ...moving], array, names, base)
+                : null;
+        if (own?.rigs.size) report.push(`  peds as THPS4's own people: ${own.rigs.size}`);
+        // (the career's peds' animation sets too: only the level's load_level_anims loads them)
+        if (own !== null && port !== null && !args.noCareer) thps4Peds.arrayNeeds(peds!, array, base, own);
+        const rigs = pedRigs.fixPedRigs(
+            [...converted, ...moving],
+            names,
+            (v) => thug2.femaleRigs.has(v),
+            own === null ? undefined : (_, node) => own.rigs.get(node),
+        );
         if (rigs.changed.length) report.push(`  peds given their profile's skeleton: ${rigs.changed.join(", ")}`);
         if (/^script load_level_anims\b/im.test(extraText)) throw new FormatError(`${name}: load_level_anims defined`);
         // (and the animals' - the pigeons': nothing else loads them, pedRigs.otherAnims)
         const animals = pedRigs.otherAnims([...converted, ...moving], names);
-        const animsText = rigs.human || animals.length ? pedRigs.loadLevelAnimsNs(rigs.female > 0, animals) : "";
+        // (the career's animals' too - Kona's career pigeons: the career's .qb comes after this one, whose
+        // load_level_anims is the only one run - round THPS4PEDS)
+        if (port !== null && !args.noCareer) {
+            for (const n of array) {
+                const animal = n instanceof Struct ? thps4Scripts.ANIMALS[nodes.typeOf(n, names)] : undefined;
+                if (animal !== undefined && !animals.includes(animal.anims)) animals.push(animal.anims);
+            }
+            animals.sort();
+        }
+        const [ownText, ownLoads] = own === null ? ["", []] : thps4Peds.animScripts(peds!, own);
+        const animsText =
+            rigs.human || animals.length
+                ? ownText + pedRigs.loadLevelAnimsNs(rigs.female > 0, [...animals, ...ownLoads])
+                : "";
         pedsCars.offsetLinks(moving, converted.length);
         const asPos = positionAsPos([...converted, ...moving], names, base); // (TP-62)
         if (asPos) report.push(`  TP-62: ${asPos} nodes' Position written as Pos`);
@@ -921,6 +953,20 @@ export function cmdConvert(args: Args): void {
                 levelScripts: new Set(levelDefined.scripts.keys()),
                 struct,
                 level: name,
+                // (its peds THPS4's own people as the level's - thps4_peds.ts)
+                people:
+                    peds !== null && peds.unusable === null
+                        ? (careerNodes, careerNames) => {
+                              const mine = thps4Peds.ownPeople(peds, careerNodes, array, careerNames, base);
+                              pedRigs.fixPedRigs(
+                                  careerNodes,
+                                  careerNames,
+                                  (v) => thug2.femaleRigs.has(v),
+                                  (_, node) => mine.rigs.get(node),
+                              );
+                              return mine.rigs.size;
+                          }
+                        : undefined,
             });
             if (careerResult !== null) {
                 const careerPath = path.join(levelDir, `${name}_career.qb`);
@@ -977,6 +1023,11 @@ export function cmdConvert(args: Args): void {
         manifest.levels.push(entry);
     });
     portedLevels.writeManifest(path.join(out, portedLevels.MANIFEST), manifest);
+    // (THPS4's people the levels use: models\THPS4_Peds, anims\THPS4, peds.json - thps4_peds.ts)
+    if (peds !== null && peds.unusable === null) {
+        report.push(peds.write(out));
+        for (const [what, why] of peds.failures) report.push(`  THPS4's person left THUG2's: ${what} - ${why}`);
+    }
     // THPS4's career (thps4_career.ts): careers/thps4.json, for make_menu_level - written for a full convert (every
     // level of the career converted)
     if (careerLevels.length && !args.levels.length) {
