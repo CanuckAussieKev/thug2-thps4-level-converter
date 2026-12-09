@@ -628,7 +628,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     const candidates = new Map<number, Struct>(); // name -> made node
     const sourceIndex = new Map<number, number>(); // name -> index in THPS4's array
     for (const [name, i] of byName) {
-        if (levelNames.has(name)) continue;
+        if (levelNames.has(name) && !thps4Scripts.CAREER_ONLY_PEDS.has(name)) continue; // (the intro ped: in his node's place)
         const node = array[i] as Struct;
         if (!NODE_CLASSES_KEPT.has(nodes.classOf(node, names))) continue;
         const c = made.convert(node);

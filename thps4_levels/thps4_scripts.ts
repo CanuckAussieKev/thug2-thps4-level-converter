@@ -86,8 +86,9 @@ export const PED_STAND = "thps4_ped_stand";
 // THPS4's peds that exist only for its career (round THPS4INTRO): College's TRG_IntroPed, the photographer who walks up
 // and explains the goals at a new career's start (THPS4 Sch.qb: TriggerScript TRG_IntroPedScript ->
 // Sch_Scripts.qb SCH_Ped_ExplainsGoals, which kills him - `Die` - outside the career, and in it once goals are won).
-// Free skate follows THPS4 (he is gone: a placeholder); the career makes him with his trigger script and path
-// (Nodes.career: a scripted ped - thps4_career.ts keeps him always).
+// Free skate follows THPS4: he is gone - his node stays (a standing ped, so the node array's numbering, which network
+// games share, is as before) but is not created at start, and nothing creates him; the career makes him with his
+// trigger script and path (Nodes.career: a scripted ped - thps4_career.ts keeps him always, in his node's place).
 export const CAREER_ONLY_PEDS: ReadonlySet<number> = new Set(["TRG_IntroPed"].map(checksum));
 
 // The level's own setup script (runs THPS4's setup / startup scripts): not <level>_setup - with THPS4's level names
@@ -209,7 +210,7 @@ export class Nodes {
     readonly gameModeObjects = new Set<number>(); // the game-mode flags (created by THUG2's game modes, not at start)
     // TP-73: the goal pick-ups THUGPRO's goal scripts name (its goals make them by name: S-K-A-T-E, C-O-M-B-O letters)
     goalObjects: ReadonlySet<number> = new Set();
-    // the career's nodes (thps4_career.ts): CAREER_ONLY_PEDS made as scripted peds, not placeholders
+    // the career's nodes (thps4_career.ts): CAREER_ONLY_PEDS made as scripted peds
     career = false;
     readonly counts = new Map<string, number>();
     private index: Map<qb.QbValue, number> | null = null;
@@ -464,10 +465,7 @@ export class Nodes {
         }
         if (cls === "pedestrian") {
             if (this.movingNames.has(name.value)) return this.leftOut(null);
-            if (CAREER_ONLY_PEDS.has(name.value)) {
-                if (!this.career) return this.leftOut("career-only peds");
-                return this.scriptedPed(node);
-            }
+            if (CAREER_ONLY_PEDS.has(name.value) && this.career) return this.scriptedPed(node);
             const kind = nodes.typeOf(node, n);
             const animal = ANIMALS[kind];
             const model = node.get("model");
@@ -511,6 +509,12 @@ export class Nodes {
             ];
             const links = checksum("Links");
             entries = entries.filter(([k]) => !(k !== null && k.value === links));
+            if (CAREER_ONLY_PEDS.has(name.value)) {
+                // (free skate: not created - CAREER_ONLY_PEDS)
+                const created = checksum("CreatedAtStart");
+                entries = entries.filter(([k, v]) => !(k === null && v instanceof Name && v.value === created));
+                this.count("career-only peds (not created)");
+            }
             return this.made(node, entries, scriptPort.NONE, false);
         }
         if (cls === "proximnode") {
