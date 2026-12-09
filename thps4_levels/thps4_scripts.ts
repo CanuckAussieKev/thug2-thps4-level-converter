@@ -28,6 +28,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as nodes from "thug2-level-converter-core/level_port/nodes.ts";
+import * as pathSpawns from "thug2-level-converter-core/level_port/path_spawns.ts";
 import * as pedsCars from "thug2-level-converter-core/level_port/peds_cars.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { checksum, Name, Struct, Vector } from "thug2-level-converter-core/level_port/qb.ts";
@@ -401,7 +402,13 @@ export class Nodes {
             const at = this.indexOf(node);
             if (at !== undefined && this.pedPaths.has(at)) return this.leftOut(null);
             this.count("waypoints");
-            return this.made(node, this.base(node, "Waypoint"), scriptPort.OBJECT);
+            // (SpawnObjScript / params: the script an object arriving at the node runs - path_spawns.ts; convert() takes
+            // them off the waypoints no object can run it for)
+            return this.made(
+                node,
+                [...this.base(node, "Waypoint"), ...pathSpawns.spawnEntries(node)],
+                scriptPort.OBJECT,
+            );
         }
         if (cls === "vehicle") {
             if (this.movingNames.has(name.value)) return this.leftOut(null);
@@ -635,6 +642,7 @@ export function convert(
     let starts: number[] = [];
     let out = new Map<number, Buffer>();
     let tr: scriptPort.Translator | null = null;
+    let spawnPlans: pathSpawns.SpawnPlan[] = [];
     let killReport: string[] = [];
     for (let pass = 0; pass < 2; pass++) {
         const kept = madeKept.map((n) => {
@@ -682,6 +690,13 @@ export function convert(
         );
         tr = translator;
         const roots: [number, scriptPort.Context][] = [...wanted].map((s) => [s, scriptPort.SKATER]);
+        // The waypoints' SpawnObjScript (round FIX2): kept for the scripts that can run for the objects walking the
+        // path - THUG2's own (Car_Accel01) or brought along here; the plan is applied after the last pass
+        const usable = (script: number, context: scriptPort.Context): boolean =>
+            translator.scriptAvailable(script) &&
+            (!port.thug2.scripts.has(script) || translator.thug2ScriptOk(script, [context]));
+        spawnPlans = [converted, moving].map((array) => pathSpawns.planSpawns(array, names, usable));
+        for (const plan of spawnPlans) roots.push(...plan.roots);
         for (const [nodeName, script, context] of made.triggers)
             if (!never.has(nodeName)) roots.push([script, context]);
         starts = [];
@@ -748,6 +763,14 @@ export function convert(
         if (!never.size) break;
     }
     const translator = tr!;
+    made.counts.set(
+        "waypoint scripts kept (SpawnObjScript)",
+        spawnPlans.reduce((n, p) => n + p.kept, 0),
+    );
+    made.counts.set(
+        "waypoint scripts nothing can run (taken off)",
+        spawnPlans.reduce((n, p) => n + pathSpawns.dropSpawns(p), 0),
+    );
 
     const available = (script: number): boolean =>
         out.has(script) || port.thug2.scripts.has(script) || provided.has(script);
