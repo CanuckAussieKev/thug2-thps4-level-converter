@@ -15,6 +15,7 @@ import { KEEP, main as migrate, renames } from "./migrate_layouts.ts";
 import {
     addNetNodes,
     COMPAT,
+    collisionFlags,
     createdInPlay,
     levelName,
     loadName,
@@ -125,6 +126,19 @@ test("TP-21: the profile's crown and spawns added in our form; --compat none add
         ["Generic", "Multiplayer", "Horse"].map(qb.checksum),
     );
     assert.equal(addNetNodes("Alc", "alc", [], names, []), "");
+});
+
+test("collisionFlags: the camera bit inverted in every level, the skate shop too (round FIX B1)", () => {
+    // Read by hand: THPS4's Data\levels\SkateShop\SkateShopcol.dat (version 8), object 24 (checksum 0x040e1106),
+    // face 0 - bytes `81 a0`: flags 0xA081 (THPS4's camera collides with it: 0x80). THUG2's camera passes 0x80 faces,
+    // so the port clears it: 0xA081 ^ 0x80 less 0x2000 = 0x8001 with THUGPRO's collision layout (TP-61 keeps
+    // 0x8000), 0 without (thps4.ts FACE_KEEP). Before round FIX the skate shop kept 0x8081 (TP-61 camera_as_is).
+    setCompat("thugpro");
+    assert.equal(collisionFlags(0xa081), 0x8001);
+    assert.equal(collisionFlags(0xa001), 0x8081); // a prop: the camera passes through it in THUG2 as in THPS4
+    setCompat("none");
+    assert.equal(collisionFlags(0xa081), 0x0000); // (THPS4 0x1 left out without the profile: thps4.ts FACE_KEEP)
+    setCompat("thugpro");
 });
 
 test("port changes: every entry has id / op / target / why, read whatever the profile; --no-port-changes none", () => {

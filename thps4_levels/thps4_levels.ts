@@ -136,7 +136,6 @@ export function setCompat(name: string, withNew = true): void {
               fixed_point?: boolean;
               small_faces?: boolean;
               large_faces?: string[];
-              camera_as_is?: string[];
               drop?: number;
           }
         | undefined;
@@ -148,7 +147,6 @@ export function setCompat(name: string, withNew = true): void {
     COLLISION.edits = profile.section("thps4_levels", "hand_edits");
     COLLISION.drop = format?.drop ?? 0x2000;
     COLLISION.largeFaces = new Set((format?.large_faces ?? []).map((l) => l.toLowerCase()));
-    COLLISION.cameraAsIs = new Set((format?.camera_as_is ?? []).map((l) => l.toLowerCase()));
     const posKey = profile.file("thps4_levels").node_position_key as { levels?: string[] } | undefined;
     POS_KEY.clear();
     for (const l of posKey?.levels ?? []) POS_KEY.add(l.toLowerCase());
@@ -207,7 +205,6 @@ export const COLLISION = {
     format: {} as geometry.ColFormat,
     drop: 0x2000,
     largeFaces: new Set<string>(),
-    cameraAsIs: new Set<string>(),
     edits: {} as Record<string, unknown>, // TP-37 / 38 / 39: hand_edits by level (hand_edits.levelColEdits)
 };
 
@@ -217,11 +214,14 @@ export function collisionFormat(base: string): geometry.ColFormat {
     return { ...COLLISION.format, ...(COLLISION.largeFaces.has(base.toLowerCase()) ? { smallFaces: false } : {}) };
 }
 
-// (`base`: the level - `camera_as_is` levels keep THPS4's camera bit uninverted)
-export function collisionFlags(flags: number, base = ""): number {
+// The camera bit is inverted in every level, the skate shop too: THUGPRO's skate shop keeps THPS4's bit as it is
+// (TP-61 `camera_as_is`, recorded in the profile but not followed), which turns its camera inside out - THPS4's camera
+// collides only with faces that carry 0x80 (0x004DAD30 push 0x80 / 0x004DAD35 push 0 to the probe's set-ignore
+// 0x00505BA0: require 0x80), THUG2's passes through them (skater_camera_update.cpp: ignore 0x90). The bit touches only
+// the camera (no physics, nothing sent in a network game), so the original's meaning is kept in every mode (round FIX B1).
+export function collisionFlags(flags: number): number {
     if (!COLLISION.on) return thps4.faceFlags(flags);
-    const camera = COLLISION.cameraAsIs.has(base.toLowerCase()) ? 0 : thps4.FACE_CAMERA;
-    return (flags ^ camera) & ~COLLISION.drop & 0xffff;
+    return (flags ^ thps4.FACE_CAMERA) & ~COLLISION.drop & 0xffff;
 }
 
 // TP-62: the levels whose nodes THUGPRO writes with THUG2's `Pos` where THPS4's own files (and the other levels) have
@@ -530,7 +530,7 @@ export function convertGeometry(
         col4,
         keepTriggers,
         warnings,
-        (flags) => collisionFlags(flags, base),
+        collisionFlags,
         collisionFormat(base),
     );
     // (TP-37 / TP-38 / TP-39: THUGPRO's per-face edits of this level's collision, hand_edits.ts)
