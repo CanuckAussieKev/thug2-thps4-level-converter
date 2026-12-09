@@ -161,14 +161,6 @@ export function runnerContexts(bodies: Iterable<readonly scriptPort.Tok[]>): Map
     return out;
 }
 
-// The context a handed-out script is translated in. Not the screen element's yet: with the goal panels' DoMorph /
-// SetProps / Die kept, College's won High Score crashed the game ~10 s later (CAREER4c, THUG2-3, two runs: THUG2's
-// lens flare sprite's quad overwritten - ImageWidget::tick_frame -> BillboardQuad::change_concealed through a garbage
-// vtable); the same run with them left out ran 500 s. Left out until that is found (round-career4c.md).
-export function rootContext(runner: scriptPort.Context | undefined): scriptPort.Context {
-    return runner === undefined || runner === SCREEN_ELEMENT ? scriptPort.NONE : runner;
-}
-
 // One THPS4 script file read again for the career (its bytes, so its names can be changed).
 interface FileSource {
     data: Buffer;
@@ -423,7 +415,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
             if (value === undefined || thug2.globals.has(name) || translator!.where.has(name)) {
                 if (translator!.canBring(name) && !rootSet.has(name)) {
                     rootSet.add(name);
-                    roots.push([name, rootContext(runners.get(name))]);
+                    roots.push([name, runners.get(name) ?? scriptPort.NONE]);
                     grew = true;
                 }
                 return;
