@@ -933,7 +933,8 @@ export function cmdConvert(args: Args): void {
                 careerLevels.push({
                     base,
                     name,
-                    load,
+                    // (the level's load script in Levels.qb: Load_<load> - core ported_levels.ts levelsQbText)
+                    load: `Load_${load}`,
                     display: typeof struct?.get("name") === "string" ? String(struct.get("name")) : base,
                     result: careerResult,
                 });

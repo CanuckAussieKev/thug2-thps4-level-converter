@@ -7,8 +7,11 @@ import { checksum } from "thug2-level-converter-core/level_port/qb.ts";
 import { Tok } from "thug2-level-converter-core/level_port/script_port.ts";
 import {
     type CareerLevel,
+    callLocalCommands,
     careerJson,
     goalWrapperCalls,
+    runnerContexts,
+    SCREEN_ELEMENT,
     type Thps4LevelInfo,
     wrapperGoalType,
 } from "./thps4_career.ts";
@@ -105,4 +108,44 @@ test("goalWrapperCalls: wrappers called directly or through the level's own scri
         [checksum("thps4_AddGoal_Minigame"), "Minigame"], // (not translated: left out)
     ]);
     assert.deepEqual(goalWrapperCalls(checksum("alc_career_goals"), scripts, types), ["HighScore", "Skate", "Combo"]);
+});
+
+test("runnerContexts and callLocalCommands: who runs a handed-out script; CreateLocal / KillLocal as Create / Kill", () => {
+    // (THPS4 goal_utilities.qb: create_panel_message style=panel_message_new_record; goal_skate_letters.qb Create_skate:
+    // `CreateLocal name=<S_obj_id>`, `RunScriptOnObject id=<S_obj_id> bounce_skate_letter`)
+    const n = (s: string) => new Tok(0x16, Buffer.from(Uint32Array.of(checksum(s)).buffer), 0);
+    const op = (t: number) => new Tok(t, Buffer.alloc(0), 0);
+    const body = [
+        n("CreateLocal"),
+        n("name"),
+        op(0x07),
+        op(0x2d),
+        n("S_obj_id"),
+        op(0x01),
+        n("RunScriptOnObject"),
+        n("id"),
+        op(0x07),
+        op(0x2d),
+        n("S_obj_id"),
+        n("bounce_skate_letter"),
+        op(0x01),
+        n("create_panel_message"),
+        n("style"),
+        op(0x07),
+        n("panel_message_new_record"),
+        op(0x01),
+        n("RunScriptOnScreenElement"),
+        n("id"),
+        op(0x07),
+        n("goal_message"),
+        n("kill_panel_message"),
+        op(0x01),
+    ];
+    const runners = runnerContexts([body]);
+    assert.equal(runners.get(checksum("bounce_skate_letter")), "object");
+    assert.equal(runners.get(checksum("panel_message_new_record")), SCREEN_ELEMENT);
+    assert.equal(runners.get(checksum("kill_panel_message")), SCREEN_ELEMENT);
+    assert.equal(runners.has(checksum("S_obj_id")), false);
+    assert.equal(callLocalCommands(body), 1);
+    assert.equal(body[0]!.name(), checksum("Create"));
 });

@@ -74,6 +74,27 @@ export function careerRewrites(thug2Scripts: ReadonlySet<number>, wrappers: Iter
     return out;
 }
 
+// THPS4's CreateLocal / KillLocal (skutils.qb: `create <...>` / `kill <...>` - the goals' S-K-A-T-E / C-O-M-B-O letters,
+// pick-ups and props: goal_skate_letters.qb Create_skate, goal_combo_scripts.qb) called as the Create / Kill they pass
+// their parameters to, so the translator checks their nodes as any Create / Kill's. A source edit (each statement that
+// starts with one), not a translator rewrite: a rewrite's new command isn't the one the translator then checks.
+export const LOCAL_COMMANDS: ReadonlyMap<number, number> = new Map([
+    [checksum("CreateLocal"), checksum("Create")],
+    [checksum("KillLocal"), checksum("Kill")],
+]);
+export function callLocalCommands(body: scriptPort.Tok[]): number {
+    let changed = 0;
+    for (let k = 0; k < body.length; k++) {
+        const tok = body[k]!;
+        if (tok.t !== 0x16 || (k > 0 && !scriptPort.EOL.includes(body[k - 1]!.t))) continue;
+        const to = LOCAL_COMMANDS.get(tok.name()!);
+        if (to === undefined) continue;
+        body[k] = new scriptPort.Tok(0x16, Buffer.from(Uint32Array.of(to).buffer), tok.i);
+        changed += 1;
+    }
+    return changed;
+}
+
 // The goal type a wrapper registers (its `GoalManager_CreateGoalName goal_type = "<type>"`), or null.
 export function wrapperGoalType(body: readonly scriptPort.Tok[]): string | null {
     const key = checksum("goal_type");
@@ -85,6 +106,59 @@ export function wrapperGoalType(body: readonly scriptPort.Tok[]): string | null 
         }
     }
     return null;
+}
+
+// The context of a screen element's own scripts: a panel message's style= script and RunScriptOnScreenElement's script
+// run on the element (THUG2's CScreenElement: its members DoMorph / SetProps / GetProps / Die - thug2_members.ts "object
+// class 00649FF4" - and CObject's). THPS4's goal panels (goal_utilities.qb: panel_message_new_record morphs, then fires
+// panel_message_new_record_done, which goal_play_cam_anim waits for) need them: translated as no object's, their morphs
+// were left out, the event fired before the waiter waited, and a won goal never handed the skater back (CAREER4c,
+// College's High Score won in the workspace).
+export const SCREEN_ELEMENT = scriptPort.addContext(
+    "screenelement",
+    new Set(["object", "object class 00649FF4"]),
+    new Set(),
+);
+
+// Who runs the scripts the statements of `bodies` hand to something else: a screen element - `style=<script>`,
+// `RunScriptOnScreenElement id=.. <script>` - or an object - `RunScriptOnObject id=.. <script>` (the goals' pros and
+// pick-ups: goal_utilities.qb GenericProSuccess, goal_skate_letters.qb bounce_skate_letter; their Obj_* members) - by
+// the script's first unnamed name. A script handed to both kinds counts as the screen element's.
+export function runnerContexts(bodies: Iterable<readonly scriptPort.Tok[]>): Map<number, scriptPort.Context> {
+    const style = checksum("style");
+    const commands = new Map<number, scriptPort.Context>([
+        [checksum("RunScriptOnScreenElement"), SCREEN_ELEMENT],
+        [checksum("RunScriptOnObject"), scriptPort.OBJECT],
+    ]);
+    const out = new Map<number, scriptPort.Context>();
+    const put = (name: number, context: scriptPort.Context): void => {
+        if (out.get(name) !== SCREEN_ELEMENT) out.set(name, context);
+    };
+    for (const body of bodies) {
+        for (let k = 0; k < body.length; k++) {
+            const tok = body[k]!;
+            if (tok.t !== 0x16) continue;
+            if (tok.name() === style && body[k + 1]?.t === 0x07 && body[k + 2]?.t === 0x16)
+                put(body[k + 2]!.name()!, SCREEN_ELEMENT);
+            const context = commands.get(tok.name()!);
+            if (context === undefined) continue;
+            for (let j = k + 1; j < body.length && body[j]!.t !== 0x01 && body[j]!.t !== 0x02; j++) {
+                const t = body[j]!;
+                if (t.t === 0x2d) {
+                    j += 1; // (a local: <name>)
+                    continue;
+                }
+                if (t.t !== 0x16) continue;
+                if (body[j + 1]?.t === 0x07) {
+                    j += body[j + 2]?.t === 0x2d ? 3 : 2; // (a key and its value)
+                    continue;
+                }
+                put(t.name()!, context);
+                break;
+            }
+        }
+    }
+    return out;
 }
 
 // One THPS4 script file read again for the career (its bytes, so its names can be changed).
@@ -316,6 +390,8 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         }
     }
     const rewrites = careerRewrites(port.thug2.scripts, wrapperTypes.keys());
+    const runners = runnerContexts(sources.flatMap((s) => [...s.scripts.values()]));
+    for (const s of sources) for (const body of s.scripts.values()) callLocalCommands(body);
     const thug2 = port.thug2;
     let translator: scriptPort.Translator | null = null;
     let out = new Map<number, Buffer>();
@@ -339,7 +415,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
             if (value === undefined || thug2.globals.has(name) || translator!.where.has(name)) {
                 if (translator!.canBring(name) && !rootSet.has(name)) {
                     rootSet.add(name);
-                    roots.push([name, scriptPort.NONE]);
+                    roots.push([name, runners.get(name) ?? scriptPort.NONE]);
                     grew = true;
                 }
                 return;
@@ -469,7 +545,7 @@ function countBy(list: readonly Struct[], names: ReadonlyMap<number, string>): M
 export interface ConvertedCareerLevel {
     base: string; // THPS4's folder name (sch)
     name: string; // the converted level's name
-    load: string; // its load script
+    load: string; // its load script in Levels.qb (Load_<name>)
     display: string; // THPS4's own name for it
     result: CareerLevel;
 }
