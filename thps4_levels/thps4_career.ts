@@ -156,6 +156,32 @@ export function renamedSource(source: scriptPort.Source, map: ReadonlyMap<number
     return source;
 }
 
+// The goal types of the goal wrappers (`wrapperTypes`: script -> type) that the script `root` calls, directly or through
+// the other translated scripts it calls (`scripts`), depth first in the order the calls are written; a wrapper that
+// wasn't translated (a goal kind left out) gives nothing. Each script is followed once.
+export function goalWrapperCalls(
+    root: number,
+    scripts: ReadonlyMap<number, Uint8Array>,
+    wrapperTypes: ReadonlyMap<number, string>,
+): string[] {
+    const types: string[] = [];
+    const seen = new Set<number>();
+    const walk = (name: number): void => {
+        if (seen.has(name)) return;
+        seen.add(name);
+        const code = scripts.get(name);
+        if (code === undefined) return;
+        const type = wrapperTypes.get(name);
+        if (type !== undefined) {
+            types.push(type);
+            return;
+        }
+        for (const n of namesIn(code)) walk(n);
+    };
+    walk(root);
+    return types;
+}
+
 // The names a translated script or a global value names.
 function namesIn(code: Uint8Array): number[] {
     const out: number[] = [];
@@ -214,15 +240,20 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     const map = renames(sources, names, goalsValue.value, goalsScript);
     for (const s of sources) renamedSource(s, map);
     // the goal kinds left out: their wrappers' calls in the level's goals script
-    const leftOutWrappers = new Map<number, string>();
-    for (const s of sources) {
+    // (script -> [the rule's reason, the THPS4 file defining it])
+    const leftOutWrappers = new Map<number, [string, string]>();
+    const fileLabels = [
+        ...input.files.map((f) => `scripts/${f.label}`),
+        ...input.levelFiles.map((p) => `levels/${path.basename(path.dirname(p))}/${path.basename(p)}`.toLowerCase()),
+    ];
+    sources.forEach((s, i) => {
         for (const name of s.scripts.keys()) {
             const text = names.get(name) ?? "";
             const bare = text.startsWith(PREFIX) ? text.slice(PREFIX.length) : text;
             const rule = LEFT_OUT_GOALS.find((r) => r.pattern.test(bare));
-            if (rule) leftOutWrappers.set(name, rule.reason);
+            if (rule) leftOutWrappers.set(name, [rule.reason, fileLabels[i]!]);
         }
-    }
+    });
 
     // The candidate career nodes: THPS4's nodes the free-skate level hasn't (by name), made as the free-skate port makes
     // its objects (thps4_scripts.Nodes) - every GameObject as a pick-up (its model where THUG2 has it).
@@ -383,19 +414,20 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         careerNodes.push(new Struct(filtered));
     }
     // the goal ids: the level's <level>_goal_<type> from the wrappers it calls (GoalManager_CreateGoalName forms
-    // "%l_goal_%t" with the level's prefix - THPS4 goal_utilities)
-    const goals: string[] = [];
-    const careerCode = out.get(checksum(goalsScript));
-    if (careerCode) {
-        for (const n of namesIn(careerCode)) {
-            const type = wrapperTypes.get(n);
-            if (type !== undefined && out.has(n)) goals.push(`${level}_goal_${type.toLowerCase()}`);
-        }
-    }
+    // "%l_goal_%t" with the level's prefix - THPS4 goal_utilities). The goals script may call them through the level's
+    // own wrappers (Alcatraz: alc_goals -> Alc_AddGoal_HighScore -> AddGoal_HighScore, Alc_scripts.qb): the scripts it
+    // calls are followed, depth first in statement order (goalWrapperCalls).
+    const goals = goalWrapperCalls(checksum(goalsScript), out, wrapperTypes).map(
+        (type) => `${level}_goal_${type.toLowerCase()}`,
+    );
     const leftOutGoals: CareerLevel["leftOutGoals"] = [];
     for (const [k, v] of tr.leftOut) {
-        if (k.startsWith("left out: ") && [...leftOutWrappers.keys()].some((w) => names.get(w) === k.slice(10)))
-            leftOutGoals.push({ what: `${level}: ${k.slice(10).replace(PREFIX, "")} x${v}`, reason: "", source: "" });
+        if (!k.startsWith("left out: ")) continue;
+        const wrapper = [...leftOutWrappers].find(([w]) => names.get(w) === k.slice(10));
+        if (wrapper) {
+            const [reason, file] = wrapper[1];
+            leftOutGoals.push({ what: `${level}: ${k.slice(10).replace(PREFIX, "")} x${v}`, reason, source: file });
+        }
     }
     tr.usedGlobals = globals;
     let text = tr.globalsNs();
@@ -514,16 +546,15 @@ export function careerJson(
         const after = entry.after
             .filter((a) => a !== entry.load)
             .flatMap((a) => (levelOf.has(a) ? [levelOf.get(a)!] : []));
-        const unlock = entry.points === 0 ? { kind: "start" } : { kind: "points", points: entry.points };
-        // (the framework's rules have no "another level open" part: THPS4's PreReq_flags are recorded, not enforced -
-        // with points spent in order the earlier levels are open anyway)
-        if (after.length) {
-            leftOut.push({
-                what: `${entry.text}: PreReq_flags (${after.join(", ")} open first)`,
-                reason: "the ported career's unlock rules have no level-open condition; the goal-point cost is kept",
-                source,
-            });
-        }
+        // (THPS4's PreReq_flags: the levels that must be open before this one can be bought - the framework's
+        // levels_open part, with the goal-point price, in an all rule)
+        const price = { kind: "points", points: entry.points };
+        const unlock =
+            entry.points === 0
+                ? { kind: "start" }
+                : after.length
+                  ? { kind: "all", of: [{ kind: "levels_open", levels: after }, price] }
+                  : price;
         careerLevels.push({
             level: level.name,
             load_script: level.load,

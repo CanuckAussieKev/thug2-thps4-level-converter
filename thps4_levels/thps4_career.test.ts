@@ -5,7 +5,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checksum } from "thug2-level-converter-core/level_port/qb.ts";
 import { Tok } from "thug2-level-converter-core/level_port/script_port.ts";
-import { type CareerLevel, careerJson, type Thps4LevelInfo, wrapperGoalType } from "./thps4_career.ts";
+import {
+    type CareerLevel,
+    careerJson,
+    goalWrapperCalls,
+    type Thps4LevelInfo,
+    wrapperGoalType,
+} from "./thps4_career.ts";
 
 const level = (goals: string[]): CareerLevel => ({
     goalsScript: "sch_career_goals",
@@ -19,7 +25,7 @@ const level = (goals: string[]): CareerLevel => ({
     report: [],
 });
 
-test("careerJson: THPS4's order and costs, cash levels left out, PreReq recorded", () => {
+test("careerJson: THPS4's order and costs, cash levels left out, PreReq as levels_open", () => {
     // (as gamemenu.qb:4168-4170, 4175: College 0, Kona 8 after SF/Alcatraz, Carnival -1)
     const info: Thps4LevelInfo[] = [
         { text: "College", load: "load_sch", points: 0, after: [], flag: "LEVEL_UNLOCKED_SCH" },
@@ -40,12 +46,21 @@ test("careerJson: THPS4's order and costs, cash levels left out, PreReq recorded
         [
             ["thps4_sch", { kind: "start" }],
             ["thps4_sf2", { kind: "points", points: 8 }],
-            ["thps4_kon", { kind: "points", points: 8 }],
+            [
+                "thps4_kon",
+                {
+                    kind: "all",
+                    of: [
+                        { kind: "levels_open", levels: ["thps4_sf2"] },
+                        { kind: "points", points: 8 },
+                    ],
+                },
+            ],
         ],
     );
     assert.equal(json.levels[0]!.career_qb, "levels\\thps4_sch\\thps4_sch_career.qb");
     assert.ok(json.left_out.some((l) => l.what === "level Carnival"));
-    assert.ok(json.left_out.some((l) => l.what.startsWith("Kona: PreReq_flags (thps4_sf2")));
+    assert.ok(!json.left_out.some((l) => l.what.includes("PreReq_flags")));
 });
 
 test("wrapperGoalType: the goal_type string a wrapper gives GoalManager_CreateGoalName", () => {
@@ -58,4 +73,36 @@ test("wrapperGoalType: the goal_type string a wrapper gives GoalManager_CreateGo
     ];
     assert.equal(wrapperGoalType(body), "HighScore");
     assert.equal(wrapperGoalType([name("goal_type")]), null);
+});
+
+test("goalWrapperCalls: wrappers called directly or through the level's own scripts, in call order", () => {
+    // (Alcatraz: alc_goals calls Alc_AddGoal_HighScore, which calls AddGoal_HighScore - Alc_scripts.qb; College calls
+    // the AddGoal_* wrappers itself - Sch_Scripts.qb:53+)
+    const code = (...names: string[]) =>
+        Buffer.concat(names.map((n) => Buffer.from([0x16, ...Buffer.from(Uint32Array.of(checksum(n)).buffer), 0x01])));
+    const scripts = new Map<number, Uint8Array>([
+        [
+            checksum("alc_career_goals"),
+            code(
+                "InMultiplayerGame",
+                "Alc_AddGoal_HighScore",
+                "thps4_AddGoal_Skate",
+                "Alc_AddGoal_Combo",
+                "Alc_AddGoal_Left",
+            ),
+        ],
+        [checksum("Alc_AddGoal_HighScore"), code("thps4_AddGoal_HighScore", "Alc_AddGoal_HighScore")],
+        [checksum("Alc_AddGoal_Combo"), code("thps4_AddGoal_Combo")],
+        [checksum("Alc_AddGoal_Left"), code("thps4_AddGoal_Minigame")],
+        [checksum("thps4_AddGoal_HighScore"), code("GoalManager_AddGoal")],
+        [checksum("thps4_AddGoal_Skate"), code("GoalManager_AddGoal")],
+        [checksum("thps4_AddGoal_Combo"), code("GoalManager_AddGoal")],
+    ]);
+    const types = new Map([
+        [checksum("thps4_AddGoal_HighScore"), "HighScore"],
+        [checksum("thps4_AddGoal_Skate"), "Skate"],
+        [checksum("thps4_AddGoal_Combo"), "Combo"],
+        [checksum("thps4_AddGoal_Minigame"), "Minigame"], // (not translated: left out)
+    ]);
+    assert.deepEqual(goalWrapperCalls(checksum("alc_career_goals"), scripts, types), ["HighScore", "Skate", "Combo"]);
 });
