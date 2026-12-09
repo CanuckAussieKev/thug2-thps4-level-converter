@@ -526,13 +526,7 @@ export function convertGeometry(
     // THPS4's vertex colours are 255 = full (rgb; alpha 128 = full), levels and skies alike: halved for THUG2.
     const scene = geometry.convertScene(scene4, warnings, scene4.materials.map(thps4.toThug2Material), true);
     const converted = tex.depalettise(textures);
-    let col = geometry.convertCol(
-        col4,
-        keepTriggers,
-        warnings,
-        collisionFlags,
-        collisionFormat(base),
-    );
+    let col = geometry.convertCol(col4, keepTriggers, warnings, collisionFlags, collisionFormat(base));
     // (TP-37 / TP-38 / TP-39: THUGPRO's per-face edits of this level's collision, hand_edits.ts)
     const colEdits = handEdits.levelColEdits(COLLISION.edits, outName);
     if (colEdits !== undefined) {
