@@ -89,6 +89,7 @@ type Rewrite = (toks: scriptPort.Tok[]) => scriptPort.Tok[] | null;
 // is_career=0): THPS4's career test. Only College's intro asks it (Sch_Scripts.qb SCH_Ped_ExplainsGoals: in the
 // career, with no goal points yet - the career's own, PortedCareer keeps them apart from THUG2's); no THPS4 goal file
 // or other level script names is_career.
+const WAIT_FOR_SAVE = checksum("goal_wait_for_save");
 const IS_CAREER = checksum("is_career");
 const IS_PORTED_CAREER = checksum("is_ported_career");
 export const careerMode: Rewrite = (toks) =>
@@ -106,9 +107,17 @@ export function careerRewrites(thug2Scripts: ReadonlySet<number>, wrappers: Iter
         return target !== undefined && target.t === 0x16 && thug2Scripts.has(target.name()!) ? toks : null;
     };
     const challenge: Rewrite = (toks) => (toks.some((t) => t.name() === PRO_CHALLENGE) ? null : toks);
+    // THPS4's "Do you want to save now?" after each goal's rewards (goal_utilities goal_give_rewards: goal_want_to_save,
+    // then WaitForEvent goal_wait_for_save): left out - the ported career saves itself on every goal won
+    // (PortedCareer, the engine's ported_career.cpp), and the memory-card save it would start holds only THUG2's own
+    // progress, never the career's. The dialog's two scripts are then never reached, so not brought.
+    const saveAsk: Rewrite = () => null;
+    const saveWait: Rewrite = (toks) => (toks.some((t) => t.name() === WAIT_FOR_SAVE) ? null : toks);
     const out = new Map<number, Rewrite>([
         [checksum("MakeSkaterGoto"), goto],
         [checksum("GameModeEquals"), careerMode],
+        [checksum(`${PREFIX}goal_want_to_save`), saveAsk],
+        [checksum("WaitForEvent"), saveWait],
     ]);
     for (const w of wrappers) out.set(w, challenge);
     return out;
