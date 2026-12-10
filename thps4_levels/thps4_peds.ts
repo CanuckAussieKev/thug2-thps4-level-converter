@@ -475,12 +475,14 @@ export class Thps4Peds {
         return out;
     }
 
-    // THPS4's file of an animation it loads as "anims\\Ped_M\\x.ska": anims\Ped_M\xska.dat (cut short in places).
+    // THPS4's file of an animation it loads as "anims\\Ped_M\\x.ska": anims\Ped_M\xska.dat (cut short in places) - or,
+    // for 19 long names, anims\Ped_M\x.ska as it is (THPS4's install: anims\Ped_BP\Ped_BP_DribbleJukeFromIdle.ska,
+    // the same format - College's basketball players' and jocks' animations; round C4GOALS).
     animFile(name: string): string | null {
         const parts = name.replaceAll("/", "\\").split("\\");
         const stem = parts.at(-1)!.replace(/\.ska$/i, "");
         const dir = findCaseless(this.data, ...parts.slice(0, -1));
-        return dir === null ? null : findModelFile(dir, `${stem}ska.dat`);
+        return dir === null ? null : (findModelFile(dir, `${stem}ska.dat`) ?? findCaseless(dir, `${stem}.ska`));
     }
 
     private ourFile(file: string): string {
