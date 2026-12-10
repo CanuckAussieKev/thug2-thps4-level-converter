@@ -46,6 +46,7 @@ import * as thps4 from "./thps4.ts";
 import * as thps4Cameras from "./thps4_cameras.ts";
 import * as thps4Career from "./thps4_career.ts";
 import * as thps4Peds from "./thps4_peds.ts";
+import * as thps4Prefixes from "./thps4_prefixes.ts";
 import * as thps4Rides from "./thps4_rides.ts";
 import * as thps4Scripts from "./thps4_scripts.ts";
 import * as thps4Stats from "./thps4_stats.ts";
@@ -1206,6 +1207,12 @@ export function cmdConvert(args: Args): void {
                     text = thps4Rides.rideAnims(text);
                     writeQb(text);
                     careerResult.report.push("ride animations loaded by load_level_anims");
+                }
+                // (round C4LUGE: the career's prefix= texts THUG2's prefix rule misses - thps4_prefixes.ts)
+                if (careerResult.stringPrefixes.length) {
+                    text += thps4Prefixes.stringPrefixesNs(`${name}_NodeArray`, careerResult.stringPrefixes);
+                    writeQb(text);
+                    careerResult.report.push(`string prefixes: ${careerResult.stringPrefixes.join(", ")}`);
                 }
                 const careerPath = path.join(levelDir, `${name}_career.qb`);
                 // (THPS4's cameras of the level - the goals' start / success cameras, College's CAM_INTRO - made

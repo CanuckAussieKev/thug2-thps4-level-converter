@@ -40,6 +40,7 @@ const level = (goals: string[]): CareerLevel => ({
     models: [],
     pauseText: "",
     rides: false,
+    stringPrefixes: [],
     report: [],
 });
 

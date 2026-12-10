@@ -28,6 +28,7 @@ import { resolveInstall } from "thug2-level-converter-core/lib/install.ts";
 import { decodeLatin1, valueText } from "thug2-level-converter-core/lib/text.ts";
 import * as thps4CareerModels from "./thps4_career_models.ts";
 import * as thps4Pause from "./thps4_pause.ts";
+import * as thps4Prefixes from "./thps4_prefixes.ts";
 import * as thps4Rides from "./thps4_rides.ts";
 import * as thps4Scripts from "./thps4_scripts.ts";
 import * as thps4Stats from "./thps4_stats.ts";
@@ -888,6 +889,9 @@ export interface CareerLevel {
     pauseText: string;
     // whether a goal puts the skater on a ride (thps4_rides.ts): the level loads the ride animations
     rides: boolean;
+    // the prefixes the career passes that THUG2's prefix rule misses for some node of the level or the career
+    // (thps4_prefixes.ts): the level's <node array>_string_prefixes
+    stringPrefixes: string[];
     report: string[];
 }
 
@@ -1248,14 +1252,11 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         const todo: number[] = [];
         for (const name of candidates.keys()) {
             const text = (names.get(name) ?? "").toLowerCase();
-            if (named.has(name) || [...translator!.createdPrefixes].some((p) => text.startsWith(p))) todo.push(name);
+            const created = [...translator!.createdPrefixes, ...geoPrefixes.goal];
+            if (named.has(name) || created.some((p) => text.startsWith(p))) todo.push(name);
             // (the career's own peds - College's intro photographer: run by his trigger script, named by no goal - and
             // the level's standing peds with scripts of their own)
             else if (thps4Scripts.CAREER_ONLY_PEDS.has(name) || ambient.has(name)) todo.push(name);
-            const created = [...translator!.createdPrefixes, ...geoPrefixes.goal];
-            if (named.has(name) || created.some((p) => text.startsWith(p))) todo.push(name);
-            // (the career's own peds - College's intro photographer: run by his trigger script, named by no goal)
-            else if (thps4Scripts.CAREER_ONLY_PEDS.has(name)) todo.push(name);
         }
         while (todo.length) {
             const name = todo.pop()!;
@@ -1408,11 +1409,13 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         animNames: [...animNames].sort((a, b) => a - b),
         streams: [...streams].sort((a, b) => a - b),
         vehicles: [...kept].filter((k) => input.vehicleModels?.has(k) === true),
-            const created = [...translator!.createdPrefixes, ...geoPrefixes.goal];
-            if (named.has(name) || created.some((p) => text.startsWith(p))) todo.push(name);
-            // (the career's own peds - College's intro photographer: run by his trigger script, named by no goal - and
-            // the level's standing peds with scripts of their own)
-            else if (thps4Scripts.CAREER_ONLY_PEDS.has(name) || ambient.has(name)) todo.push(name);
+        models,
+        pauseText: thps4Pause.pauseItemsScript(new Set(thps4Pause.PAUSE_SCRIPTS.filter((t) => out.has(checksum(t))))),
+        rides: rideStarted,
+        stringPrefixes: thps4Prefixes.stringPrefixes(
+            thps4Prefixes.passedPrefixes(out.values()),
+            [...levelNames, ...kept].map((n) => names.get(n) ?? "").filter((t) => t !== ""),
+        ),
         report,
     };
 }

@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checksum } from "thug2-level-converter-core/level_port/qb.ts";
 import { Tok } from "thug2-level-converter-core/level_port/script_port.ts";
+import { stringPrefixes, stringPrefixesNs, thug2Finds } from "./thps4_prefixes.ts";
 import { geoPrefixes, rideAnims, rideLevelScripts, rideStart } from "./thps4_rides.ts";
 
 const n = (s: string): Tok => new Tok(0x16, Buffer.from(Uint32Array.of(checksum(s)).buffer), 0);
@@ -118,4 +119,25 @@ test("the ride animations: run by the level's load_level_anims, made when there 
     assert.match(withAnims, /script load_level_anims \{\n {4}thps4_ride_anims \n {4}animload_THPS6_human/);
     assert.match(withAnims, /if ScriptExists animload_thps4_skater_vehicles/);
     assert.match(rideAnims("x = 1\n"), /script load_level_anims \{\n {4}thps4_ride_anims \n\}/);
+});
+
+test("THPS4's prefix= texts THUG2's prefix rule misses", () => {
+    assert.equal(thug2Finds("G_RACE3_CHECKPOINT_01", "G_RACE3_CHECKPOINT"), true);
+    assert.equal(thug2Finds("G_RACE3_CHECKPOINT_01", "G_RACE3_CHECKPOINT_"), true);
+    assert.equal(thug2Finds("G_RACE3_CHECK_CONE01", "G_RACE3_CHECK"), true);
+    assert.equal(thug2Finds("G_RACE3_CHECKPOINT_01", "G_RACE3_CHECK"), false);
+    assert.equal(thug2Finds("TRG_G_RACE3_Checker", "TRG_G_RACE3_Check"), false);
+    assert.equal(thug2Finds("TRG_Ped", "TRG"), false);
+    assert.deepEqual(
+        stringPrefixes(
+            ["G_RACE3_CHECK", "TRG_G_RACE3_Check", "G_Gap_", "Nothing"],
+            ["G_RACE3_CHECKPOINT_01", "G_RACE3_CHECK_CONE01", "TRG_G_RACE3_Checker", "G_Gap_01"],
+        ),
+        ["G_RACE3_CHECK", "TRG_G_RACE3_Check"],
+    );
+    assert.equal(stringPrefixesNs("sch_NodeArray", []), "");
+    assert.match(
+        stringPrefixesNs("sch_NodeArray", ["G_RACE3_CHECK"]),
+        /^sch_NodeArray_string_prefixes = \[\n {4}"G_RACE3_CHECK"\n\]\n$/,
+    );
 });
