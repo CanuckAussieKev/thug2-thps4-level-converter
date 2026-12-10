@@ -47,6 +47,8 @@ import * as thps4Cameras from "./thps4_cameras.ts";
 import * as thps4Career from "./thps4_career.ts";
 import * as thps4Peds from "./thps4_peds.ts";
 import * as thps4Scripts from "./thps4_scripts.ts";
+import * as thps4Stats from "./thps4_stats.ts";
+import * as thps4Voice from "./thps4_voice.ts";
 import * as thugproEdits from "./thugpro_edits.ts";
 import * as thugproNew from "./thugpro_new.ts";
 import * as vehicleModels_ from "./vehicle_models.ts";
@@ -137,7 +139,14 @@ function thug2Streams(thug2Dir: string): Set<number> {
 }
 
 // The stream pack written (the career's streams THUG2 hasn't, with the pack's earlier ones); its report line.
-function writeStreams(thps4Dir: string, thug2Dir: string, out: string, wanted: ReadonlySet<number>): string {
+// (`renamed`: entries stored under another name than THPS4's stream's - the goals' voice-overs, thps4_voice.ts)
+function writeStreams(
+    thps4Dir: string,
+    thug2Dir: string,
+    out: string,
+    wanted: ReadonlySet<number>,
+    renamed: ReadonlyMap<number, number> = new Map(),
+): string {
     const have = thug2Streams(thug2Dir);
     const streams = new Map<number, Buffer>();
     const folder = path.join(out, "streams", "thps4");
@@ -153,13 +162,14 @@ function writeStreams(thps4Dir: string, thug2Dir: string, out: string, wanted: R
     }
     const missing: string[] = [];
     let shared = 0;
-    for (const c of wanted) {
+    const entries: [number, number][] = [...[...wanted].map((c): [number, number] => [c, c]), ...renamed];
+    for (const [c, source] of entries) {
         if (have.has(c)) {
             shared += 1;
             continue;
         }
-        const file = thps4Stream(thps4Dir, c);
-        if (file === null) missing.push(c.toString(16).padStart(8, "0"));
+        const file = thps4Stream(thps4Dir, source);
+        if (file === null) missing.push(source.toString(16).padStart(8, "0"));
         else streams.set(c, fs.readFileSync(file));
     }
     streamPack.writeStreamPack(
@@ -758,6 +768,9 @@ export function cmdConvert(args: Args): void {
     let careerFiles: ReturnType<typeof thps4Career.goalScriptFiles> | null = null; // (THPS4's scripts, read once)
     const careerLevels: thps4Career.ConvertedCareerLevel[] = [];
     const careerStreams = new Set<number>(); // (the streams the careers' scripts play on objects: the stream pack)
+    // (round C4GOALS: the goals' voice-overs - the name THUG2 asks for -> THPS4's stream: thps4_voice.ts)
+    const voiceStreams = new Map<number, number>();
+    let thps4Streams: Set<number> | null = null;
     wanted.forEach((folderName, index) => {
         const folder = findFolder(levelsDir, folderName);
         if (!folder) {
@@ -1143,6 +1156,12 @@ export function cmdConvert(args: Args): void {
                 converted: [...converted, ...moving],
                 vehicleModels, // (round C4COMBO: the goals' cars - College's Viper - made as the level's are)
                 levelScripts: new Set(levelDefined.scripts.keys()),
+                // (round C4GOALS: the THPS4 scripts the level's scripts name that only the career brings)
+                levelNamed: new Set(
+                    [...levelDefined.scripts.values()].flatMap((body) =>
+                        body.flatMap((t) => (t.t === 0x16 ? [t.name()!] : [])),
+                    ),
+                ),
                 struct,
                 level: name,
                 // (its peds THPS4's own people as the level's - thps4_peds.ts)
@@ -1186,13 +1205,36 @@ export function cmdConvert(args: Args): void {
                 const cameras = thps4Cameras.levelCameras(q, folder);
                 const camerasText = thps4Cameras.writeCameras(cameras, levelDir, name);
                 if (cameras.length) careerResult.report.push(`career cameras: ${cameras.length}`);
-                common.nsCompile(args.ns, careerResult.text + camerasText, careerPath);
+                // (round C4GOALS: the goals' voice-overs THPS4 has, and the level's win-line script)
+                thps4Streams ??= thps4Voice.thps4StreamSet(args.thps4);
+                const voice = thps4Voice.voiceNames(careerResult.scripts.values());
+                const voices = thps4Voice.goalVoices(careerResult.goals, voice.pros, voice.kinds, thps4Streams);
+                for (const [k, v] of voices.streams) voiceStreams.set(k, v);
+                careerResult.report.push(voices.report);
+                const winText = thps4Voice.winStreamScript(name, voices.randomWin);
+                // (and THPS4's pause menu items: thps4_pause.ts)
+                common.nsCompile(
+                    args.ns,
+                    careerResult.text + camerasText + winText + careerResult.pauseText,
+                    careerPath,
+                );
                 for (const c of careerResult.streams) careerStreams.add(c);
                 fs.writeFileSync(
                     careerPath,
                     scriptPort.appendScripts(fs.readFileSync(careerPath), careerResult.scripts, careerResult.names),
                 );
                 for (const line of careerResult.report) report.push(`  ${line}`);
+                // (round C4GOALS: THPS4's models the career's scripts name - the goal arrows: thps4_career_models.ts)
+                for (const file of careerResult.models) {
+                    if (modelsWritten.has(file.toLowerCase())) continue;
+                    modelsWritten.add(file.toLowerCase());
+                    report.push(
+                        `  career model ${vehicleModels_.writeModel(port.vehicles.model(file)!, file, out, args.ns, {
+                            faceFlags: collisionFlags,
+                            colFormat: collisionFormat(base),
+                        })}`,
+                    );
+                }
                 // (round C4COMBO: the career's Vehicles' models - a goal's car the free-skate level left out)
                 for (const node of careerResult.vehicles) {
                     const file = vehiclePlan.get(node);
@@ -1267,11 +1309,14 @@ export function cmdConvert(args: Args): void {
     // THPS4's streams the career plays on its objects (College's intro: photoguy_sch_goal_intro) THUG2's pcm.wad
     // hasn't: <out>/streams/thps4/pcm.wad + pcm.dat (core stream_pack.ts), installed with the levels; the engine adds
     // the pack to the game's stream index. A partial convert keeps the pack's other streams.
-    if (careerStreams.size) report.push(writeStreams(args.thps4, args.thug2, out, careerStreams));
+    if (careerStreams.size || voiceStreams.size)
+        report.push(writeStreams(args.thps4, args.thug2, out, careerStreams, voiceStreams));
     // THPS4's career (thps4_career.ts): careers/thps4.json, for make_menu_level - written for a full convert (every
     // level of the career converted)
     if (careerLevels.length && !args.levels.length) {
         const career = thps4Career.careerJson(thps4Career.levelInfo(careerFiles ?? []), careerLevels);
+        // (round C4GOALS: the career owns its stats - THPS4's custom skater's: thps4_stats.ts)
+        if (careerFiles) career.stats = thps4Stats.careerStats(careerFiles);
         fs.mkdirSync(path.join(out, "careers"), { recursive: true });
         fs.writeFileSync(path.join(out, "careers", "thps4.json"), `${JSON.stringify(career, null, 2)}\n`);
         print(`career: careers/thps4.json - ${(career.levels as unknown[]).length} levels`);

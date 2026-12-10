@@ -25,8 +25,13 @@ import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { checksum, Name, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 import { resolveInstall } from "thug2-level-converter-core/lib/install.ts";
-import { valueText } from "thug2-level-converter-core/lib/text.ts";
+import { decodeLatin1, valueText } from "thug2-level-converter-core/lib/text.ts";
+import * as thps4CareerModels from "./thps4_career_models.ts";
+import * as thps4Pause from "./thps4_pause.ts";
 import * as thps4Scripts from "./thps4_scripts.ts";
+import * as thps4Stats from "./thps4_stats.ts";
+import * as thps4Voice from "./thps4_voice.ts";
+import * as vehicleModels from "./vehicle_models.ts";
 
 export const PREFIX = "thps4_";
 // THPS4's goal system: its scripts folder's goal files (their scripts and globals get PREFIX).
@@ -780,6 +785,58 @@ function scriptNameValues(value: qb.QbValue, globals: ReadonlyMap<number, qb.QbV
     return out;
 }
 
+// The THPS4 scripts the converted level's own scripts name but don't have, which the career brings (round C4GOALS): a
+// level script hands a goal its part by name - College's banners, TRGP_G_Gaps2_BannerNNScript -> Sch_Gap2_TriggerPoly
+// Flagscript=sch_Goal_gaps2_got_N, whose GoalManager_SetGoalFlag is a goal command the free-skate level leaves out (and
+// so the script with it). Without the career's copy the name runs nothing and the banner never counted. Only the
+// scripts the career may translate (THPS4's level files and goal files under their own names - a goal file's script is
+// renamed and so never named by the level); THUG2's own and the level's own are used as they are.
+export function levelHandOffs(
+    levelNamed: Iterable<number> | undefined,
+    careerBodies: ReadonlyMap<number, unknown>,
+    levelScripts: ReadonlySet<number>,
+    thug2Scripts: ReadonlySet<number>,
+): number[] {
+    const out = new Set<number>();
+    for (const name of levelNamed ?? []) {
+        if (careerBodies.has(name) && !levelScripts.has(name) && !thug2Scripts.has(name)) out.add(name);
+    }
+    return [...out].sort((a, b) => a - b);
+}
+
+// The level's peds the free-skate port made standing (TriggerScript thps4_ped_stand) whose THPS4 node has a trigger
+// script of its own - College's tennis players (TRG_Ped_Playa05Script -> Sch_TP_Player1: THPS4's idle animation, the
+// runs to the ball), its basketball players, its jocks (round C4GOALS). In the career they are made as the career's
+// scripted peds (thps4_scripts.ts scriptedPed: THPS4's trigger script run on them, no ped AI) under their own names, so
+// the career's copy replaces the level's standing one (PortedCareer_AddNodes: a career node of a level node's name
+// takes its place) - as THPS3's goal peds' (round CAREER3c). Animals are left as they are (no THPS4 animation set).
+// `runsOwn`: whether a trigger script calls a script the career brings.
+export function standingPeds(
+    converted: readonly Struct[],
+    array: readonly qb.QbValue[],
+    names: ReadonlyMap<number, string>,
+    runsOwn: (trigger: number) => boolean,
+): Set<number> {
+    const stand = checksum(thps4Scripts.PED_STAND);
+    const standing = new Set<number>();
+    for (const n of converted) {
+        const name = n.get("Name");
+        const script = n.get("TriggerScript");
+        if (name instanceof Name && script instanceof Name && script.value === stand) standing.add(name.value);
+    }
+    const out = new Set<number>();
+    for (const n of array) {
+        if (!(n instanceof Struct) || nodes.classOf(n, names) !== "pedestrian") continue;
+        const name = n.get("Name");
+        const trigger = n.get("TriggerScript");
+        if (!(name instanceof Name) || !standing.has(name.value) || !(trigger instanceof Name)) continue;
+        if (!runsOwn(trigger.value)) continue;
+        if (nodes.typeOf(n, names).startsWith("anl_")) continue;
+        out.add(name.value);
+    }
+    return out;
+}
+
 export interface CareerInput {
     thps4: string;
     port: thps4Scripts.Port;
@@ -792,6 +849,9 @@ export interface CareerInput {
     // the Vehicles whose THPS4 model THUG2 has (vehicle_models.ts): the career's cars made as the level's are
     vehicleModels?: ReadonlyMap<number, thps4Scripts.VehicleModel> | undefined;
     levelScripts: ReadonlySet<number>; // the scripts the level's .qb defines (used as they are)
+    // every name the level's .qb scripts name (round C4GOALS: levelHandOffs - the THPS4 scripts they call that only the
+    // career brings)
+    levelNamed?: ReadonlySet<number> | undefined;
     struct: Struct | undefined; // THPS4's level structure (Levels.qb level_<x>)
     level: string; // the converted level's name (sch)
     // the career nodes' peds made THPS4's own people (their node names THPS4's; the names table the career's): how many
@@ -821,6 +881,10 @@ export interface CareerLevel {
     streams: number[];
     // the career nodes that are Vehicles of THPS4's models (their models written by the level's converter)
     vehicles: number[];
+    // THPS4's models the career's scripts name (vehicle_models' form: Arrow/Arrow.mdl), for the level's converter to write
+    models: string[];
+    // NeverScript of the level's pause menu items (thps4_pause.ts), empty when the career brought none of their scripts
+    pauseText: string;
     report: string[];
 }
 
@@ -891,8 +955,22 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     made.goalObjects = gameObjects;
     const candidates = new Map<number, Struct>(); // name -> made node
     const sourceIndex = new Map<number, number>(); // name -> index in THPS4's array
+    // (the scripts the career may bring, for standingPeds: a trigger script that only calls THPS4's generic ped AI -
+    // sk4_pedscripts.qb CPF_PedGeneric, not brought - leaves the ped standing as the level has him)
+    const careerBodies = new Map<number, scriptPort.Tok[]>();
+    for (const s of sources)
+        if (s.label === "level" || CAREER_FILE.test(s.label) || thps4Scripts.SOURCES.includes(s.label))
+            for (const [k, v] of s.scripts) careerBodies.set(k, v);
+    const runsOwn = (trigger: number): boolean =>
+        (careerBodies.get(trigger) ?? []).some(
+            (t) => t.t === 0x16 && t.name() !== trigger && careerBodies.has(t.name()!),
+        );
+    const ambient = standingPeds(input.converted, array, names, runsOwn);
+    if (ambient.size) report.push(`the level's standing peds run THPS4's own scripts: ${ambient.size}`);
     for (const [name, i] of byName) {
-        if (levelNames.has(name) && !thps4Scripts.CAREER_ONLY_PEDS.has(name)) continue; // (the intro ped: in his node's place)
+        // (the intro ped: in his node's place; and the level's standing peds with THPS4 scripts of their own -
+        // standingPeds)
+        if (levelNames.has(name) && !thps4Scripts.CAREER_ONLY_PEDS.has(name) && !ambient.has(name)) continue;
         const node = array[i] as Struct;
         if (!NODE_CLASSES_KEPT.has(nodes.classOf(node, names))) continue;
         const c = made.convert(node);
@@ -928,12 +1006,21 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         }
     }
     const rewrites = careerRewrites(port.thug2.scripts, wrapperTypes.keys());
+    // (round C4GOALS: the win line - THPS4's endgoal line, else a random Success line: thps4_voice.ts)
+    const [winStream, winRewrite] = thps4Voice.winStreamRewrite(level);
+    rewrites.set(winStream, winRewrite);
+    names.set(checksum(thps4Voice.winStreamScriptName(level)), thps4Voice.winStreamScriptName(level));
     const runners = runnerContexts(sources.flatMap((s) => [...s.scripts.values()]));
     // (round C4ANIM: THPS4's pro animation scripts - pro_anims.qb's - run on the goals' pros, peds: their animations,
     // turns and jumps kept - as objects' they were left out, and the pros stood still)
     for (const s of sources)
         if (s.label === PRO_ANIMS) for (const name of s.scripts.keys()) runners.set(name, scriptPort.PED);
     for (const s of sources) for (const body of s.scripts.values()) callLocalCommands(body);
+    // (round C4GOALS: the models the scripts name by string - the goal arrows - THPS4's own: thps4_career_models.ts)
+    const careerModels = thps4CareerModels.careerModelStrings(
+        sources.flatMap((s) => [...s.scripts.values()]),
+        port.vehicles,
+    );
     // (the ped animation commands: kept where the objects running them have the animations - animRewrites)
     const bodies = new Map<number, scriptPort.Tok[]>();
     const sourceGlobals = new Map<number, qb.QbValue>();
@@ -982,6 +1069,17 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         nameText,
         leftOutAnims,
     ))
+        rewrites.set(k, v);
+    // (round C4GOALS: THPS4's stat points - each goal THPS4 rewards with one registered with its reward_stat, and
+    // goal_give_rewards' point the career's: thps4_stats.ts)
+    const statRewards = thps4Stats.statRewards(
+        sourceGlobals.get(checksum(`${PREFIX}goal_rewards`)) ?? sourceGlobals.get(checksum("goal_rewards")),
+    );
+    for (const [wrapper, type] of wrapperTypes) {
+        const points = statRewards.get(checksum(`${level}_goal_${type.toLowerCase()}`));
+        if (points) rewrites.set(wrapper, thps4Stats.rewardRewrite(points, rewrites.get(wrapper)));
+    }
+    for (const [k, v] of thps4Stats.rewardStatementRewrites(checksum(`${PREFIX}goal_award_stat_point`)))
         rewrites.set(k, v);
     const thug2 = port.thug2;
     let translator: scriptPort.Translator | null = null;
@@ -1034,6 +1132,17 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     for (const [node, script, context] of made.triggers) {
         if (thps4Scripts.CAREER_ONLY_PEDS.has(node) && candidates.has(node)) addRoot(script, context);
     }
+    // (round C4GOALS: THPS4's pause menu items' scripts - thps4_pause.ts)
+    for (const text of thps4Pause.PAUSE_SCRIPTS) {
+        const script = checksum(text);
+        if (bodies.has(script)) addRoot(script, scriptPort.NONE);
+    }
+    const handOffs = levelHandOffs(input.levelNamed, runnerBodies, input.levelScripts, thug2.scripts);
+    for (const script of handOffs) addRoot(script, runners.get(script) ?? scriptPort.NONE);
+    if (handOffs.length)
+        report.push(
+            `level scripts' hand-offs brought: ${handOffs.map((n) => names.get(n) ?? n.toString(16)).join(", ")}`,
+        );
     // (round C4ANIM: each goal's pro animation lists as THPS4 finds them - proAnimLists -, under the names THUG2's
     // GoalManager_GetGoalAnimations looks for first; the scripts their entries run (script_name) on the pro)
     const proLists = proAnimLists(
@@ -1096,8 +1205,9 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         for (const name of candidates.keys()) {
             const text = (names.get(name) ?? "").toLowerCase();
             if (named.has(name) || [...translator!.createdPrefixes].some((p) => text.startsWith(p))) todo.push(name);
-            // (the career's own peds - College's intro photographer: run by his trigger script, named by no goal)
-            else if (thps4Scripts.CAREER_ONLY_PEDS.has(name)) todo.push(name);
+            // (the career's own peds - College's intro photographer: run by his trigger script, named by no goal - and
+            // the level's standing peds with scripts of their own)
+            else if (thps4Scripts.CAREER_ONLY_PEDS.has(name) || ambient.has(name)) todo.push(name);
         }
         while (todo.length) {
             const name = todo.pop()!;
@@ -1172,6 +1282,13 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     // (round THPS4PEDS: the peds THPS4's own people - thps4_peds.ts, through the level's converter)
     const people = input.people?.(careerNodes, names) ?? 0;
     if (people) report.push(`career peds as THPS4's own people: ${people}`);
+    // (the THPS4 models the career's scripts name, as their THUG2 paths - written by the level's converter)
+    const strings = new Set<string>();
+    for (const code of out.values())
+        for (const [t, p] of scriptPort.plainTokens(code))
+            if (t === 0x1b || t === 0x1c) strings.add(decodeLatin1(qb.rstripNul(p)).toLowerCase());
+    const models = careerModels.filter((f) => strings.has(vehicleModels.thug2ModelName(f)));
+    if (models.length) report.push(`career models (THPS4's): ${models.join(", ")}`);
     // the streams the scripts play on objects (Obj_PlayStream <name>: the first name after it)
     const streams = new Set<number>();
     const playStream = checksum("Obj_PlayStream");
@@ -1227,6 +1344,8 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         animNames: [...animNames].sort((a, b) => a - b),
         streams: [...streams].sort((a, b) => a - b),
         vehicles: [...kept].filter((k) => input.vehicleModels?.has(k) === true),
+        models,
+        pauseText: thps4Pause.pauseItemsScript(new Set(thps4Pause.PAUSE_SCRIPTS.filter((t) => out.has(checksum(t))))),
         report,
     };
 }

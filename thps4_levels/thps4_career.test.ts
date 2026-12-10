@@ -37,6 +37,8 @@ const level = (goals: string[]): CareerLevel => ({
     animNames: [],
     streams: [],
     vehicles: [],
+    models: [],
+    pauseText: "",
     report: [],
 });
 

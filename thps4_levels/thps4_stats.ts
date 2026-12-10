@@ -1,0 +1,147 @@
+// NOT ORIGINAL - THPS4's stat points in the ported career (round C4GOALS; THPS3's are round C3STATS, its converter's
+// readCareerStats).
+//
+// THPS4's skater gets stat points from goals: goal_rewards.qb gives listed goals {reward_stat reward_cash=250}; its
+// engine's reward function (Skate4.exe 0x004E9A10) reads goal_rewards[<goal id>] and passes reward_stat (a bare flag
+// is 1) to goal_utilities.qb goal_give_rewards, which gives each skater of master_skater_list a point
+// (goal_award_stat_point: points_available + 1), says "You got a stat point" and opens the stats screen
+// (create_stats_menu, its Done / Back goal_stats_menu_exit). The custom skater starts with every stat 5 and no points
+// (skater_profile.qb master_skater_list's `custom`).
+// In the ported career:
+//   - the career owns its stats (careers/thps4.json `stats`: THPS4's custom skater's - the engine's
+//     ported_career, as THPS3's; THUG2's `run` the mean, THPS4's `hangtime` none of THUG2's);
+//   - each goal THPS4 rewards with a stat point is registered with THPS4's reward_stat (rewardRewrite: THUG2's
+//     Objective::get_prize_struct gives reward_stat=1 for a goal whose params have the flag - THUG2's goal_rewards has
+//     no THPS4 goal);
+//   - goal_give_rewards' point goes to the career (AwardStatPoint - the engine's stats_in_career: the career's info),
+//     not to THUG2's skater profiles; and its stats screen is THUG2's classic one (the pipeline's career_menus.ts
+//     scopeStatsMenu: StatsInCareer), whose Done / Back run THPS4's goal_stats_menu_exit - THPS4's screen has the
+//     stats_menu element goal_give_rewards then sets the pad handlers of, THUG2's classic one doesn't: left out.
+
+import { FormatError } from "thug2-level-converter-core/level_port/binio.ts";
+import * as qb from "thug2-level-converter-core/level_port/qb.ts";
+import { checksum, Name, Struct } from "thug2-level-converter-core/level_port/qb.ts";
+import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
+
+// THUG2's stats (the pipeline's ported_careers.ts STAT_NAMES), THPS4's.
+const THUG2_STATS = [
+    "air",
+    "run",
+    "ollie",
+    "speed",
+    "spin",
+    "switch",
+    "flip_speed",
+    "rail_balance",
+    "lip_balance",
+    "manual_balance",
+] as const;
+const THPS4_STATS = [
+    "air",
+    "hangtime",
+    "ollie",
+    "speed",
+    "spin",
+    "switch",
+    "flip_speed",
+    "rail_balance",
+    "lip_balance",
+    "manual_balance",
+] as const;
+
+export interface CareerStats {
+    start: Record<string, number>;
+    points_available: number;
+}
+
+// The career's starting stats: THPS4's custom skater's (skater_profile.qb master_skater_list `name=custom`).
+export function careerStats(files: readonly { data: Uint8Array; label: string }[]): CareerStats {
+    const file = files.find((f) => f.label === "skater_profile.qb");
+    if (file === undefined) throw new FormatError("THPS4's scripts\\skater_profile.qb not found");
+    const q = new qb.QbFile(file.data, file.label);
+    const list = q.globals.find(([k]) => k.value === checksum("master_skater_list"))?.[1];
+    const custom = Array.isArray(list)
+        ? list.find(
+              (s): s is Struct =>
+                  s instanceof Struct &&
+                  s.get("name") instanceof Name &&
+                  (s.get("name") as Name).value === checksum("custom"),
+          )
+        : undefined;
+    if (custom === undefined) throw new FormatError("skater_profile.qb: master_skater_list's custom skater not found");
+    const number = (key: string): number => {
+        const v = custom.get(key);
+        if (typeof v !== "number" || !Number.isInteger(v)) throw new FormatError(`skater_profile.qb: custom's ${key}`);
+        return v;
+    };
+    const own = new Map<string, number>(THPS4_STATS.map((s) => [s, number(s)]));
+    const mean = Math.round([...own.values()].reduce((a, b) => a + b, 0) / own.size);
+    const start: Record<string, number> = {};
+    for (const stat of THUG2_STATS) start[stat] = own.get(stat) ?? mean;
+    return { start, points_available: number("points_available") };
+}
+
+// The goals THPS4 rewards with stat points (goal_rewards.qb goal_rewards: <goal id> -> its reward_stat, a bare flag 1),
+// by goal id's checksum.
+export function statRewards(goalRewards: qb.QbValue | undefined): Map<number, number> {
+    const out = new Map<number, number>();
+    if (!(goalRewards instanceof Struct)) return out;
+    for (const [goal, rewards] of goalRewards.entries) {
+        if (goal === null || !(rewards instanceof Struct)) continue;
+        const value = rewards.get("reward_stat");
+        if (typeof value === "number") out.set(goal.value, value);
+        else if (rewards.hasFlag("reward_stat")) out.set(goal.value, 1);
+    }
+    return out;
+}
+
+const REWARD_STAT = checksum("reward_stat");
+const FOR_EACH_IN = checksum("ForEachIn");
+const AWARD_STAT_POINT = checksum("AwardStatPoint");
+const SET_PROPS = checksum("SetScreenElementProps");
+const STATS_MENU = checksum("stats_menu");
+
+// A goal wrapper's call given THPS4's reward_stat for its goal (`points` of them; 1: the bare flag), composed after
+// the career's own rewrite of it (`then`).
+export function rewardRewrite(
+    points: number,
+    then: ((toks: scriptPort.Tok[]) => scriptPort.Tok[] | null) | undefined,
+): (toks: scriptPort.Tok[]) => scriptPort.Tok[] | null {
+    return (toks) => {
+        const done = then === undefined ? toks : then(toks);
+        if (done === null || done.some((t) => t.name() === REWARD_STAT)) return done;
+        let end = done.length;
+        while (end > 0 && scriptPort.EOL.includes(done[end - 1]!.t)) end--;
+        const i = done[0]!.i;
+        const flag = scriptPort.nameTok(REWARD_STAT, i);
+        const added =
+            points === 1
+                ? [flag]
+                : [
+                      flag,
+                      new scriptPort.Tok(0x07, Buffer.alloc(0), i),
+                      new scriptPort.Tok(0x17, Buffer.from(Int32Array.of(points).buffer), i),
+                  ];
+        return [...done.slice(0, end), ...added, ...done.slice(end)];
+    };
+}
+
+// goal_give_rewards' statements: `ForEachIn master_skater_list do=<award script>` -> `AwardStatPoint` (the career's
+// point), `SetScreenElementProps id=stats_menu ...` left out (THUG2's classic screen has no stats_menu).
+export function rewardStatementRewrites(
+    awardScript: number,
+): Map<number, (toks: scriptPort.Tok[]) => scriptPort.Tok[] | null> {
+    return new Map([
+        [
+            FOR_EACH_IN,
+            (toks) =>
+                toks.some((t) => t.name() === awardScript)
+                    ? [
+                          scriptPort.nameTok(AWARD_STAT_POINT, toks[0]!.i),
+                          ...toks.filter((t) => scriptPort.EOL.includes(t.t)).slice(-1),
+                      ]
+                    : toks,
+        ],
+        [SET_PROPS, (toks) => (toks.some((t) => t.name() === STATS_MENU) ? null : toks)],
+    ]);
+}
