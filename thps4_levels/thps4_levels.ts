@@ -1137,6 +1137,7 @@ export function cmdConvert(args: Args): void {
                 files: careerFiles,
                 levelFiles: [files.qb, ...globSuffix(folder, "_scripts.qb")],
                 array,
+                taken: peds !== null && peds.unusable === null ? peds.ownNames(array) : undefined,
                 names: new Map(names),
                 sectors: sceneSectors(scene4),
                 converted: [...converted, ...moving],

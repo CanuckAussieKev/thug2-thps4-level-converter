@@ -249,13 +249,16 @@ export function goalScriptFiles(thps4Dir: string): FileSource[] {
         .map((f) => ({ data: fs.readFileSync(path.join(folder, f)), label: f.toLowerCase() }));
 }
 
-// The renames: every script and global a goal file (CAREER_FILE) defines -> PREFIX + its name; the level's goals script -> the
-// career's name.
+// The renames: every script and global a goal file (CAREER_FILE) defines -> PREFIX + its name (PREFIX + its name +
+// TAKEN_SUFFIX where that is a name of the level's people - `taken`, thps4_peds ownNames: the checksum ignores case, so
+// thps4_Ped_Ollie is THPS4_ped_ollie); the level's goals script -> the career's name.
+export const TAKEN_SUFFIX = "_career";
 export function renames(
     sources: readonly scriptPort.Source[],
     names: Map<number, string>,
     goalsScript: number,
     careerGoals: string,
+    taken: ReadonlySet<number> = new Set(),
 ): Map<number, number> {
     const out = new Map<number, number>();
     const add = (from: number, to: string): void => {
@@ -268,7 +271,9 @@ export function renames(
         for (const name of [...s.scripts.keys(), ...s.globals.keys()]) {
             const text = names.get(name) ?? s.names.get(name);
             if (text === undefined) continue;
-            if (!out.has(name)) add(name, PREFIX + text);
+            if (out.has(name)) continue;
+            const to = PREFIX + text;
+            add(name, taken.has(checksum(to)) ? to + TAKEN_SUFFIX : to);
         }
     }
     add(goalsScript, careerGoals);
@@ -794,6 +799,8 @@ export interface CareerInput {
     // a THPS4 node's animations as THPS4's own person, null when not known (thps4_peds.ts nodeAnims) - for the ped
     // animation commands (animRewrites); without it they are all left out
     anims?: ((node: number) => ReadonlySet<number> | null | undefined) | undefined;
+    // the names of the level's other globals a rename must not take (thps4_peds ownNames: its people's profiles...)
+    taken?: ReadonlySet<number> | undefined;
 }
 
 export interface CareerLevel {
@@ -833,7 +840,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         ...input.levelFiles.map((p) => new scriptPort.Source(fs.readFileSync(p), "level")),
     ];
     for (const s of sources) for (const [k, v] of s.names) if (!names.has(k)) names.set(k, v);
-    const map = renames(sources, names, goalsValue.value, goalsScript);
+    const map = renames(sources, names, goalsValue.value, goalsScript, input.taken);
     for (const s of sources) renamedSource(s, map);
     // the goal kinds left out: their wrappers' calls in the level's goals script
     // (script -> [the rule's reason, the THPS4 file defining it])

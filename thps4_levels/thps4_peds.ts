@@ -255,6 +255,32 @@ export class Thps4Peds {
         return PREFIX + text.replace(/[^A-Za-z0-9_]/g, "_");
     }
 
+    // The globals this module may make for `array`'s people (ours(<THPS4 name>)): every THPS4 profile's, part's and
+    // scaling global's, and THPS4_<model> of the array's ped models. Names nothing else may take: the career renames
+    // THPS4's goal files' scripts thps4_<name>, a checksum of the same text - pro_anims.qb's script Ped_Ollie made
+    // thps4_Ped_Ollie, College's ollie peds' profile THPS4_ped_ollie (of their model): one global, the script won, the
+    // peds' profile wasn't a structure and the game crashed creating them (round C4ANIM).
+    ownNames(array: readonly qb.QbValue[]): Set<number> {
+        const out = new Set<number>();
+        const add = (text: string): void => {
+            out.add(checksum(Thps4Peds.ours(text)));
+        };
+        for (const k of this.profiles.keys()) add(this.text(k));
+        for (const k of this.shapes.keys()) add(this.text(k));
+        for (const list of this.parts.values()) for (const part of list) add(this.text(part.desc));
+        for (const n of array) {
+            const model = n instanceof Struct ? n.get("model") : undefined;
+            if (typeof model === "string" && model !== "")
+                add(
+                    model
+                        .replace(/\.skin$/i, "")
+                        .split(/[\\/]/)
+                        .at(-1) ?? model,
+                );
+        }
+        return out;
+    }
+
     // Whether a name is an animation THUG2 or THPS4's people have.
     isAnim(name: number): boolean {
         return this.options.thug2Anims.has(name) || this.male.has(name) || this.female.has(name);

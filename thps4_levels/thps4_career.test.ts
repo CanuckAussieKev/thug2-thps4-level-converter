@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checksum, Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
-import { Tok } from "thug2-level-converter-core/level_port/script_port.ts";
+import { type Source, Tok } from "thug2-level-converter-core/level_port/script_port.ts";
 import {
     animRewrites,
     type CareerLevel,
@@ -13,10 +13,13 @@ import {
     careerMode,
     goalWrapperCalls,
     namedAnims,
+    PREFIX,
     proAnimLists,
+    renames,
     runnerContexts,
     SCREEN_ELEMENT,
     scriptRunners,
+    TAKEN_SUFFIX,
     type Thps4LevelInfo,
     wrapperGoalType,
 } from "./thps4_career.ts";
@@ -375,4 +378,24 @@ test("proAnimLists: each goal's lists as THPS4 finds them - <goal>_<type>, <pro>
             ["sch_goal_tetris_wait", S("thps4_tony_goal_wait")],
         ],
     );
+});
+
+test("renames (round C4ANIM): a goal file's name that is one of the level's people's takes TAKEN_SUFFIX", () => {
+    const S = (n: string) => checksum(n);
+    const names = new Map<number, string>([
+        [S("Ped_Ollie"), "Ped_Ollie"],
+        [S("Ped_Land"), "Ped_Land"],
+    ]);
+    const source = {
+        label: "pro_anims.qb",
+        scripts: new Map([
+            [S("Ped_Ollie"), []],
+            [S("Ped_Land"), []],
+        ]),
+        globals: new Map(),
+        names: new Map(),
+    } as unknown as Source;
+    const map = renames([source], names, S("sch_goals"), "sch_career_goals", new Set([S("THPS4_ped_ollie")]));
+    assert.equal(names.get(map.get(S("Ped_Ollie"))!), `${PREFIX}Ped_Ollie${TAKEN_SUFFIX}`);
+    assert.equal(names.get(map.get(S("Ped_Land"))!), `${PREFIX}Ped_Land`);
 });
