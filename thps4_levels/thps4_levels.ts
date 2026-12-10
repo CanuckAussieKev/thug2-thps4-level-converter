@@ -45,6 +45,7 @@ import { nodeArray } from "thug2-thugpro-compat/thugpro_nodes.ts";
 import * as thps4 from "./thps4.ts";
 import * as thps4Cameras from "./thps4_cameras.ts";
 import * as thps4Career from "./thps4_career.ts";
+import { fixGlyphs } from "./thps4_glyphs.ts";
 import * as thps4Peds from "./thps4_peds.ts";
 import * as thps4Prefixes from "./thps4_prefixes.ts";
 import * as thps4Rides from "./thps4_rides.ts";
@@ -842,7 +843,7 @@ export function cmdConvert(args: Args): void {
                 ]),
             );
             levelSources = [files.qb, ...globSuffix(folder, "_scripts.qb")].map(
-                (p) => new scriptPort.Source(fs.readFileSync(p), "level"),
+                (p) => new scriptPort.Source(fixGlyphs(fs.readFileSync(p)), "level"),
             );
             const collides = new Set(col4.objects.filter((o) => o.faces.length).map((o) => o.checksum));
             const leftOut = portChanges("left_out_commands", base).flatMap(

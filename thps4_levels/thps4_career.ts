@@ -27,6 +27,7 @@ import * as scriptPort from "thug2-level-converter-core/level_port/script_port.t
 import { resolveInstall } from "thug2-level-converter-core/lib/install.ts";
 import { decodeLatin1, valueText } from "thug2-level-converter-core/lib/text.ts";
 import * as thps4CareerModels from "./thps4_career_models.ts";
+import { fixGlyphs } from "./thps4_glyphs.ts";
 import * as thps4Pause from "./thps4_pause.ts";
 import * as thps4Prefixes from "./thps4_prefixes.ts";
 import * as thps4Rides from "./thps4_rides.ts";
@@ -907,8 +908,8 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     const report: string[] = [];
     // the sources (THPS4's scripts folder, then the level's own files - later ones win), renamed
     const sources = [
-        ...input.files.map((f) => new scriptPort.Source(f.data, f.label)),
-        ...input.levelFiles.map((p) => new scriptPort.Source(fs.readFileSync(p), "level")),
+        ...input.files.map((f) => new scriptPort.Source(fixGlyphs(f.data), f.label)),
+        ...input.levelFiles.map((p) => new scriptPort.Source(fixGlyphs(fs.readFileSync(p)), "level")),
     ];
     for (const s of sources) for (const [k, v] of s.names) if (!names.has(k)) names.set(k, v);
     const map = renames(sources, names, goalsValue.value, goalsScript, input.taken);

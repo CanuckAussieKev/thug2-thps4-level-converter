@@ -40,6 +40,7 @@ import { truthy } from "thug2-level-converter-core/lib/json.ts";
 import { parseIntStrict } from "thug2-level-converter-core/lib/numbers.ts";
 import { valueText } from "thug2-level-converter-core/lib/text.ts";
 import * as thugproKills from "thug2-thugpro-compat/thugpro_kills.ts";
+import { fixGlyphs } from "./thps4_glyphs.ts";
 import { VehicleModels } from "./vehicle_models.ts";
 
 // THPS4's script files whose scripts may be brought along (the level's own files: "level"; the designers' shared
@@ -155,7 +156,7 @@ export class Port {
             .readdirSync(folder)
             .sort()
             .filter((f) => f.toLowerCase().endsWith(".qb"))
-            .map((f) => new scriptPort.Source(read(path.join(folder, f)), f.toLowerCase()));
+            .map((f) => new scriptPort.Source(fixGlyphs(read(path.join(folder, f))), f.toLowerCase()));
     }
 }
 
