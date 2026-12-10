@@ -21,6 +21,7 @@ import * as common from "thug2-level-converter-core/level_port/common.ts";
 import * as geometry from "thug2-level-converter-core/level_port/geometry.ts";
 import * as nodes from "thug2-level-converter-core/level_port/nodes.ts";
 import * as overlayBias from "thug2-level-converter-core/level_port/overlay_bias.ts";
+import * as pedModels from "thug2-level-converter-core/level_port/ped_models.ts";
 import * as pedRigs from "thug2-level-converter-core/level_port/ped_rigs.ts";
 import * as pedsCars from "thug2-level-converter-core/level_port/peds_cars.ts";
 import * as portedLevels from "thug2-level-converter-core/level_port/ported_levels.ts";
@@ -40,6 +41,7 @@ import * as handEdits from "thug2-thugpro-compat/hand_edits.ts";
 import * as compat from "thug2-thugpro-compat/profile.ts";
 import * as thugproGoals from "thug2-thugpro-compat/thugpro_goals.ts";
 import * as thugproKills from "thug2-thugpro-compat/thugpro_kills.ts";
+import { nodeArray } from "thug2-thugpro-compat/thugpro_nodes.ts";
 import * as thps4 from "./thps4.ts";
 import * as thps4Cameras from "./thps4_cameras.ts";
 import * as thps4Career from "./thps4_career.ts";
@@ -305,6 +307,106 @@ export function positionAsPos(array: readonly Struct[], names: Map<number, strin
         });
     }
     return changed;
+}
+
+// TP-73: THUGPRO's goal nodes (thugproGoals.goalNodes: the nodes its taken goal scripts name, and THUG2's defaults
+// they take) that the converted level hasn't - THPS4's level lacks them: THUGPRO's node added, by reference (read from
+// the user's THUGPRO install, in our node form - thugproNew.ourNode). Hall of Fame's TRG_G_PS_Pro: AddGoal_ProScore's
+// trigger ped (THUG2's Goal_ProScore_genericParams default), which THUGPRO's Hof adds and THPS4's Hof hasn't - without
+// it Goal Attack's Pro Score goal had no pro (round NETPEDS). Returns the names added.
+export function addThugproGoalNodes(
+    thugpro: thugproGoals.ThugproScripts,
+    key: string,
+    wanted: ReadonlySet<number>,
+    converted: Struct[],
+    names: Map<number, string>,
+): string[] {
+    const at = new Map<number, number>();
+    converted.forEach((n, i) => {
+        const v = n.get("Name");
+        if (v instanceof Name && !at.has(v.value)) at.set(v.value, i);
+    });
+    const missing = [...wanted].filter((v) => !at.has(v));
+    if (!missing.length) return [];
+    const added: string[] = [];
+    for (const [file, data] of thugpro.levelFiles(key) ?? []) {
+        let array: qb.QbValue[];
+        let arrayNames: Map<number, string>;
+        try {
+            [array, arrayNames] = nodeArray(data, file);
+        } catch {
+            continue; // (not a node array file)
+        }
+        for (const n of array) {
+            const v = n instanceof Struct ? n.get("Name") : undefined;
+            if (!(v instanceof Name) || !missing.includes(v.value) || at.has(v.value)) continue;
+            for (const [k, t] of arrayNames) if (!names.has(k)) names.set(k, t);
+            const made = thugproNew.ourNode(n as Struct, array, at, names);
+            const text = qb.nameText(v.value, names);
+            if (typeof made === "string") throw new FormatError(`${key}: TP-73 goal node ${text} ${made}`);
+            at.set(v.value, converted.length);
+            converted.push(made);
+            added.push(text);
+        }
+    }
+    return added;
+}
+
+// The animation sets (load_level_anims' scripts, `sets`, in their order) a network game needs for the level's peds: those
+// the peds a network game may make name (AnimName, Extra_Anims) - every ped is THPS4's own person, network games
+// included (the user's decision, round NETPEDS). THUG2 loads none of a level's sets in a network game: load_level runs
+// load_level_anims only `if ! InNetGame` (Levels.qb), because its levels have no peds there (skutils.qb
+// do_load_unloadable `if inNetGame { load_peds = 0 }`; core nodes.absentInNetGames keeps CreatedAtStart peds out, as
+// THUGPRO's levels do). But a ped a script makes is made in one - THUGPRO's goal pros (TP-73: its multiplayer goals make
+// them in Goal Attack), and on THPS4's rig without its set it crashed on its first animation ("no animation Default in
+// the set THPS4_human", 0x00482BA0 - Kona's TRG_G_PROLINE_Pro in a LAN Goal Attack, round THPS4INTRO: ped.qb's
+// network branch names animload_thps6_human, but the animblender takes its set from the ped's skeletonName). THUG2's
+// own level structure has the place for such sets: extranetanimsscript, which load_level runs only `if InNetGame`
+// (after the particle textures, before the startup_script and ParseNodeArray). The skater's set THPS6_human is always
+// loaded, so animload_THPS6_human isn't repeated. A ped THUG2's Create skips in a network game (AbsentInNetGames:
+// node_command 0x005A4DA0 -> Skate::should_be_absent 0x00565BB0) needs nothing. markNetRigs then puts the peds whose
+// sets these are on their own rig and model there (core ped_models.NET_OWN_RIG).
+export function netAnimSets(levelNodes: readonly Struct[], sets: readonly string[]): string[] {
+    const named = new Set<number>();
+    for (const n of netGamePeds(levelNodes)) for (const a of pedSets(n)) named.add(a);
+    return [...new Set(sets)].filter((a) => a !== pedRigs.MALE.anims && named.has(qb.checksum(a)));
+}
+
+// The peds a network game may make (Pedestrian nodes without CreatedAtStart / AbsentInNetGames) and the sets one names.
+function netGamePeds(levelNodes: readonly Struct[]): Struct[] {
+    return levelNodes.filter((n) => {
+        const cls = n.get("Class");
+        if (!(cls instanceof Name) || cls.value !== qb.checksum("Pedestrian")) return false;
+        return !n.hasFlag("CreatedAtStart") && !n.hasFlag("AbsentInNetGames");
+    });
+}
+function pedSets(ped: Struct): number[] {
+    return ["AnimName", "Extra_Anims"].flatMap((k) => {
+        const v = ped.get(k);
+        return v instanceof Name ? [v.value] : [];
+    });
+}
+
+// NET_OWN_RIG (core ped_models: ped.qb's network branch skipped - the ped's own skeleton, animations and profile model in
+// a network game) on each ped a network game may make whose sets all are among `netSets` (netAnimSets: the level's
+// extranetanimsscript loads them). A ped on the skater's rig (THUGPRO's TRG_G_PS_Pro by reference: THPS6_human) keeps
+// THUG2's network branch, as in THUGPRO. Returns how many.
+export function markNetRigs(
+    levelNodes: readonly Struct[],
+    netSets: readonly string[],
+    names: Map<number, string>,
+): number {
+    const loaded = new Set(netSets.map((a) => qb.checksum(a)));
+    const flag = qb.checksum(pedModels.NET_OWN_RIG);
+    let marked = 0;
+    for (const n of netGamePeds(levelNodes)) {
+        const sets = pedSets(n);
+        if (!sets.length || !sets.every((a) => loaded.has(a)) || n.hasFlag(pedModels.NET_OWN_RIG)) continue;
+        n.entries.push([null, new Name(flag)]);
+        marked++;
+    }
+    if (marked) names.set(flag, pedModels.NET_OWN_RIG);
+    return marked;
 }
 
 // The profile's THUGPRO edits of a level (empty with --compat none).
@@ -709,6 +811,7 @@ export function cmdConvert(args: Args): void {
         let stats: Map<string, number> | null = null;
         let converted: Struct[];
         let levelSources: scriptPort.Source[] = [];
+        let tpGoalNodes: Set<number> | null = null;
         if (port !== null) {
             // The level's scripts, game objects, waypoints, peds and vehicles (thps4_scripts.ts); the vehicles moved
             // by its scripts THUG2 Vehicles of their THPS4 models (vehicle_models.ts, written below for the kept ones).
@@ -726,6 +829,8 @@ export function cmdConvert(args: Args): void {
             const leftOut = portChanges("left_out_commands", base).flatMap(
                 (c) => (c.target as { script_commands: string[] }).script_commands,
             );
+            // (TP-73: the nodes THUGPRO's goal scripts name - the THPS4 nodes kept for them, THUGPRO's added below)
+            tpGoalNodes = tpScripts !== null ? thugproGoals.goalNodes(tpScripts, load, port.thug2) : null;
             const result = thps4Scripts.convert(
                 port,
                 array,
@@ -743,7 +848,7 @@ export function cmdConvert(args: Args): void {
                     neverCreated: portChange("never_created", base), // (PC-THPS4-6)
                     emptyRestartScripts: portChange("empty_restart_scripts", base), // (PC-THPS4-9)
                     // (TP-73: the pick-ups THUGPRO's goal scripts name)
-                    ...(tpScripts !== null ? { goalObjects: thugproGoals.goalNodes(tpScripts, load, port.thug2) } : {}),
+                    ...(tpGoalNodes !== null ? { goalObjects: tpGoalNodes } : {}),
                     killKey: load, // (TP-76)
                 },
             );
@@ -809,6 +914,11 @@ export function cmdConvert(args: Args): void {
         );
         // (TP-21: the profile's network-game nodes - before the peds and cars, which stay the array's last nodes)
         const netScripts = addNetNodes(base, name, converted, names, report);
+        // (TP-73: THUGPRO's goal nodes the level hasn't - before the peds and cars too)
+        if (tpScripts !== null && tpGoalNodes !== null) {
+            const added = addThugproGoalNodes(tpScripts, load, tpGoalNodes, converted, names);
+            if (added.length) report.push(`  TP-73 THUGPRO's goal nodes added: ${added.join(", ")}`);
+        }
         // (THUGPRO's own content - thugpro_new.ts: its scripts, nodes and the start script making its teleports, level
         // objects, radius triggers and its host options' default state; after the network nodes, before the peds and
         // cars. Needs the scripts: --no-scripts leaves it out)
@@ -884,7 +994,7 @@ export function cmdConvert(args: Args): void {
         // (THPS4's own people first: their nodes' profiles ours, their rigs THPS4's skeleton - thps4_peds.ts)
         const own =
             peds !== null && peds.unusable === null
-                ? thps4Peds.ownPeople(peds, [...converted, ...moving], array, names, base, undefined, true)
+                ? thps4Peds.ownPeople(peds, [...converted, ...moving], array, names, base)
                 : null;
         if (own?.rigs.size) report.push(`  peds as THPS4's own people: ${own.rigs.size}`);
         // (the career's peds' animation sets too: only the level's load_level_anims loads them)
@@ -913,11 +1023,23 @@ export function cmdConvert(args: Args): void {
             rigs.human || animals.length
                 ? ownText + pedRigs.loadLevelAnimsNs(rigs.female > 0, [...animals, ...ownLoads])
                 : "";
+        // (and the sets the peds a network game may make need there: <level>_net_anims, the level structure's
+        // extranetanimsscript - netAnimSets)
+        const netSets = netAnimSets(
+            [...converted, ...moving],
+            [...(rigs.female > 0 ? [pedRigs.FEMALE.anims] : []), ...animals, ...ownLoads],
+        );
+        const netAnims = netSets.length ? `${name}_net_anims` : null;
+        if (netAnims !== null) report.push(`  animation sets loaded in network games too: ${netSets.join(", ")}`);
+        const netRigs = markNetRigs([...converted, ...moving], netSets, names);
+        if (netRigs) report.push(`  peds on their own rig in network games too: ${netRigs}`);
+        const netAnimsText =
+            netAnims === null ? "" : `script ${netAnims} {\n${netSets.map((a) => `    ${a} \n`).join("")}}\n`;
         pedsCars.offsetLinks(moving, converted.length);
         const asPos = positionAsPos([...converted, ...moving], names, base); // (TP-62)
         if (asPos) report.push(`  TP-62: ${asPos} nodes' Position written as Pos`);
         let text = nodes.nodeArrayNs(`${name}_NodeArray`, [...converted, ...moving], names, kills);
-        text += pedsCars.scriptsNs(movingScripts) + extraText + netScripts + animsText;
+        text += pedsCars.scriptsNs(movingScripts) + extraText + netScripts + animsText + netAnimsText;
         // (TrickObject / Cluster stay on every node, also on skinned sectors convertScene leaves out - as THPS4 and
         // THUGPRO have them; the graffiti code tolerates a missing sector: PC-THPS4-7 retired, round TPPASS2-GEO)
         text = createdInPlay(text, base, report);
@@ -1005,20 +1127,6 @@ export function cmdConvert(args: Args): void {
                 const v = n instanceof Struct ? n.get("Name") : undefined;
                 if (v instanceof Name && !sourceNodes.has(v.value)) sourceNodes.set(v.value, n as Struct);
             }
-            // (the level's peds a script makes keep THUG2's rig - ownPeople's atStartOnly -: the career's own nodes of
-            // them, THPS4's people, take their place)
-            const levelThug2Rigged = new Set<number>();
-            for (const n of [...converted, ...moving]) {
-                const v = n.get("Name");
-                const cls = n.get("Class");
-                if (
-                    v instanceof Name &&
-                    cls instanceof Name &&
-                    cls.value === qb.checksum("Pedestrian") &&
-                    !n.hasFlag("CreatedAtStart")
-                )
-                    if (!thps4Scripts.CAREER_ONLY_PEDS.has(v.value)) levelThug2Rigged.add(v.value);
-            }
             const careerResult = thps4Career.careerLevel({
                 thps4: args.thps4,
                 port,
@@ -1053,7 +1161,6 @@ export function cmdConvert(args: Args): void {
                               return source === undefined ? null : thps4Peds.nodeAnims(peds, source, base);
                           }
                         : undefined,
-                replaced: levelThug2Rigged,
             });
             if (careerResult !== null) {
                 const careerPath = path.join(levelDir, `${name}_career.qb`);
@@ -1113,6 +1220,7 @@ export function cmdConvert(args: Args): void {
         if (load !== name) entry.load = load; // (TP-20: thug2-thugpro-compat/thugpro/thps4_levels.json)
         if (hasSetup) entry.setup_script = thps4Scripts.setupName(name);
         if (hasGoals) entry.goals_script = goals?.goalsScript ?? `${name}_Goals`;
+        if (netAnims !== null) entry.extranetanimsscript = netAnims; // (netAnimSets)
         manifest.levels.push(entry);
     });
     portedLevels.writeManifest(path.join(out, portedLevels.MANIFEST), manifest);

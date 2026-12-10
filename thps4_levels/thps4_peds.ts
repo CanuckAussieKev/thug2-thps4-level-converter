@@ -637,12 +637,6 @@ export const noPeople = (): OwnPeople => ({ rigs: new Map(), sexes: new Set(), s
 // made THPS4's own people where THPS4's node names a profile or model that converts: the profile ours, the node's
 // Extra_Anims our set of it (or none); the others keep their THUG2 profile. `level`: THPS4's level folder (its
 // Load_<level> picks the random parts). Added to `out` (default: a new one).
-// `atStartOnly` (the level's node array - not the career's, single-player only): only peds created at the start
-// (round THPS4INTRO). A network game never has those (core nodes.absentInNetGames marks
-// them AbsentInNetGames), but a ped a script creates - THUGPRO's goals' pros (TP-73: its multiplayer goals make them in
-// Goal Attack), a goal's ped - may be made there too, where no load_level_anims runs (THUG2 Levels.qb load_level
-// `if ! InNetGame`), the only loader of THPS4's sets: on THPS4's rig it crashed on its first animation (0x00482BA0 -
-// Kona's TRG_G_PROLINE_Pro in a LAN Goal Attack). Those keep their THUG2 profile and rig, as THUGPRO's.
 export function ownPeople(
     peds: Thps4Peds,
     converted: readonly Struct[],
@@ -650,7 +644,6 @@ export function ownPeople(
     names: Map<number, string>,
     level: string,
     out: OwnPeople = noPeople(),
-    atStartOnly = false,
 ): OwnPeople {
     const sources = new Map<number, Struct>();
     for (const n of array) {
@@ -673,7 +666,6 @@ export function ownPeople(
         const nodeName = node.get("Name");
         if (!(cls instanceof Name && cls.value === checksum("Pedestrian")) || !(node.get("profile") instanceof Name))
             continue;
-        if (atStartOnly && !node.hasFlag("CreatedAtStart")) continue; // (a script makes it: maybe in a network game)
         const source = nodeName instanceof Name ? sources.get(nodeName.value) : undefined;
         const person = source === undefined ? null : personOf(peds, source, level);
         if (person === null) continue;

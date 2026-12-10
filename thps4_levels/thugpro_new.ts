@@ -651,7 +651,7 @@ function pickNode(array: readonly QbValue[], name: string): Struct | undefined {
 }
 
 // Our node form of a THUGPRO node (Pos -> legacy Position, z negated; Links by name -> our indices).
-function ourNode(
+export function ourNode(
     n: Struct,
     theirs: readonly QbValue[],
     at: ReadonlyMap<number, number>,

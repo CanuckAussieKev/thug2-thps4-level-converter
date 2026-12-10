@@ -365,3 +365,24 @@ test("THPS4's install's cut-short model file names are found (round VEH)", () =>
         fs.rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test("netAnimSets: the sets of the peds a network game may make, in load_level_anims' order (round NETPEDS)", async () => {
+    const { netAnimSets } = await import("./thps4_levels.ts");
+    const k = (s: string): qb.Name => new qb.Name(qb.checksum(s));
+    const ped = (flags: string[], anims: string, extra?: string): qb.Struct =>
+        new qb.Struct([
+            [k("Class"), k("Pedestrian")],
+            ...flags.map((f): qb.Entry => [null, k(f)]),
+            [k("AnimName"), k(anims)],
+            ...(extra ? [[k("Extra_Anims"), k(extra)] as qb.Entry] : []),
+        ]);
+    const nodes = [
+        ped([], "animload_THPS4_human", "animload_THPS4_Ped_ET"), // (a goal pro: made in a network game)
+        ped([], "animload_THPS6_human"), // (THUGPRO's: the skater's set, always loaded)
+        ped(["CreatedAtStart", "AbsentInNetGames"], "animload_THPS4_Ped_F"), // (never there)
+        ped(["AbsentInNetGames"], "animload_anl_pigeon"), // (Create skips it there)
+    ];
+    const sets = ["animload_anl_pigeon", "animload_THPS4_human", "animload_THPS4_Ped_F", "animload_THPS4_Ped_ET"];
+    assert.deepEqual(netAnimSets(nodes, sets), ["animload_THPS4_human", "animload_THPS4_Ped_ET"]);
+    assert.deepEqual(netAnimSets(nodes.slice(1), sets), []);
+});
