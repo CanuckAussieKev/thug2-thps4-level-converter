@@ -46,6 +46,7 @@ import * as thps4 from "./thps4.ts";
 import * as thps4Cameras from "./thps4_cameras.ts";
 import * as thps4Career from "./thps4_career.ts";
 import * as thps4Peds from "./thps4_peds.ts";
+import * as thps4Rides from "./thps4_rides.ts";
 import * as thps4Scripts from "./thps4_scripts.ts";
 import * as thps4Stats from "./thps4_stats.ts";
 import * as thps4Voice from "./thps4_voice.ts";
@@ -1198,6 +1199,13 @@ export function cmdConvert(args: Args): void {
                         text = text.replace(ownText, () => careerOwnText);
                         writeQb(text);
                     }
+                }
+                // (round C4LUGE: a goal's ride - THPS4's luge / slalom / cart - plays THPS4's retargeted animations,
+                // loaded by the level's load_level_anims: thps4_rides.ts rideAnims)
+                if (careerResult.rides) {
+                    text = thps4Rides.rideAnims(text);
+                    writeQb(text);
+                    careerResult.report.push("ride animations loaded by load_level_anims");
                 }
                 const careerPath = path.join(levelDir, `${name}_career.qb`);
                 // (THPS4's cameras of the level - the goals' start / success cameras, College's CAM_INTRO - made

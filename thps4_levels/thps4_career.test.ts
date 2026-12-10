@@ -39,6 +39,7 @@ const level = (goals: string[]): CareerLevel => ({
     vehicles: [],
     models: [],
     pauseText: "",
+    rides: false,
     report: [],
 });
 

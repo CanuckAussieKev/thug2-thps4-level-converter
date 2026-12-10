@@ -28,6 +28,7 @@ import { resolveInstall } from "thug2-level-converter-core/lib/install.ts";
 import { decodeLatin1, valueText } from "thug2-level-converter-core/lib/text.ts";
 import * as thps4CareerModels from "./thps4_career_models.ts";
 import * as thps4Pause from "./thps4_pause.ts";
+import * as thps4Rides from "./thps4_rides.ts";
 import * as thps4Scripts from "./thps4_scripts.ts";
 import * as thps4Stats from "./thps4_stats.ts";
 import * as thps4Voice from "./thps4_voice.ts";
@@ -885,6 +886,8 @@ export interface CareerLevel {
     models: string[];
     // NeverScript of the level's pause menu items (thps4_pause.ts), empty when the career brought none of their scripts
     pauseText: string;
+    // whether a goal puts the skater on a ride (thps4_rides.ts): the level loads the ride animations
+    rides: boolean;
     report: string[];
 }
 
@@ -1010,6 +1013,14 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     const [winStream, winRewrite] = thps4Voice.winStreamRewrite(level);
     rewrites.set(winStream, winRewrite);
     names.set(checksum(thps4Voice.winStreamScriptName(level)), thps4Voice.winStreamScriptName(level));
+    // (round C4LUGE: THPS4's luge / slalom / shopping-cart starts as THUG2's vehicles, its ride states brought -
+    // thps4_rides.ts)
+    const rides = new thps4Rides.Rides(sources, translatable);
+    const gotoKey = checksum("MakeSkaterGoto");
+    rewrites.set(
+        gotoKey,
+        rides.gotoRewrite(rewrites.get(gotoKey)!, (n) => names.get(n) ?? ""),
+    );
     const runners = runnerContexts(sources.flatMap((s) => [...s.scripts.values()]));
     // (round C4ANIM: THPS4's pro animation scripts - pro_anims.qb's - run on the goals' pros, peds: their animations,
     // turns and jumps kept - as objects' they were left out, and the pros stood still)
@@ -1028,6 +1039,36 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         for (const [k, v] of s.scripts) bodies.set(k, v);
         for (const [k, v] of s.globals) sourceGlobals.set(k, v);
     }
+    // (round C4LUGE: the goals' geometry - goal_start's `create prefix=<geo_prefix>` / TRG_<geo_prefix>: the race's
+    // cones and bail checker as career nodes, the checkpoint sectors' trigger scripts translated again for the career)
+    const rideReach = thps4Rides.rideLevelScripts(new Set(bodies.keys()), bodies, rides.states);
+    const geoPrefixes = thps4Rides.geoPrefixes(checksum(goalsScript), bodies, rideReach);
+    const geoTriggers = thps4Rides.geometryTriggers(
+        array,
+        names,
+        [...geoPrefixes.goal, ...geoPrefixes.created],
+        input.levelScripts,
+        bodies,
+    );
+    // (and the level's scripts starting a ride, with their level callers: the free-skate level leaves the ride out)
+    const rideLevel = thps4Rides.rideLevelScripts(input.levelScripts, bodies, rides.states);
+    for (const s of thps4Rides.skaterTriggers(array, names, rideLevel)) geoTriggers.add(s);
+    const provided = new Set([...input.levelScripts].filter((s) => !geoTriggers.has(s) && !rideLevel.has(s)));
+    if (rideLevel.size)
+        report.push(
+            `level scripts translated again for the rides: ${[...rideLevel].map((s) => names.get(s) ?? s).join(", ")}`,
+        );
+    // (and the goal objects among them run THPS4's trigger scripts: College's race checker loses the race on a bail -
+    // a goal's pick-up of THUG2's gets its own from THUG2's goal, a goal's geometry nothing)
+    const geoObjects = thps4Rides.geometryObjects(
+        array,
+        names,
+        [...geoPrefixes.goal, ...geoPrefixes.created],
+        bodies,
+        geoPrefixes.createdNames,
+    );
+    if (geoTriggers.size)
+        report.push(`goal geometry trigger scripts: ${[...geoTriggers].map((s) => names.get(s) ?? s).join(", ")}`);
     const nodeTriggers: [number, number][] = [];
     for (const n of array) {
         const nodeName = n instanceof Struct ? n.get("Name") : undefined;
@@ -1084,8 +1125,11 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     const thug2 = port.thug2;
     let translator: scriptPort.Translator | null = null;
     let out = new Map<number, Buffer>();
-    const roots: [number, scriptPort.Context][] = [[checksum(goalsScript), scriptPort.NONE]];
-    const rootSet = new Set<number>([checksum(goalsScript)]);
+    const roots: [number, scriptPort.Context][] = [
+        [checksum(goalsScript), scriptPort.NONE],
+        ...[...geoTriggers].map((s): [number, scriptPort.Context] => [s, scriptPort.SKATER]),
+    ];
+    const rootSet = new Set<number>([checksum(goalsScript), ...geoTriggers]);
     // (the career's own peds' trigger scripts too - College's intro: no goal names them, and the scripts and globals
     // they name - the intro's speech box script, its text - are brought by the rounds below; the scripts they call run
     // on the ped too: `runners` gives the rounds' roots of them his context, not none - SCH_Ped_ExplainsGoals' path,
@@ -1164,7 +1208,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     const rounds = (): void => {
         for (let round = 0; round < 20; round++) {
             translator = new scriptPort.Translator(sources, thug2, translatable, nodeNames, allNames, names, {
-                provided: input.levelScripts,
+                provided,
                 leftOut: [...leftOutWrappers.keys()].map((k) => names.get(k) ?? ""),
                 objects,
                 full: true,
@@ -1208,6 +1252,10 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
             // (the career's own peds - College's intro photographer: run by his trigger script, named by no goal - and
             // the level's standing peds with scripts of their own)
             else if (thps4Scripts.CAREER_ONLY_PEDS.has(name) || ambient.has(name)) todo.push(name);
+            const created = [...translator!.createdPrefixes, ...geoPrefixes.goal];
+            if (named.has(name) || created.some((p) => text.startsWith(p))) todo.push(name);
+            // (the career's own peds - College's intro photographer: run by his trigger script, named by no goal)
+            else if (thps4Scripts.CAREER_ONLY_PEDS.has(name)) todo.push(name);
         }
         while (todo.length) {
             const name = todo.pop()!;
@@ -1225,6 +1273,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         let grew = false;
         for (const [node, script, context] of made.triggers)
             if (kept.has(node) && addRoot(script, context)) grew = true;
+        for (const [node, script] of geoObjects) if (kept.has(node) && addRoot(script, scriptPort.OBJECT)) grew = true;
         if (!grew) break;
         rounds();
     }
@@ -1258,7 +1307,10 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         );
         // (a node made with its script run on it - a Vehicle's, a level object's - carries it as THPS4's did: the made
         // node's entries name it only for the peds; College's Viper took off on its own script - round C4COMBO)
-        const trigger = made.triggers.find(([node]) => node === name);
+        const geoScript = geoObjects.get(name);
+        const trigger =
+            made.triggers.find(([node]) => node === name) ??
+            (geoScript === undefined ? undefined : [name, geoScript, scriptPort.OBJECT]);
         if (!(script instanceof Name) && trigger !== undefined && out.has(trigger[1]))
             filtered.push([new Name(checksum("TriggerScript")), new Name(trigger[1])]);
         careerNodes.push(new Struct(filtered));
@@ -1317,9 +1369,21 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     const animNames = new Set<number>();
     for (const code of out.values()) for (const n of namesIn(code)) animNames.add(n);
     for (const g of globals) for (const n of valueNames(tr.globals.get(g)!)) animNames.add(n);
+    // (round C4LUGE: the ride scripts - thps4_end_ride, THPS4's ride states for the skater)
+    const rideScripts = rides.scripts(thug2, names, [...KEPT_IN, ...thps4Rides.RIDE_KEPT_IN]);
+    for (const [k, v] of rideScripts.scripts) out.set(k, v);
+    const rideStarted = [...out.values()].some((code) => namesIn(code).includes(checksum(thps4Rides.VEHICLE_START)));
+    if (rides.any || rides.states.size)
+        report.push(
+            `rides: ${rideStarted ? "started" : "none started"}, states ${[...rides.states].map(nameText).join(", ") || "none"}${
+                rideScripts.leftOut.size
+                    ? `; left out ${[...rideScripts.leftOut].map(([k, v]) => `${k} x${v}`).join(", ")}`
+                    : ""
+            }`,
+        );
     names.set(IS_PORTED_CAREER, "is_ported_career"); // (careerMode's)
     names.set(SHOW_GOAL_TIMER, "show_goal_timer"); // (careerRewrites')
-    let text = tr.globalsNs();
+    let text = tr.globalsNs() + rideScripts.ns;
     text += `${nodesName} = [\n${careerNodes.map((n) => `    ${qb.toNs(n, names, 1)}`).join("\n")}\n]\n`;
     let bytes = 0;
     for (const code of out.values()) bytes += code.length;
@@ -1344,8 +1408,11 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         animNames: [...animNames].sort((a, b) => a - b),
         streams: [...streams].sort((a, b) => a - b),
         vehicles: [...kept].filter((k) => input.vehicleModels?.has(k) === true),
-        models,
-        pauseText: thps4Pause.pauseItemsScript(new Set(thps4Pause.PAUSE_SCRIPTS.filter((t) => out.has(checksum(t))))),
+            const created = [...translator!.createdPrefixes, ...geoPrefixes.goal];
+            if (named.has(name) || created.some((p) => text.startsWith(p))) todo.push(name);
+            // (the career's own peds - College's intro photographer: run by his trigger script, named by no goal - and
+            // the level's standing peds with scripts of their own)
+            else if (thps4Scripts.CAREER_ONLY_PEDS.has(name) || ambient.has(name)) todo.push(name);
         report,
     };
 }
