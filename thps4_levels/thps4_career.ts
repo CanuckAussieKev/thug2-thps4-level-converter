@@ -355,6 +355,8 @@ const SCR = checksum("scr");
 // (a node's Type names its kind, not a script: College's pros of Type=Ped_Ollie aren't THPS4's Ped_Ollie script)
 const NODE_TYPE = checksum("Type");
 const GOTO = checksum("goto");
+// (THPS4's goto keeping the caller's parameters: London's Lon_Copper -> Lon_Copper_Walk; round C4ANIM)
+const GOTOS: ReadonlySet<number> = new Set([GOTO, checksum("GotoPreserveParams")]);
 const ID = checksum("id");
 const TRIGGER_SCRIPT = checksum("TriggerScript");
 
@@ -516,7 +518,7 @@ export function scriptRunners(
                     runOn = { id: null, target: null, seen: false, goal: false };
                     continue;
                 }
-                if (name === GOTO) {
+                if (GOTOS.has(name)) {
                     gotoNext = true;
                     continue;
                 }
@@ -1010,7 +1012,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
                         body[k - 2]!.t === 0x16 &&
                         body[k - 2]!.name() === SCR);
                 // (and `goto <script>`: on the same object - College's Sch_GoalFratGuy's Sch_GoalFratGuyFall; round C4ANIM)
-                const gone = before !== null && before.t === 0x16 && before.name() === GOTO && name !== GOTO;
+                const gone = before !== null && before.t === 0x16 && GOTOS.has(before.name()!) && !GOTOS.has(name);
                 if ((lineStart || handed || gone) && bodies.has(name) && !runners.has(name)) {
                     runners.set(name, context);
                     todo.push(name);
