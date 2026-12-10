@@ -31,6 +31,13 @@ import * as thps4Scripts from "./thps4_scripts.ts";
 export const PREFIX = "thps4_";
 // THPS4's goal system: its scripts folder's goal files (their scripts and globals get PREFIX).
 export const GOAL_FILE = /^goal_.*\.qb$/i;
+// THPS4's own files the career brings under PREFIX besides the goal files: pro_anims.qb - the goals' pros' scripts
+// (GenericProWaiting / GenericProTalking / GenericProSuccess, GenericPro_LookAtSkater, Ped_Ollie...) and their
+// animation lists (street_pro_anims_wait, generic_pro_turn_anims...). THUG2 has scripts and lists of the same names
+// playing THUG2's animations (its Tony_goal_wait: Ped_CopClipboard1-4), which THPS4's people haven't - an animation
+// their set hasn't plays `default`, THPS4's bind pose: College's Tony Hawk stood in a T-pose (round C4ANIM).
+export const CAREER_FILE = /^(goal_.*|pro_anims)\.qb$/i;
+const PRO_ANIMS = "pro_anims.qb";
 // THPS4 goal kinds this port leaves out: the wrappers' calls are dropped from the level's goals script (each in the
 // career's left_out with its reason).
 export const LEFT_OUT_GOALS: readonly { pattern: RegExp; reason: string }[] = [
@@ -90,6 +97,8 @@ type Rewrite = (toks: scriptPort.Tok[]) => scriptPort.Tok[] | null;
 // career, with no goal points yet - the career's own, PortedCareer keeps them apart from THUG2's); no THPS4 goal file
 // or other level script names is_career.
 const WAIT_FOR_SAVE = checksum("goal_wait_for_save");
+const UNLIMITED_TIME = checksum("unlimited_time");
+const SHOW_GOAL_TIMER = checksum("show_goal_timer");
 const IS_CAREER = checksum("is_career");
 const IS_PORTED_CAREER = checksum("is_ported_career");
 export const careerMode: Rewrite = (toks) =>
@@ -100,13 +109,25 @@ export const careerMode: Rewrite = (toks) =>
     );
 
 // The career's statement rewrites: MakeSkaterGoto kept for the skater scripts THUG2 has (SkaterInit - goal_start's reset
-// of the skater -, DropIn...), any other target left out; a goal wrapper's call with pro_specific_challenge left out.
+// of the skater -, DropIn...), any other target left out; a goal wrapper's call with pro_specific_challenge left out,
+// one without unlimited_time given show_goal_timer.
 export function careerRewrites(thug2Scripts: ReadonlySet<number>, wrappers: Iterable<number>): Map<number, Rewrite> {
     const goto: Rewrite = (toks) => {
         const target = toks[1];
         return target !== undefined && target.t === 0x16 && thug2Scripts.has(target.name()!) ? toks : null;
     };
-    const challenge: Rewrite = (toks) => (toks.some((t) => t.name() === PRO_CHALLENGE) ? null : toks);
+    // (the goal's clock: THPS4's engine shows the time left of the first active goal with a time limit - every goal
+    // without unlimited_time -, THUG2's only of one with show_goal_timer (GoalManager::update_time_display, the
+    // Objective's shows_clock); THPS4's goals have none, so the clock never showed in the ported career. Given here,
+    // per call, as THPS4 decides it: a goal of THUG2's own is not touched. Round C4ANIM)
+    const wrapperCall: Rewrite = (toks) => {
+        if (toks.some((t) => t.name() === PRO_CHALLENGE)) return null;
+        if (toks.some((t) => t.name() === UNLIMITED_TIME || t.name() === SHOW_GOAL_TIMER)) return toks;
+        let end = toks.length;
+        while (end > 0 && scriptPort.EOL.includes(toks[end - 1]!.t)) end--;
+        const flag = new scriptPort.Tok(0x16, Buffer.from(Uint32Array.of(SHOW_GOAL_TIMER).buffer), toks[0]!.i);
+        return [...toks.slice(0, end), flag, ...toks.slice(end)];
+    };
     // THPS4's "Do you want to save now?" after each goal's rewards (goal_utilities goal_give_rewards: goal_want_to_save,
     // then WaitForEvent goal_wait_for_save): left out - the ported career saves itself on every goal won
     // (PortedCareer, the engine's ported_career.cpp), and the memory-card save it would start holds only THUG2's own
@@ -119,7 +140,7 @@ export function careerRewrites(thug2Scripts: ReadonlySet<number>, wrappers: Iter
         [checksum(`${PREFIX}goal_want_to_save`), saveAsk],
         [checksum("WaitForEvent"), saveWait],
     ]);
-    for (const w of wrappers) out.set(w, challenge);
+    for (const w of wrappers) out.set(w, wrapperCall);
     return out;
 }
 
@@ -228,13 +249,16 @@ export function goalScriptFiles(thps4Dir: string): FileSource[] {
         .map((f) => ({ data: fs.readFileSync(path.join(folder, f)), label: f.toLowerCase() }));
 }
 
-// The renames: every script and global a goal file defines -> PREFIX + its name; the level's goals script -> the
-// career's name.
+// The renames: every script and global a goal file (CAREER_FILE) defines -> PREFIX + its name (PREFIX + its name +
+// TAKEN_SUFFIX where that is a name of the level's people - `taken`, thps4_peds ownNames: the checksum ignores case, so
+// thps4_Ped_Ollie is THPS4_ped_ollie); the level's goals script -> the career's name.
+export const TAKEN_SUFFIX = "_career";
 export function renames(
     sources: readonly scriptPort.Source[],
     names: Map<number, string>,
     goalsScript: number,
     careerGoals: string,
+    taken: ReadonlySet<number> = new Set(),
 ): Map<number, number> {
     const out = new Map<number, number>();
     const add = (from: number, to: string): void => {
@@ -243,11 +267,13 @@ export function renames(
         names.set(value, to);
     };
     for (const s of sources) {
-        if (!GOAL_FILE.test(s.label)) continue;
+        if (!CAREER_FILE.test(s.label)) continue;
         for (const name of [...s.scripts.keys(), ...s.globals.keys()]) {
             const text = names.get(name) ?? s.names.get(name);
             if (text === undefined) continue;
-            if (!out.has(name)) add(name, PREFIX + text);
+            if (out.has(name)) continue;
+            const to = PREFIX + text;
+            add(name, taken.has(checksum(to)) ? to + TAKEN_SUFFIX : to);
         }
     }
     add(goalsScript, careerGoals);
@@ -328,7 +354,14 @@ const TRIGGER_SCRIPT_KEYS: ReadonlySet<number> = new Set(
 );
 const TRIGGER_OBJ_ID = checksum("trigger_obj_id");
 const RUN_ON_OBJECT = checksum("RunScriptOnObject");
+const OBJ_SET_EXCEPTION = checksum("Obj_SetException");
+const OBJ_SPAWN_SCRIPT = checksum("Obj_SpawnScript");
+const SCR = checksum("scr");
+// (a node's Type names its kind, not a script: College's pros of Type=Ped_Ollie aren't THPS4's Ped_Ollie script)
+const NODE_TYPE = checksum("Type");
 const GOTO = checksum("goto");
+// (THPS4's goto keeping the caller's parameters: London's Lon_Copper -> Lon_Copper_Walk; round C4ANIM)
+const GOTOS: ReadonlySet<number> = new Set([GOTO, checksum("GotoPreserveParams")]);
 const ID = checksum("id");
 const TRIGGER_SCRIPT = checksum("TriggerScript");
 
@@ -337,14 +370,21 @@ const TRIGGER_SCRIPT = checksum("TriggerScript");
 // trigger_obj_id of the goal params (a statement's or structure's, a global's) that name it under TRIGGER_SCRIPT_KEYS;
 // and the objects of every script calling it (a statement starting with it, or `goto` it). A goal wrapper's params
 // without a trigger_obj_id have the wrapper's own (`defaults`: wrapper -> node - its generic params' trigger_obj_id).
+// Round C4ANIM - also the objects of the script that hands it to its own object (`Obj_SpawnScript <script>`,
+// `Obj_SetException ... scr=<script>`: College's Sch_Race_Friend_Alerted, the friends' exception); of the scripts that
+// call the parameter it is passed under (`<script_name> <script_params>`: THPS4's GenericPro_RunScript runs the pro
+// lists' script_name entries - Ped_Ollie...); and `RunScriptOnObject id=<trigger_obj_id> <script>` runs it on every
+// goal's trigger object (goal_utilities' GenericProWaiting / GenericProSuccess on the goals' pros).
 // (The node array's TriggerScript entries are `triggers`, not a script named elsewhere.) Named anywhere else - a
-// SpawnScript, a speech box's pad_choose_script, a parameter set to it, RunScriptOnObject with an id passed in - or by
-// nothing, its runners aren't known (null), nor those of what it calls.
+// SpawnScript, a speech box's pad_choose_script, a parameter set to it, RunScriptOnObject with another id passed in -
+// or by nothing, its runners aren't known (null), nor those of what it calls.
 export function scriptRunners(
     bodies: ReadonlyMap<number, readonly scriptPort.Tok[]>,
     globals: ReadonlyMap<number, qb.QbValue>,
     triggers: Iterable<readonly [number, number]>,
     defaults: ReadonlyMap<number, number> = new Map(),
+    // the goal wrappers left out (LEFT_OUT_GOALS): their calls' trigger_obj_id is no goal's (College's minigames)
+    leftOut: ReadonlySet<number> = new Set(),
 ): Map<number, Set<number> | null> {
     const direct = new Map<number, Set<number>>();
     const unknown = new Set<number>();
@@ -354,6 +394,23 @@ export function scriptRunners(
         direct.get(script)!.add(node);
     };
     for (const [node, script] of triggers) if (bodies.has(script)) add(script, node);
+    const call = (callee: number, caller: number): void => {
+        if (!callers.has(callee)) callers.set(callee, new Set());
+        callers.get(callee)!.add(caller);
+    };
+    // the scripts calling a parameter (a statement starting with `<name>`): name -> scripts
+    const paramCallers = new Map<number, Set<number>>();
+    for (const [script, body] of bodies) {
+        body.forEach((t, k) => {
+            const lineStart = k === 0 || scriptPort.EOL.includes(body[k - 1]!.t);
+            const param = body[k + 1];
+            if (!lineStart || t.t !== 0x2d || param?.t !== 0x16) return;
+            if (!paramCallers.has(param.name()!)) paramCallers.set(param.name()!, new Set());
+            paramCallers.get(param.name()!)!.add(script);
+        });
+    }
+    const goalObjects = new Set<number>(); // every trigger_obj_id named
+    const goalRuns = new Set<number>(); // the scripts RunScriptOnObject id=<trigger_obj_id> runs
     // a scope's (a statement's or a structure's) `key = <name>` pairs and its trigger_obj_id
     interface Scope {
         object: number | null;
@@ -362,6 +419,7 @@ export function scriptRunners(
     const settle = (scope: Scope): void => {
         for (const [k, v] of scope.pairs) {
             if (TRIGGER_SCRIPT_KEYS.has(k) && scope.object !== null) add(v, scope.object);
+            else if (paramCallers.has(k)) for (const c of paramCallers.get(k)!) call(v, c);
             else unknown.add(v);
         }
     };
@@ -374,8 +432,10 @@ export function scriptRunners(
         const scope: Scope = { object: null, pairs: [] };
         for (const [k, v] of value.entries) {
             if (v instanceof Name) {
-                if (k !== null && k.value === TRIGGER_OBJ_ID) scope.object = v.value;
-                else if (k !== null && k.value === TRIGGER_SCRIPT) continue;
+                if (k !== null && k.value === TRIGGER_OBJ_ID) {
+                    scope.object = v.value;
+                    goalObjects.add(v.value);
+                } else if (k !== null && (k.value === TRIGGER_SCRIPT || k.value === NODE_TYPE)) continue;
                 else if (bodies.has(v.value)) scope.pairs.push([k?.value ?? 0, v.value]);
             } else walkGlobal(v);
         }
@@ -385,7 +445,7 @@ export function scriptRunners(
     for (const [script, body] of bodies) {
         const scopes: Scope[] = [{ object: null, pairs: [] }];
         let lineStart = true;
-        let runOn: { id: number | null; target: number | null; seen: boolean } | null = null;
+        let runOn: { id: number | null; target: number | null; seen: boolean; goal: boolean } | null = null;
         let gotoNext = false;
         let command = 0; // (the line's first name)
         for (let k = 0; k < body.length; k++) {
@@ -395,6 +455,7 @@ export function scriptRunners(
                 if (scopes.length === 1) {
                     if (runOn !== null && runOn.target !== null) {
                         if (runOn.id !== null) add(runOn.target, runOn.id);
+                        else if (runOn.goal) goalRuns.add(runOn.target);
                         else unknown.add(runOn.target);
                     }
                     runOn = null;
@@ -403,7 +464,7 @@ export function scriptRunners(
                 }
                 lineStart = true;
                 gotoNext = false;
-                command = 0;
+                if (scopes.length === 1) command = 0; // (a structure may span lines: its statement's command kept)
                 continue;
             }
             if (tok.t === 0x03) {
@@ -415,6 +476,21 @@ export function scriptRunners(
                 continue;
             }
             if (tok.t === 0x2d) {
+                // (`<param> = <script>`: a goal param's script - TRIGGER_SCRIPT_KEYS, run on the goal's trigger object
+                // - or one a script calls by the param)
+                const param = body[k + 1]?.name() ?? null;
+                const value = body[k + 3];
+                if (lineStart && param !== null && body[k + 2]?.t === 0x07 && value?.t === 0x16) {
+                    const v = value.name()!;
+                    if (bodies.has(v)) {
+                        if (TRIGGER_SCRIPT_KEYS.has(param)) goalRuns.add(v);
+                        else if (paramCallers.has(param)) for (const c of paramCallers.get(param)!) call(v, c);
+                        else unknown.add(v);
+                    }
+                    k += 3;
+                    lineStart = false;
+                    continue;
+                }
                 k += 1; // (a local: <name>)
                 lineStart = false;
                 continue;
@@ -426,22 +502,28 @@ export function scriptRunners(
                 const value = body[k + 2];
                 if (value?.t === 0x16) {
                     const v = value.name()!;
-                    if (name === TRIGGER_OBJ_ID) top.object = v;
-                    else if (runOn !== null && name === ID) runOn.id = v;
+                    if (name === TRIGGER_OBJ_ID) {
+                        top.object = v;
+                        if (!leftOut.has(command)) goalObjects.add(v);
+                    } else if (runOn !== null && name === ID) runOn.id = v;
+                    else if (name === SCR && command === OBJ_SET_EXCEPTION && bodies.has(v)) call(v, script);
                     else if (bodies.has(v)) top.pairs.push([name, v]);
-                } else if (runOn !== null && name === ID) runOn.id = null;
+                } else if (runOn !== null && name === ID) {
+                    runOn.id = null;
+                    runOn.goal = value?.t === 0x2d && body[k + 3]?.name() === TRIGGER_OBJ_ID;
+                }
                 k += value?.t === 0x2d ? 3 : 2;
                 lineStart = false;
                 continue;
             }
             if (lineStart || gotoNext) {
                 lineStart = false;
-                command = name;
+                if (scopes.length === 1) command = name;
                 if (name === RUN_ON_OBJECT && scopes.length === 1) {
-                    runOn = { id: null, target: null, seen: false };
+                    runOn = { id: null, target: null, seen: false, goal: false };
                     continue;
                 }
-                if (name === GOTO) {
+                if (GOTOS.has(name)) {
                     gotoNext = true;
                     continue;
                 }
@@ -457,14 +539,22 @@ export function scriptRunners(
                 if (bodies.has(name)) runOn.target = name;
                 continue;
             }
+            // (Obj_SpawnScript's script: on the spawning script's object)
+            if (command === OBJ_SPAWN_SCRIPT && scopes.length === 1 && bodies.has(name)) {
+                call(name, script);
+                command = 0;
+                continue;
+            }
             if (bodies.has(name)) unknown.add(name);
         }
         if (runOn !== null && runOn.target !== null) {
             if (runOn.id !== null) add(runOn.target, runOn.id);
+            else if (runOn.goal) goalRuns.add(runOn.target);
             else unknown.add(runOn.target);
         }
         settle(scopes[0]!);
     }
+    for (const script of goalRuns) for (const node of goalObjects) add(script, node);
     // the objects of the callers added, to a fixed point
     const runners = new Map<number, Set<number>>();
     for (const name of bodies.keys()) runners.set(name, new Set(direct.get(name) ?? []));
@@ -501,14 +591,27 @@ export function scriptRunners(
     return out;
 }
 
-// The names of the animations a ped animation statement plays (its `anim...=<name>` parameters), or null when one is
-// passed in (`anim=<anim>`) or isn't a name.
+// The names of the animations a ped animation statement plays (its `anim...=<name>` parameters, every choice of a
+// `anim=random(@a @b)` - round C4ANIM: College's Sch_FratGuy / Sch_SecurityGuard_Listening / Sch_TrashedWaiting), or
+// null when one is passed in (`anim=<anim>`) or isn't a name.
 export function namedAnims(toks: readonly scriptPort.Tok[], text: (n: number) => string): number[] | null {
     const out: number[] = [];
     for (let k = 1; k + 2 < toks.length; k++) {
         const t = toks[k]!;
         if (t.t !== 0x16 || toks[k + 1]!.t !== 0x07 || !text(t.name()!).toLowerCase().includes("anim")) continue;
         const v = toks[k + 2]!;
+        if (scriptPort.RANDOMS.includes(v.t)) {
+            // (the choices: the names up to the next parameter)
+            let j = k + 3;
+            for (; j < toks.length; j++) {
+                const c = toks[j]!;
+                if (c.t === 0x16 && toks[j + 1]?.t === 0x07) break;
+                if (c.t === 0x16) out.push(c.name()!);
+                else if (c.t === 0x2d) return null;
+            }
+            k = j - 1;
+            continue;
+        }
         if (v.t !== 0x16) return null;
         out.push(v.name()!);
         k += 2;
@@ -517,12 +620,16 @@ export function namedAnims(toks: readonly scriptPort.Tok[], text: (n: number) =>
 }
 
 // The career's rewrites of the ped animation commands (ANIM_COMMANDS): a statement kept when every object running the
-// script being translated (`runners`, scriptRunners) has every animation it names (`anims`: a node's set, null when not
-// known - thps4_peds.ts nodeAnims); otherwise left out, and why in `leftOut` (script -> reasons).
+// script being translated (`runners`, scriptRunners) is a THPS4 person (`anims`: the animations its set can have - its
+// reference's in THPS4's allanims, thps4_peds.ts nodeAnims; null for one that isn't, undefined for a name no node of
+// the level has - College's TRG_G_COLLECT2_Pro, a goal's trigger_obj_id: it runs nothing) and every animation it names is
+// one of them; otherwise left out, and why in `leftOut` (script -> reasons). An animation passed in (the pros' lists'
+// `Obj_PlayAnim anim=<element>`) is kept for such objects: the level loads every THPS4 animation the career names
+// (CareerLevel.animNames) - one its set still hasn't plays THPS4's `default`, as THPS4 itself did.
 export function animRewrites(
     current: () => number | null,
     runners: ReadonlyMap<number, Set<number> | null>,
-    anims: (node: number) => ReadonlySet<number> | null,
+    anims: (node: number) => ReadonlySet<number> | null | undefined,
     text: (n: number) => string,
     leftOut: Map<number, Set<string>>,
 ): Map<number, Rewrite> {
@@ -538,16 +645,139 @@ export function animRewrites(
         const objects = runners.get(script);
         if (objects === undefined || objects === null) return note(script, `${command}: run by objects not known`);
         const named = namedAnims(toks, text);
-        if (named === null) return note(script, `${command}: an animation passed in`);
         for (const node of objects) {
             const set = anims(node);
+            if (set === undefined) continue; // (no such object in the level: it runs nothing)
             if (set === null) return note(script, `${command}: ${text(node)} has no THPS4 animation set`);
-            const missing = named.filter((a) => !set.has(a));
+            const missing = (named ?? []).filter((a) => !set.has(a));
             if (missing.length) return note(script, `${command}: ${text(node)} hasn't ${missing.map(text).join(", ")}`);
         }
         return toks;
     };
     return new Map(ANIM_COMMANDS.map((c) => [checksum(c), check]));
+}
+
+// The goal types THPS4's pro scripts ask animation lists for: the `type="<x>"` of the statements that run a pro's
+// script or ask for its lists (goal_utilities' RunScriptOnObject ... params={type="midgoal"}, GenericProSuccess's
+// GoalManager_GetGoalAnimations type="success") - lower case.
+const LIST_ASKERS: ReadonlySet<number> = new Set(
+    ["RunScriptOnObject", "GoalManager_GetGoalAnimations", "SpawnScript"].map(checksum),
+);
+export function proAnimTypes(bodies: Iterable<readonly scriptPort.Tok[]>): string[] {
+    const out = new Set<string>();
+    const type = checksum("type");
+    for (const body of bodies) {
+        let command = 0;
+        body.forEach((t, k) => {
+            if (k === 0 || scriptPort.EOL.includes(body[k - 1]!.t)) command = t.name() ?? 0;
+            const v = body[k + 2];
+            if (!LIST_ASKERS.has(command) || t.name() !== type || body[k + 1]?.t !== 0x07) return;
+            if (v === undefined || (v.t !== 0x1b && v.t !== 0x1c)) return;
+            const end = v.p.indexOf(0);
+            const value = v.p
+                .subarray(0, end < 0 ? v.p.length : end)
+                .toString("latin1")
+                .toLowerCase();
+            if (/^[a-z0-9_]+$/.test(value)) out.add(value);
+        });
+    }
+    return [...out].sort();
+}
+
+// Each goal's pro animation lists as THPS4 finds them, for THUG2 to find first. THUG2's GoalManager_GetGoalAnimations
+// (0x0055A470, ObjectiveNpc 0x0055F270) and THPS4's (its exe formats "%s_goal_%s" and "generic_pro_anims_%s" alike)
+// look for the list <goal name>_<type>, then <pro>_goal_<type>, then take generic_pro_anims_<type> found or not. THUG2
+// has lists of THPS4's names playing its own animations (Tony_goal_wait: Ped_CopClipboard1-4) that THPS4's people
+// haven't, so the career names, per goal and type, THPS4's list (renamed with PREFIX, as the file's other globals):
+// `<level>_goal_<type>_<list type> = thps4_<THPS4's list>`, or an empty list where THPS4 found none (its generic name
+// undefined: nothing played, as THPS4 - GenericProTalking's "talking"). The goals: the wrappers the goals script
+// `root` calls (through the scripts it calls) and their `pro="<name>"`. Returns name -> [its text, its value].
+export function proAnimLists(
+    root: number,
+    bodies: ReadonlyMap<number, readonly scriptPort.Tok[]>,
+    globals: ReadonlyMap<number, qb.QbValue>,
+    wrapperTypes: ReadonlyMap<number, string>,
+    careerBodies: readonly (readonly scriptPort.Tok[])[],
+    level: string,
+): Map<number, [string, qb.QbValue]> {
+    const proKey = checksum("pro");
+    const goals = new Map<string, string | null>(); // goal type (lower) -> pro
+    const seen = new Set<number>();
+    const walk = (script: number): void => {
+        if (seen.has(script)) return;
+        seen.add(script);
+        const body = bodies.get(script) ?? [];
+        let command = 0;
+        body.forEach((t, k) => {
+            const lineStart = k === 0 || scriptPort.EOL.includes(body[k - 1]!.t);
+            if (lineStart) {
+                command = t.name() ?? 0;
+                const type = wrapperTypes.get(command);
+                if (type !== undefined && !goals.has(type.toLowerCase())) {
+                    let pro: string | null = null;
+                    // (the statement's tokens: its structure may span lines)
+                    for (let j = k + 1, depth = 0; j + 2 < body.length; j++) {
+                        if (body[j]!.t === 0x03) depth += 1;
+                        else if (body[j]!.t === 0x04) depth -= 1;
+                        else if (depth <= 0 && scriptPort.EOL.includes(body[j]!.t)) break;
+                        const v = body[j + 2]!;
+                        if (body[j]!.name() === proKey && body[j + 1]!.t === 0x07 && (v.t === 0x1b || v.t === 0x1c)) {
+                            const end = v.p.indexOf(0);
+                            pro = v.p.subarray(0, end < 0 ? v.p.length : end).toString("latin1");
+                            break;
+                        }
+                    }
+                    goals.set(type.toLowerCase(), pro);
+                } else if (type === undefined && bodies.has(command)) walk(command);
+            }
+        });
+    };
+    walk(root);
+    const isList = (name: number): boolean => {
+        let value = globals.get(name);
+        for (let hops = 0; value instanceof Name && hops < 8; hops++) value = globals.get(value.value);
+        return Array.isArray(value);
+    };
+    const find = (candidates: string[]): number | null => {
+        for (const c of candidates) {
+            for (const n of [c, PREFIX + c]) if (isList(checksum(n))) return checksum(n);
+        }
+        return null;
+    };
+    const out = new Map<number, [string, qb.QbValue]>();
+    const types = proAnimTypes(careerBodies);
+    for (const [type, pro] of goals) {
+        const goal = `${level}_goal_${type}`;
+        for (const t of types) {
+            const found = find([
+                `${goal}_${t}`,
+                ...(pro === null ? [] : [`${pro}_goal_${t}`]),
+                `generic_pro_anims_${t}`,
+            ]);
+            const name = `${goal}_${t}`;
+            if (found === checksum(name)) continue; // (the level's own list of the name: brought as it is)
+            out.set(checksum(name), [name, found === null ? [] : new Name(found)]);
+        }
+    }
+    return out;
+}
+
+// The scripts a value's `script_name=<script>` entries name (an alias's list followed).
+function scriptNameValues(value: qb.QbValue, globals: ReadonlyMap<number, qb.QbValue>, depth = 0): number[] {
+    const key = checksum("script_name");
+    if (depth > 8) return [];
+    if (value instanceof Name) {
+        const target = globals.get(value.value);
+        return target === undefined ? [] : scriptNameValues(target, globals, depth + 1);
+    }
+    if (Array.isArray(value)) return value.flatMap((v) => scriptNameValues(v, globals, depth + 1));
+    if (!(value instanceof Struct)) return [];
+    const out: number[] = [];
+    for (const [k, v] of value.entries) {
+        if (k !== null && k.value === key && v instanceof Name) out.push(v.value);
+        else out.push(...scriptNameValues(v, globals, depth + 1));
+    }
+    return out;
 }
 
 export interface CareerInput {
@@ -568,7 +798,9 @@ export interface CareerInput {
     people?: ((careerNodes: Struct[], names: Map<number, string>) => number) | undefined;
     // a THPS4 node's animations as THPS4's own person, null when not known (thps4_peds.ts nodeAnims) - for the ped
     // animation commands (animRewrites); without it they are all left out
-    anims?: ((node: number) => ReadonlySet<number> | null) | undefined;
+    anims?: ((node: number) => ReadonlySet<number> | null | undefined) | undefined;
+    // the names of the level's other globals a rename must not take (thps4_peds ownNames: its people's profiles...)
+    taken?: ReadonlySet<number> | undefined;
 }
 
 export interface CareerLevel {
@@ -582,6 +814,9 @@ export interface CareerLevel {
     leftOutGoals: { what: string; reason: string; source: string }[];
     // the ped animation commands left out (animRewrites): script -> reasons
     leftOutAnims: Map<string, string[]>;
+    // every name the career's scripts and globals name - the level's THPS4 animation sets load those that are their
+    // animations (thps4_peds.ts animScripts' `more`): the pros' lists, the goal peds' scripts (round C4ANIM)
+    animNames: number[];
     // the streams the career's scripts play on objects (Obj_PlayStream <name>), for the stream pack
     streams: number[];
     // the career nodes that are Vehicles of THPS4's models (their models written by the level's converter)
@@ -605,7 +840,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         ...input.levelFiles.map((p) => new scriptPort.Source(fs.readFileSync(p), "level")),
     ];
     for (const s of sources) for (const [k, v] of s.names) if (!names.has(k)) names.set(k, v);
-    const map = renames(sources, names, goalsValue.value, goalsScript);
+    const map = renames(sources, names, goalsValue.value, goalsScript, input.taken);
     for (const s of sources) renamedSource(s, map);
     // the goal kinds left out: their wrappers' calls in the level's goals script
     // (script -> [the rule's reason, the THPS4 file defining it])
@@ -681,7 +916,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     for (const [k, v] of made.objects) if (candidates.has(k)) objects.set(k, v);
     objects.set(checksum("Skater"), [scriptPort.SKATER, true]);
     const translatable = (label: string): boolean =>
-        label === "level" || GOAL_FILE.test(label) || thps4Scripts.SOURCES.includes(label);
+        label === "level" || CAREER_FILE.test(label) || thps4Scripts.SOURCES.includes(label);
     const nodeNames = new Set([...levelNames, ...candidates.keys()]);
     // the goal wrappers (a goal file's thps4_AddGoal_* calling GoalManager_CreateGoalName) and their goal types
     const wrapperTypes = new Map<number, string>();
@@ -694,6 +929,10 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     }
     const rewrites = careerRewrites(port.thug2.scripts, wrapperTypes.keys());
     const runners = runnerContexts(sources.flatMap((s) => [...s.scripts.values()]));
+    // (round C4ANIM: THPS4's pro animation scripts - pro_anims.qb's - run on the goals' pros, peds: their animations,
+    // turns and jumps kept - as objects' they were left out, and the pros stood still)
+    for (const s of sources)
+        if (s.label === PRO_ANIMS) for (const name of s.scripts.keys()) runners.set(name, scriptPort.PED);
     for (const s of sources) for (const body of s.scripts.values()) callLocalCommands(body);
     // (the ped animation commands: kept where the objects running them have the animations - animRewrites)
     const bodies = new Map<number, scriptPort.Tok[]>();
@@ -718,7 +957,22 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
             if (object instanceof Name) wrapperObjects.set(w, object.value);
         }
     }
-    const scriptObjects = scriptRunners(bodies, sourceGlobals, nodeTriggers, wrapperObjects);
+    // (the scripts and globals the career may bring only: a file it never brings - betting_guy.qb's
+    // `<ai> = GenericProWaiting`, minigame_bet.qb's trigger_obj_id=TRG_MG_RoundCounter02 - names nothing it runs)
+    const runnerBodies = new Map<number, scriptPort.Tok[]>();
+    const runnerGlobals = new Map<number, qb.QbValue>();
+    for (const s of sources) {
+        if (!translatable(s.label)) continue;
+        for (const [k, v] of s.scripts) runnerBodies.set(k, v);
+        for (const [k, v] of s.globals) runnerGlobals.set(k, v);
+    }
+    const scriptObjects = scriptRunners(
+        runnerBodies,
+        runnerGlobals,
+        nodeTriggers,
+        wrapperObjects,
+        new Set(leftOutWrappers.keys()),
+    );
     const leftOutAnims = new Map<number, Set<string>>();
     const nameText = (n: number): string => names.get(n) ?? `#${n.toString(16).padStart(8, "0")}`;
     for (const [k, v] of animRewrites(
@@ -741,9 +995,6 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     // (a root's callees run on its object: `runners` gives the rounds' roots of them its context, not none)
     // (and so do the scripts it hands to its object: an exception's scr=, Obj_SpawnScript's - College's Viper's take-off,
     // the race friends' cheer; round C4COMBO)
-    const OBJ_SET_EXCEPTION = checksum("Obj_SetException");
-    const OBJ_SPAWN_SCRIPT = checksum("Obj_SpawnScript");
-    const SCR = checksum("scr");
     const addRoot = (script: number, context: scriptPort.Context): boolean => {
         if (rootSet.has(script)) return false;
         roots.push([script, context]);
@@ -767,7 +1018,9 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
                         before!.t === 0x07 &&
                         body[k - 2]!.t === 0x16 &&
                         body[k - 2]!.name() === SCR);
-                if ((lineStart || handed) && bodies.has(name) && !runners.has(name)) {
+                // (and `goto <script>`: on the same object - College's Sch_GoalFratGuy's Sch_GoalFratGuyFall; round C4ANIM)
+                const gone = before !== null && before.t === 0x16 && GOTOS.has(before.name()!) && !GOTOS.has(name);
+                if ((lineStart || handed || gone) && bodies.has(name) && !runners.has(name)) {
                     runners.set(name, context);
                     todo.push(name);
                     // (a script already brought as a root with no object: run on this one instead)
@@ -781,6 +1034,23 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     for (const [node, script, context] of made.triggers) {
         if (thps4Scripts.CAREER_ONLY_PEDS.has(node) && candidates.has(node)) addRoot(script, context);
     }
+    // (round C4ANIM: each goal's pro animation lists as THPS4 finds them - proAnimLists -, under the names THUG2's
+    // GoalManager_GetGoalAnimations looks for first; the scripts their entries run (script_name) on the pro)
+    const proLists = proAnimLists(
+        checksum(goalsScript),
+        bodies,
+        sourceGlobals,
+        wrapperTypes,
+        sources.filter((s) => CAREER_FILE.test(s.label)).flatMap((s) => [...s.scripts.values()]),
+        level,
+    );
+    for (const [name, [text, value]] of proLists) {
+        names.set(name, text);
+        sources[0]!.globals.set(name, value);
+        for (const script of scriptNameValues(value, sourceGlobals))
+            if (bodies.has(script) && !runners.has(script)) runners.set(script, scriptPort.PED);
+    }
+    if (proLists.size) report.push(`pro animation lists: ${proLists.size}`);
     const globals = new Set<number>();
     const rounds = (): void => {
         for (let round = 0; round < 20; round++) {
@@ -808,6 +1078,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
                 globals.add(name);
                 for (const n of valueNames(value)) visit(n);
             };
+            for (const n of proLists.keys()) visit(n);
             for (const code of out.values()) for (const n of namesIn(code)) visit(n);
             if (!grew) break;
         }
@@ -925,7 +1196,12 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         );
     }
     tr.usedGlobals = globals;
+    // every name the career's scripts and globals name: the level loads those that are its THPS4 people's animations
+    const animNames = new Set<number>();
+    for (const code of out.values()) for (const n of namesIn(code)) animNames.add(n);
+    for (const g of globals) for (const n of valueNames(tr.globals.get(g)!)) animNames.add(n);
     names.set(IS_PORTED_CAREER, "is_ported_career"); // (careerMode's)
+    names.set(SHOW_GOAL_TIMER, "show_goal_timer"); // (careerRewrites')
     let text = tr.globalsNs();
     text += `${nodesName} = [\n${careerNodes.map((n) => `    ${qb.toNs(n, names, 1)}`).join("\n")}\n]\n`;
     let bytes = 0;
@@ -948,6 +1224,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         nodeCount: careerNodes.length,
         leftOutGoals,
         leftOutAnims: animsLeftOut,
+        animNames: [...animNames].sort((a, b) => a - b),
         streams: [...streams].sort((a, b) => a - b),
         vehicles: [...kept].filter((k) => input.vehicleModels?.has(k) === true),
         report,

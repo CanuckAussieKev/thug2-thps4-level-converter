@@ -21,3 +21,20 @@ test("careerRewrites: the save prompt and its wait are left out, other waits kep
     const other = [name("WaitForEvent", 0), name("Type", 1), name("goal_got_reward_done", 2)];
     assert.equal(wait(other), other);
 });
+
+test("careerRewrites (round C4ANIM): a goal wrapper's call shows the goal's clock unless unlimited_time", () => {
+    const wrapper = checksum(`${PREFIX}AddGoal_HighScore`);
+    const call = careerRewrites(new Set(), [wrapper]).get(wrapper);
+    assert.ok(call);
+    const open = new Tok(0x03, Buffer.alloc(0), 1);
+    const close = new Tok(0x04, Buffer.alloc(0), 3);
+    const eol = new Tok(0x01, Buffer.alloc(0), 4);
+    const timed = call([name(`${PREFIX}AddGoal_HighScore`, 0), open, name("time", 2), close, eol])!;
+    assert.deepEqual(
+        timed.map((t) => (t.t === 0x16 ? t.name() : t.t)),
+        [wrapper, 0x03, checksum("time"), 0x04, checksum("show_goal_timer"), 0x01],
+    );
+    const unlimited = [name(`${PREFIX}AddGoal_HighScore`, 0), open, name("unlimited_time", 2), close];
+    assert.equal(call(unlimited), unlimited);
+    assert.equal(call([name(`${PREFIX}AddGoal_HighScore`, 0), name("pro_specific_challenge", 1)]), null);
+});

@@ -255,6 +255,32 @@ export class Thps4Peds {
         return PREFIX + text.replace(/[^A-Za-z0-9_]/g, "_");
     }
 
+    // The globals this module may make for `array`'s people (ours(<THPS4 name>)): every THPS4 profile's, part's and
+    // scaling global's, and THPS4_<model> of the array's ped models. Names nothing else may take: the career renames
+    // THPS4's goal files' scripts thps4_<name>, a checksum of the same text - pro_anims.qb's script Ped_Ollie made
+    // thps4_Ped_Ollie, College's ollie peds' profile THPS4_ped_ollie (of their model): one global, the script won, the
+    // peds' profile wasn't a structure and the game crashed creating them (round C4ANIM).
+    ownNames(array: readonly qb.QbValue[]): Set<number> {
+        const out = new Set<number>();
+        const add = (text: string): void => {
+            out.add(checksum(Thps4Peds.ours(text)));
+        };
+        for (const k of this.profiles.keys()) add(this.text(k));
+        for (const k of this.shapes.keys()) add(this.text(k));
+        for (const list of this.parts.values()) for (const part of list) add(this.text(part.desc));
+        for (const n of array) {
+            const model = n instanceof Struct ? n.get("model") : undefined;
+            if (typeof model === "string" && model !== "")
+                add(
+                    model
+                        .replace(/\.skin$/i, "")
+                        .split(/[\\/]/)
+                        .at(-1) ?? model,
+                );
+        }
+        return out;
+    }
+
     // Whether a name is an animation THUG2 or THPS4's people have.
     isAnim(name: number): boolean {
         return this.options.thug2Anims.has(name) || this.male.has(name) || this.female.has(name);
@@ -485,14 +511,9 @@ export class Thps4Peds {
         return `script ${rig.anims} {\n${skeleton}${this.loads(rig.reference ?? rig.skeleton, wanted)}\n}\n`;
     }
 
-    // The animations (desc checksums) of the man's / woman's base set (baseScript's, without the skating peds' ones).
-    baseAnims(female: boolean): Set<number> {
-        return new Set(this.baseWanted(female, [], false).keys());
-    }
-
-    // The animations of THPS4's set `set` (an Extra_Anims set) whose files are there (extraScript loads those).
-    setAnims(set: number): Set<number> {
-        return new Set((this.sets.get(set)?.anims ?? []).filter(([, f]) => this.animFile(f) !== null).map(([d]) => d));
+    // Every animation THPS4 loads under the man's / woman's reference whose file is there: desc -> file.
+    catalogueOf(female: boolean): ReadonlyMap<number, string> {
+        return female ? this.female : this.male;
     }
 
     private baseWanted(female: boolean, more: Iterable<number>, skaters: boolean): Map<number, string> {
@@ -679,17 +700,16 @@ export function ownPeople(
     return out;
 }
 
-// The animations THPS4's node `source` has as THPS4's own person (personOf): its sex's base set and its Extra_Anims
-// set - or null when it isn't one (an animal, a profile that doesn't convert: THUG2's sets, not known here). The career
-// keeps a ped animation command only where every object running it has every animation it names (thps4_career.ts
-// animRewrites): one that isn't loaded crashes (0x00482BA0).
+// The animations THPS4's node `source` can have as THPS4's own person (personOf): every animation THPS4 loads under its
+// sex's reference (allanims.qb: animload_human's and every set under it - Ped_BP, Ped_Frat, the skater's; THPS4 loaded
+// a level's sets under one reference, so its people played each other's) - or null when it isn't one (an animal, a
+// profile that doesn't convert: THUG2's sets, not known here). The career keeps a ped animation command only where
+// every object running it can have every animation it names (thps4_career.ts animRewrites), and the level loads those
+// it names (animScripts' `more`): one a set hasn't plays the set's `default`, THPS4's bind pose (round C4ANIM).
 export function nodeAnims(peds: Thps4Peds, source: Struct, level: string): Set<number> | null {
     const person = personOf(peds, source, level);
     if (person === null) return null;
-    const out = peds.baseAnims(person[0].rig === pedRigs.THPS4_FEMALE);
-    const extra = source.get("Extra_Anims");
-    if (person[1] !== null && extra instanceof Name) for (const d of peds.setAnims(extra.value)) out.add(d);
-    return out;
+    return new Set(peds.catalogueOf(person[0].rig === pedRigs.THPS4_FEMALE).keys());
 }
 
 // The animation sets every person of THPS4's node array needs added to `out` - the career's peds too (thps4_career.ts
@@ -701,13 +721,23 @@ export function arrayNeeds(peds: Thps4Peds, array: readonly qb.QbValue[], level:
     }
 }
 
-// The level's animation scripts of its THPS4 people (NeverScript) and the names load_level_anims runs.
-export function animScripts(peds: Thps4Peds, own: OwnPeople): [string, string[]] {
+// The level's animation scripts of its THPS4 people (NeverScript) and the names load_level_anims runs. `more`: names
+// whose THPS4 animations the base sets load besides (the career's - thps4_career.ts CareerLevel.animNames; a name that
+// isn't one of the sex's animations is skipped).
+export function animScripts(peds: Thps4Peds, own: OwnPeople, more: Iterable<number> = []): [string, string[]] {
     const parts: string[] = [];
     const load: string[] = [];
+    const wanted = [...more];
     for (const female of [false, true]) {
         if (!own.sexes.has(female)) continue;
-        parts.push(peds.baseScript(female, [], own.skaters.has(female)));
+        const cat = peds.catalogueOf(female);
+        parts.push(
+            peds.baseScript(
+                female,
+                wanted.filter((d) => cat.has(d)),
+                own.skaters.has(female),
+            ),
+        );
         load.push((female ? pedRigs.THPS4_FEMALE : pedRigs.THPS4_MALE).anims);
     }
     for (const [name, text] of [...own.extras].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {

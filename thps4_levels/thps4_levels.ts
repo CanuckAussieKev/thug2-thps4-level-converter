@@ -1137,6 +1137,7 @@ export function cmdConvert(args: Args): void {
                 files: careerFiles,
                 levelFiles: [files.qb, ...globSuffix(folder, "_scripts.qb")],
                 array,
+                taken: peds !== null && peds.unusable === null ? peds.ownNames(array) : undefined,
                 names: new Map(names),
                 sectors: sceneSectors(scene4),
                 converted: [...converted, ...moving],
@@ -1163,11 +1164,22 @@ export function cmdConvert(args: Args): void {
                     peds !== null && peds.unusable === null
                         ? (node) => {
                               const source = sourceNodes.get(node);
-                              return source === undefined ? null : thps4Peds.nodeAnims(peds, source, base);
+                              return source === undefined ? undefined : thps4Peds.nodeAnims(peds, source, base);
                           }
                         : undefined,
             });
             if (careerResult !== null) {
+                // (round C4ANIM: the level's THPS4 animation sets load the animations the career names too - its pros'
+                // lists, its goal peds' scripts: one a set hasn't plays THPS4's `default`, its bind pose - and the
+                // level's .qb is written again with them)
+                if (own !== null && careerResult.animNames.length) {
+                    const [careerOwnText] = thps4Peds.animScripts(peds!, own, careerResult.animNames);
+                    if (careerOwnText !== ownText) {
+                        if (!text.includes(ownText)) throw new FormatError(`${name}: the animation scripts not found`);
+                        text = text.replace(ownText, () => careerOwnText);
+                        writeQb(text);
+                    }
+                }
                 const careerPath = path.join(levelDir, `${name}_career.qb`);
                 // (THPS4's cameras of the level - the goals' start / success cameras, College's CAM_INTRO - made
                 // THUG2's, beside the level's files, and the career's LoadCameras loading them: thps4_cameras.ts)
