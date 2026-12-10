@@ -56,6 +56,11 @@ export const KEPT_IN = [
     "UnPauseGame",
     "LaunchPanelMessage",
     "Goal_GotLetter",
+    // (round C4COMBO: the goals' hand-offs to the skater - goal_skate_letters.qb SkateLetter_GotLetter, goal_combo_scripts
+    // ComboLetter_GotLetter, goal_competition goal_comp_expire, goal_utilities goal_expire / goal_deactivate's
+    // goal_init_after_end_of_run: THUG2's own command, the script run on the skater - runnerContexts. Left out, a letter
+    // touched did nothing: the S-K-A-T-E and C-O-M-B-O letters were never collected)
+    "SpawnSkaterScript",
     // (round THPS4INTRO: the goals' cameras - their start / success camera animations, College's CAM_INTRO - played on
     // the converted cameras the career's LoadCameras loads (thps4_cameras.ts); one the level hasn't adds no movie -
     // CameraAnimMovie::read_in finds no asset - and SkaterCamAnimFinished is then true, as before)
@@ -156,14 +161,17 @@ export const SCREEN_ELEMENT = scriptPort.addContext(
 );
 
 // Who runs the scripts the statements of `bodies` hand to something else: a screen element - `style=<script>`,
-// `RunScriptOnScreenElement id=.. <script>` - or an object - `RunScriptOnObject id=.. <script>` (the goals' pros and
-// pick-ups: goal_utilities.qb GenericProSuccess, goal_skate_letters.qb bounce_skate_letter; their Obj_* members) - by
-// the script's first unnamed name. A script handed to both kinds counts as the screen element's.
+// `RunScriptOnScreenElement id=.. <script>` -, an object - `RunScriptOnObject id=.. <script>` (the goals' pros and
+// pick-ups: goal_utilities.qb GenericProSuccess, goal_skate_letters.qb bounce_skate_letter; their Obj_* members) - or the
+// skater - `SpawnSkaterScript <script>` (round C4COMBO: the letters' GotLetter2, whose IsInBail / OnGround are the
+// skater's; translated as no object's they were never true) - by the script's first unnamed name. A script handed to
+// both a screen element and another counts as the screen element's.
 export function runnerContexts(bodies: Iterable<readonly scriptPort.Tok[]>): Map<number, scriptPort.Context> {
     const style = checksum("style");
     const commands = new Map<number, scriptPort.Context>([
         [checksum("RunScriptOnScreenElement"), SCREEN_ELEMENT],
         [checksum("RunScriptOnObject"), scriptPort.OBJECT],
+        [checksum("SpawnSkaterScript"), scriptPort.SKATER],
     ]);
     const out = new Map<number, scriptPort.Context>();
     const put = (name: number, context: scriptPort.Context): void => {

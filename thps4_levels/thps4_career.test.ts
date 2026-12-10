@@ -145,8 +145,21 @@ test("runnerContexts and callLocalCommands: who runs a handed-out script; Create
         n("goal_message"),
         n("kill_panel_message"),
         op(0x01),
+        // (round C4COMBO - goal_combo_scripts.qb ComboLetter_GotLetter)
+        n("SpawnSkaterScript"),
+        n("ComboLetter_GotLetter2"),
+        n("params"),
+        op(0x07),
+        op(0x03),
+        n("id"),
+        op(0x07),
+        op(0x2d),
+        n("id"),
+        op(0x04),
+        op(0x01),
     ];
     const runners = runnerContexts([body]);
+    assert.equal(runners.get(checksum("ComboLetter_GotLetter2")), "skater");
     assert.equal(runners.get(checksum("bounce_skate_letter")), "object");
     assert.equal(runners.get(checksum("panel_message_new_record")), SCREEN_ELEMENT);
     assert.equal(runners.get(checksum("kill_panel_message")), SCREEN_ELEMENT);
