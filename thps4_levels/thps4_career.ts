@@ -550,6 +550,9 @@ export interface CareerInput {
     // a THPS4 node's animations as THPS4's own person, null when not known (thps4_peds.ts nodeAnims) - for the ped
     // animation commands (animRewrites); without it they are all left out
     anims?: ((node: number) => ReadonlySet<number> | null) | undefined;
+    // the level's nodes the career's own node takes the place of (round THPS4INTRO: the peds a script makes keep THUG2's
+    // rig in the level - a network game may make them, thps4_peds.ts ownPeople atStartOnly -, THPS4's in the career)
+    replaced?: ReadonlySet<number> | undefined;
 }
 
 export interface CareerLevel {
@@ -628,7 +631,8 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     const candidates = new Map<number, Struct>(); // name -> made node
     const sourceIndex = new Map<number, number>(); // name -> index in THPS4's array
     for (const [name, i] of byName) {
-        if (levelNames.has(name) && !thps4Scripts.CAREER_ONLY_PEDS.has(name)) continue; // (the intro ped: in his node's place)
+        // (the intro ped and the level's script-made peds: in their node's place)
+        if (levelNames.has(name) && !thps4Scripts.CAREER_ONLY_PEDS.has(name) && !input.replaced?.has(name)) continue;
         const node = array[i] as Struct;
         if (!NODE_CLASSES_KEPT.has(nodes.classOf(node, names))) continue;
         const c = made.convert(node);
@@ -695,7 +699,8 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     for (const [k, v] of animRewrites(
         () => translator?.translating ?? null,
         scriptObjects,
-        input.anims ?? (() => null),
+        // (a level node to be replaced that the career can't make stays the level's, on THUG2's rig: not known)
+        (node) => (input.replaced?.has(node) && !candidates.has(node) ? null : (input.anims?.(node) ?? null)),
         nameText,
         leftOutAnims,
     ))
@@ -767,8 +772,10 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     for (const name of candidates.keys()) {
         const text = (names.get(name) ?? "").toLowerCase();
         if (named.has(name) || [...tr.createdPrefixes].some((p) => text.startsWith(p))) todo.push(name);
-        // (the career's own peds - College's intro photographer: run by his trigger script, named by no goal)
-        else if (thps4Scripts.CAREER_ONLY_PEDS.has(name)) todo.push(name);
+        // (the career's own peds - College's intro photographer: run by his trigger script, named by no goal -, and
+        // every ped a script makes that the level has on THUG2's rig: the career's, THPS4's, in its place - the level's
+        // scripts make some too, by prefix: Shipyard's TRG_PC_BadGuy_ in PC_CAS_RestartStage1)
+        else if (thps4Scripts.CAREER_ONLY_PEDS.has(name) || input.replaced?.has(name)) todo.push(name);
     }
     while (todo.length) {
         const name = todo.pop()!;

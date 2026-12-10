@@ -884,7 +884,7 @@ export function cmdConvert(args: Args): void {
         // (THPS4's own people first: their nodes' profiles ours, their rigs THPS4's skeleton - thps4_peds.ts)
         const own =
             peds !== null && peds.unusable === null
-                ? thps4Peds.ownPeople(peds, [...converted, ...moving], array, names, base)
+                ? thps4Peds.ownPeople(peds, [...converted, ...moving], array, names, base, undefined, true)
                 : null;
         if (own?.rigs.size) report.push(`  peds as THPS4's own people: ${own.rigs.size}`);
         // (the career's peds' animation sets too: only the level's load_level_anims loads them)
@@ -1005,6 +1005,20 @@ export function cmdConvert(args: Args): void {
                 const v = n instanceof Struct ? n.get("Name") : undefined;
                 if (v instanceof Name && !sourceNodes.has(v.value)) sourceNodes.set(v.value, n as Struct);
             }
+            // (the level's peds a script makes keep THUG2's rig - ownPeople's atStartOnly -: the career's own nodes of
+            // them, THPS4's people, take their place)
+            const levelThug2Rigged = new Set<number>();
+            for (const n of [...converted, ...moving]) {
+                const v = n.get("Name");
+                const cls = n.get("Class");
+                if (
+                    v instanceof Name &&
+                    cls instanceof Name &&
+                    cls.value === qb.checksum("Pedestrian") &&
+                    !n.hasFlag("CreatedAtStart")
+                )
+                    if (!thps4Scripts.CAREER_ONLY_PEDS.has(v.value)) levelThug2Rigged.add(v.value);
+            }
             const careerResult = thps4Career.careerLevel({
                 thps4: args.thps4,
                 port,
@@ -1039,6 +1053,7 @@ export function cmdConvert(args: Args): void {
                               return source === undefined ? null : thps4Peds.nodeAnims(peds, source, base);
                           }
                         : undefined,
+                replaced: levelThug2Rigged,
             });
             if (careerResult !== null) {
                 const careerPath = path.join(levelDir, `${name}_career.qb`);
