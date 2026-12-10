@@ -73,14 +73,15 @@ export function levelCameras(file: qb.QbFile, levelFolder: string): LevelCamera[
 }
 
 // The cameras written into the converted level's folder (<name>\<stem>.ska.xbx) and the career's LoadCameras
-// script loading them (NeverScript; "" for none). THUG2's load_level runs LoadCameras after the level's .qb files
+// script loading them (NeverScript; "" for none) - each named with desc=, as THUG2's own levels' LoadCameras: a bare
+// name is not the asset's name (it would be known only by its path). THUG2's load_level runs LoadCameras after the level's .qb files
 // (not in network games); defined in the career's .qb, it runs only in the ported career.
 export function writeCameras(cameras: readonly LevelCamera[], levelDir: string, level: string): string {
     if (!cameras.length) return "";
     const lines: string[] = [];
     for (const c of cameras) {
         fs.writeFileSync(path.join(levelDir, `${c.stem}.ska.xbx`), c.data);
-        lines.push(`    LoadAsset "levels\\\\${level}\\\\${c.stem}.ska" ${c.asset}`);
+        lines.push(`    LoadAsset "levels\\\\${level}\\\\${c.stem}.ska" desc=${c.asset}`);
     }
     return `script LoadCameras {\n${lines.join("\n")}\n}\n`;
 }
