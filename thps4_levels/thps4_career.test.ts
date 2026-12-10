@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checksum, Name, Struct } from "thug2-level-converter-core/level_port/qb.ts";
+import { checksum, Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import { Tok } from "thug2-level-converter-core/level_port/script_port.ts";
 import {
     animRewrites,
@@ -12,6 +12,8 @@ import {
     careerJson,
     careerMode,
     goalWrapperCalls,
+    namedAnims,
+    proAnimLists,
     runnerContexts,
     SCREEN_ELEMENT,
     scriptRunners,
@@ -29,6 +31,7 @@ const level = (goals: string[]): CareerLevel => ({
     nodeCount: 0,
     leftOutGoals: [],
     leftOutAnims: new Map(),
+    animNames: [],
     streams: [],
     vehicles: [],
     report: [],
@@ -266,6 +269,110 @@ test("animRewrites: kept when every runner has the animations, else left out wit
             [S("a"), ["Obj_PlayAnim: Photo hasn't Talk"]],
             [S("b"), ["Obj_PlayAnim: Pigeon has no THPS4 animation set"]],
             [S("c"), ["Obj_PlayAnim: run by objects not known"]],
+        ],
+    );
+});
+
+const str = (s: string) => new Tok(0x1b, Buffer.from(`${s}\0`, "latin1"), 0);
+const local = (s: string) => [op(0x2d), nm(s)];
+
+test("scriptRunners (round C4ANIM): scr= / Obj_SpawnScript hand-offs, <param> calls, goals' trigger objects", () => {
+    const S = (n: string) => checksum(n);
+    const bodies = new Map<number, Tok[]>([
+        [
+            S("friend"),
+            [NL, nm("Obj_SetException"), nm("Ex"), EQ, nm("SkaterInRadius"), nm("scr"), EQ, nm("alerted"), NL],
+        ],
+        [S("alerted"), [NL, nm("Obj_PlayAnim"), NL]],
+        [S("guard"), [NL, nm("Obj_SpawnScript"), nm("vo"), NL]],
+        [S("vo"), [NL]],
+        // goal_utilities: `<trigger_wait_script> = waiting`, RunScriptOnObject id=<trigger_obj_id> <...>
+        [S("start"), [NL, ...local("trigger_wait_script"), EQ, nm("waiting"), NL]],
+        [S("success"), [NL, nm("RunScriptOnObject"), nm("id"), EQ, ...local("trigger_obj_id"), nm("cheer"), NL]],
+        [S("waiting"), [NL]],
+        [S("cheer"), [NL, nm("runscript"), NL]],
+        [S("runscript"), [NL, ...local("script_name"), ...local("script_params"), NL]],
+        [S("ollie"), [NL]],
+        [S("goals"), [NL, nm("AddGoal"), op(0x03), NL, nm("trigger_obj_id"), EQ, nm("Pro"), op(0x04), NL]],
+        [S("minigame"), [NL, nm("AddMinigame"), op(0x03), NL, nm("trigger_obj_id"), EQ, nm("Counter"), op(0x04), NL]],
+    ]);
+    const lists = new Map<number, QbValue>([
+        [S("list"), [new Struct([[new Name(S("script_name")), new Name(S("ollie"))]])]],
+        [S("node"), new Struct([[new Name(S("Type")), new Name(S("ollie"))]])], // (a node's Type: no script)
+    ]);
+    const runners = scriptRunners(
+        bodies,
+        lists,
+        [
+            [S("Friend1"), S("friend")],
+            [S("Guard"), S("guard")],
+        ],
+        new Map(),
+        new Set([S("AddMinigame")]),
+    );
+    assert.deepEqual([...runners.get(S("alerted"))!], [S("Friend1")]);
+    assert.deepEqual([...runners.get(S("vo"))!], [S("Guard")]);
+    // (the goals' trigger objects - not a left-out minigame's)
+    assert.deepEqual([...runners.get(S("waiting"))!], [S("Pro")]);
+    assert.deepEqual([...runners.get(S("cheer"))!], [S("Pro")]);
+    assert.deepEqual([...runners.get(S("ollie"))!], [S("Pro")]);
+});
+
+test("namedAnims / animRewrites (round C4ANIM): random choices checked, passed-in kept for THPS4 people", () => {
+    const S = (n: string) => checksum(n);
+    const words = ["Clap", "Cheer", "Talk", "Obj_PlayAnim", "anim", "Pro", "Car", "Ghost", "element"];
+    const text = (n: number) => words.find((w) => S(w) === n) ?? String(n);
+    const randomPlay = [nm("Obj_PlayAnim"), nm("anim"), EQ, op(0x2f), nm("Clap"), op(0x2e), nm("Cheer"), NL];
+    assert.deepEqual(namedAnims(randomPlay, text), [S("Clap"), S("Cheer")]);
+    const passed = [nm("Obj_PlayAnim"), nm("anim"), EQ, ...local("element")];
+    assert.equal(namedAnims(passed, text), null);
+    const leftOut = new Map<number, Set<string>>();
+    let current: number | null = S("pro");
+    const runners = new Map<number, Set<number> | null>([
+        [S("pro"), new Set([S("Pro"), S("Ghost")])],
+        [S("car"), new Set([S("Car")])],
+    ]);
+    const sets = new Map([[S("Pro"), new Set([S("Clap"), S("Cheer")])]]);
+    const rw = animRewrites(
+        () => current,
+        runners,
+        (n) => (n === S("Ghost") ? undefined : (sets.get(n) ?? null)),
+        text,
+        leftOut,
+    );
+    const play = rw.get(S("Obj_PlayAnim"))!;
+    assert.notEqual(play(randomPlay), null);
+    assert.notEqual(play(passed), null); // (Ghost: no such node - runs nothing)
+    current = S("car");
+    assert.equal(play(passed), null);
+});
+
+test("proAnimLists: each goal's lists as THPS4 finds them - <goal>_<type>, <pro>_goal_<type>, generic - or none", () => {
+    const S = (n: string) => checksum(n);
+    const bodies = new Map<number, Tok[]>([
+        [S("sch_career_goals"), [NL, nm("thps4_AddGoal_Tetris"), op(0x03), nm("pro"), EQ, str("Tony"), op(0x04), NL]],
+        [S("pro_waits"), [NL, nm("RunScriptOnObject"), op(0x03), nm("type"), EQ, str("wait"), op(0x04), NL]],
+        [S("pro_talks"), [NL, nm("RunScriptOnObject"), op(0x03), nm("type"), EQ, str("Talking"), op(0x04), NL]],
+    ]);
+    const list = [new Struct([[new Name(S("anims")), [new Name(S("Idle"))]]])];
+    const globals = new Map<number, unknown>([
+        [S("thps4_tony_goal_wait"), new Name(S("thps4_street_wait"))],
+        [S("thps4_street_wait"), list],
+        [S("thps4_generic_pro_anims_wait"), list],
+    ]);
+    const out = proAnimLists(
+        S("sch_career_goals"),
+        bodies,
+        globals as Map<number, never>,
+        new Map([[S("thps4_AddGoal_Tetris"), "Tetris"]]),
+        [...bodies.values()],
+        "sch",
+    );
+    assert.deepEqual(
+        [...out.values()].map(([n, v]) => [n, v instanceof Name ? v.value : v]),
+        [
+            ["sch_goal_tetris_talking", []],
+            ["sch_goal_tetris_wait", S("thps4_tony_goal_wait")],
         ],
     );
 });

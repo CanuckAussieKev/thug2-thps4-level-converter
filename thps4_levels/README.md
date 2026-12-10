@@ -79,7 +79,10 @@ back - they must come out byte-identical - and parses every THPS4 level file.
   career - THPS4's goals, the nodes they use, and THPS4's camera animations of the level (`thps4_cameras.ts`: the goals'
   start / success cameras and College's CAM_INTRO, their key counts widened for THUG2's loader, loaded by the career's
   LoadCameras); College's intro photographer (TRG_IntroPed) only there, as in THPS4 (free skate never creates him); the
-  ped animation commands kept where every object running them has the animations; the streams the career plays on
+  ped animation commands kept where every object running them is one of THPS4's own people, the level's THPS4
+  animation sets loading every animation the career names; the goals' pros run THPS4's own pro scripts and animation
+  lists (`pro_anims.qb`, under `thps4_` names; per goal `<level>_goal_<type>_<list type>` names THPS4's list, which
+  THUG2's GoalManager_GetGoalAnimations finds first); the streams the career plays on
   objects THUG2 hasn't in `<staging>\streams\thps4\pcm.wad` + `pcm.dat` (core `stream_pack.ts`).
 
 The THUG2 writers, the geometry conversion, the node arrays and the installing are shared with `thug2-thug1-level-converter/thug1_levels`
