@@ -82,7 +82,9 @@ back - they must come out byte-identical - and parses every THPS4 level file.
   ped animation commands kept where every object running them is one of THPS4's own people, the level's THPS4
   animation sets loading every animation the career names; the goals' pros run THPS4's own pro scripts and animation
   lists (`pro_anims.qb`, under `thps4_` names; per goal `<level>_goal_<type>_<list type>` names THPS4's list, which
-  THUG2's GoalManager_GetGoalAnimations finds first); the streams the career plays on
+  THUG2's GoalManager_GetGoalAnimations finds first); each goal without `unlimited_time` called with
+  `show_goal_timer` (THPS4's engine shows the clock of any goal with a time limit, THUG2's only of a goal given that
+  flag); the streams the career plays on
   objects THUG2 hasn't in `<staging>\streams\thps4\pcm.wad` + `pcm.dat` (core `stream_pack.ts`).
 
 The THUG2 writers, the geometry conversion, the node arrays and the installing are shared with `thug2-thug1-level-converter/thug1_levels`

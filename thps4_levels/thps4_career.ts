@@ -97,6 +97,8 @@ type Rewrite = (toks: scriptPort.Tok[]) => scriptPort.Tok[] | null;
 // career, with no goal points yet - the career's own, PortedCareer keeps them apart from THUG2's); no THPS4 goal file
 // or other level script names is_career.
 const WAIT_FOR_SAVE = checksum("goal_wait_for_save");
+const UNLIMITED_TIME = checksum("unlimited_time");
+const SHOW_GOAL_TIMER = checksum("show_goal_timer");
 const IS_CAREER = checksum("is_career");
 const IS_PORTED_CAREER = checksum("is_ported_career");
 export const careerMode: Rewrite = (toks) =>
@@ -107,13 +109,25 @@ export const careerMode: Rewrite = (toks) =>
     );
 
 // The career's statement rewrites: MakeSkaterGoto kept for the skater scripts THUG2 has (SkaterInit - goal_start's reset
-// of the skater -, DropIn...), any other target left out; a goal wrapper's call with pro_specific_challenge left out.
+// of the skater -, DropIn...), any other target left out; a goal wrapper's call with pro_specific_challenge left out,
+// one without unlimited_time given show_goal_timer.
 export function careerRewrites(thug2Scripts: ReadonlySet<number>, wrappers: Iterable<number>): Map<number, Rewrite> {
     const goto: Rewrite = (toks) => {
         const target = toks[1];
         return target !== undefined && target.t === 0x16 && thug2Scripts.has(target.name()!) ? toks : null;
     };
-    const challenge: Rewrite = (toks) => (toks.some((t) => t.name() === PRO_CHALLENGE) ? null : toks);
+    // (the goal's clock: THPS4's engine shows the time left of the first active goal with a time limit - every goal
+    // without unlimited_time -, THUG2's only of one with show_goal_timer (GoalManager::update_time_display, the
+    // Objective's shows_clock); THPS4's goals have none, so the clock never showed in the ported career. Given here,
+    // per call, as THPS4 decides it: a goal of THUG2's own is not touched. Round C4ANIM)
+    const wrapperCall: Rewrite = (toks) => {
+        if (toks.some((t) => t.name() === PRO_CHALLENGE)) return null;
+        if (toks.some((t) => t.name() === UNLIMITED_TIME || t.name() === SHOW_GOAL_TIMER)) return toks;
+        let end = toks.length;
+        while (end > 0 && scriptPort.EOL.includes(toks[end - 1]!.t)) end--;
+        const flag = new scriptPort.Tok(0x16, Buffer.from(Uint32Array.of(SHOW_GOAL_TIMER).buffer), toks[0]!.i);
+        return [...toks.slice(0, end), flag, ...toks.slice(end)];
+    };
     // THPS4's "Do you want to save now?" after each goal's rewards (goal_utilities goal_give_rewards: goal_want_to_save,
     // then WaitForEvent goal_wait_for_save): left out - the ported career saves itself on every goal won
     // (PortedCareer, the engine's ported_career.cpp), and the memory-card save it would start holds only THUG2's own
@@ -126,7 +140,7 @@ export function careerRewrites(thug2Scripts: ReadonlySet<number>, wrappers: Iter
         [checksum(`${PREFIX}goal_want_to_save`), saveAsk],
         [checksum("WaitForEvent"), saveWait],
     ]);
-    for (const w of wrappers) out.set(w, challenge);
+    for (const w of wrappers) out.set(w, wrapperCall);
     return out;
 }
 
@@ -1178,6 +1192,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     for (const code of out.values()) for (const n of namesIn(code)) animNames.add(n);
     for (const g of globals) for (const n of valueNames(tr.globals.get(g)!)) animNames.add(n);
     names.set(IS_PORTED_CAREER, "is_ported_career"); // (careerMode's)
+    names.set(SHOW_GOAL_TIMER, "show_goal_timer"); // (careerRewrites')
     let text = tr.globalsNs();
     text += `${nodesName} = [\n${careerNodes.map((n) => `    ${qb.toNs(n, names, 1)}`).join("\n")}\n]\n`;
     let bytes = 0;
