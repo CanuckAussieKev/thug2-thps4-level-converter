@@ -30,6 +30,7 @@ const level = (goals: string[]): CareerLevel => ({
     leftOutGoals: [],
     leftOutAnims: new Map(),
     streams: [],
+    vehicles: [],
     report: [],
 });
 

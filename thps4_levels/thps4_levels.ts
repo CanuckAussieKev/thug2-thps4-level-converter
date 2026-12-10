@@ -812,11 +812,15 @@ export function cmdConvert(args: Args): void {
         let converted: Struct[];
         let levelSources: scriptPort.Source[] = [];
         let tpGoalNodes: Set<number> | null = null;
+        // (the Vehicles whose THPS4 model THUG2 can have: the level's and its career's - vehicle_models.ts)
+        let vehiclePlan = new Map<number, string>();
+        let vehicleModels = new Map<number, thps4Scripts.VehicleModel>();
         if (port !== null) {
             // The level's scripts, game objects, waypoints, peds and vehicles (thps4_scripts.ts); the vehicles moved
             // by its scripts THUG2 Vehicles of their THPS4 models (vehicle_models.ts, written below for the kept ones).
             const plan = port.vehicles.plan(array, names, thps4Scripts.movingNames(moving));
-            const vehicleModels = new Map(
+            vehiclePlan = plan;
+            vehicleModels = new Map(
                 [...plan].map(([node, file]) => [
                     node,
                     { model: vehicleModels_.thug2ModelName(file), boned: port.vehicles.model(file)!.boned },
@@ -1136,6 +1140,7 @@ export function cmdConvert(args: Args): void {
                 names: new Map(names),
                 sectors: sceneSectors(scene4),
                 converted: [...converted, ...moving],
+                vehicleModels, // (round C4COMBO: the goals' cars - College's Viper - made as the level's are)
                 levelScripts: new Set(levelDefined.scripts.keys()),
                 struct,
                 level: name,
@@ -1176,6 +1181,24 @@ export function cmdConvert(args: Args): void {
                     scriptPort.appendScripts(fs.readFileSync(careerPath), careerResult.scripts, careerResult.names),
                 );
                 for (const line of careerResult.report) report.push(`  ${line}`);
+                // (round C4COMBO: the career's Vehicles' models - a goal's car the free-skate level left out)
+                for (const node of careerResult.vehicles) {
+                    const file = vehiclePlan.get(node);
+                    if (file === undefined || modelsWritten.has(file.toLowerCase())) continue;
+                    modelsWritten.add(file.toLowerCase());
+                    report.push(
+                        `  vehicle model (career) ${vehicleModels_.writeModel(
+                            port.vehicles.model(file)!,
+                            file,
+                            out,
+                            args.ns,
+                            {
+                                faceFlags: collisionFlags,
+                                colFormat: collisionFormat(base),
+                            },
+                        )}`,
+                    );
+                }
                 careerLevels.push({
                     base,
                     name,

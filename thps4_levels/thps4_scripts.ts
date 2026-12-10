@@ -465,7 +465,12 @@ export class Nodes {
         }
         if (cls === "pedestrian") {
             if (this.movingNames.has(name.value)) return this.leftOut(null);
-            if (CAREER_ONLY_PEDS.has(name.value) && this.career) return this.scriptedPed(node);
+            // (the career's peds with THPS4's own trigger script - College's intro photographer, the race's officer
+            // and friends, the gaps3 thieves: their script moves, animates and arms them as THPS4 does; a standing
+            // ped's thps4_ped_stand in its place left the officer still and the friends deaf to the skater - round
+            // C4COMBO)
+            if (this.career && (CAREER_ONLY_PEDS.has(name.value) || node.get("TriggerScript") instanceof Name))
+                return this.scriptedPed(node);
             const kind = nodes.typeOf(node, n);
             const animal = ANIMALS[kind];
             const model = node.get("model");

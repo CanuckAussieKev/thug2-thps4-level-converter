@@ -559,6 +559,8 @@ export interface CareerInput {
     names: Map<number, string>;
     sectors: ReadonlySet<number>;
     converted: readonly Struct[]; // the free-skate level's nodes (and its peds and cars)
+    // the Vehicles whose THPS4 model THUG2 has (vehicle_models.ts): the career's cars made as the level's are
+    vehicleModels?: ReadonlyMap<number, thps4Scripts.VehicleModel> | undefined;
     levelScripts: ReadonlySet<number>; // the scripts the level's .qb defines (used as they are)
     struct: Struct | undefined; // THPS4's level structure (Levels.qb level_<x>)
     level: string; // the converted level's name (sch)
@@ -582,6 +584,8 @@ export interface CareerLevel {
     leftOutAnims: Map<string, string[]>;
     // the streams the career's scripts play on objects (Obj_PlayStream <name>), for the stream pack
     streams: number[];
+    // the career nodes that are Vehicles of THPS4's models (their models written by the level's converter)
+    vehicles: number[];
     report: string[];
 }
 
@@ -634,7 +638,15 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
             byName.set((n.get("Name") as Name).value, i);
         }
     });
-    const made = new thps4Scripts.Nodes(array, names, input.sectors, new Set(), new Set(), port.assets);
+    const made = new thps4Scripts.Nodes(
+        array,
+        names,
+        input.sectors,
+        new Set(),
+        new Set(),
+        port.assets,
+        input.vehicleModels ?? new Map(),
+    );
     made.career = true; // (CAREER_ONLY_PEDS: College's intro photographer)
     const gameObjects = new Set<number>();
     for (const n of array) {
@@ -726,88 +738,116 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     // they name - the intro's speech box script, its text - are brought by the rounds below; the scripts they call run
     // on the ped too: `runners` gives the rounds' roots of them his context, not none - SCH_Ped_ExplainsGoals' path,
     // animation and stream members)
-    for (const [node, script, context] of made.triggers) {
-        if (thps4Scripts.CAREER_ONLY_PEDS.has(node) && candidates.has(node) && !rootSet.has(script)) {
-            roots.push([script, context]);
-            rootSet.add(script);
-            const todo = [script];
-            while (todo.length) {
-                const body = bodies.get(todo.pop()!) ?? [];
-                body.forEach((t, k) => {
-                    const name = t.t === 0x16 ? t.name()! : 0;
-                    const lineStart = k === 0 || scriptPort.EOL.includes(body[k - 1]!.t);
-                    if (lineStart && bodies.has(name) && !runners.has(name)) {
-                        runners.set(name, context);
-                        todo.push(name);
-                    }
-                });
-            }
+    // (a root's callees run on its object: `runners` gives the rounds' roots of them its context, not none)
+    // (and so do the scripts it hands to its object: an exception's scr=, Obj_SpawnScript's - College's Viper's take-off,
+    // the race friends' cheer; round C4COMBO)
+    const OBJ_SET_EXCEPTION = checksum("Obj_SetException");
+    const OBJ_SPAWN_SCRIPT = checksum("Obj_SpawnScript");
+    const SCR = checksum("scr");
+    const addRoot = (script: number, context: scriptPort.Context): boolean => {
+        if (rootSet.has(script)) return false;
+        roots.push([script, context]);
+        rootSet.add(script);
+        const todo = [script];
+        while (todo.length) {
+            const body = bodies.get(todo.pop()!) ?? [];
+            let statement = 0;
+            body.forEach((t, k) => {
+                const name = t.t === 0x16 ? t.name()! : 0;
+                const lineStart = k === 0 || scriptPort.EOL.includes(body[k - 1]!.t);
+                if (lineStart) statement = name;
+                const before = k > 0 ? body[k - 1]! : null;
+                const handed =
+                    (statement === OBJ_SPAWN_SCRIPT &&
+                        before !== null &&
+                        before.t === 0x16 &&
+                        before.name() === statement) ||
+                    (statement === OBJ_SET_EXCEPTION &&
+                        k > 1 &&
+                        before!.t === 0x07 &&
+                        body[k - 2]!.t === 0x16 &&
+                        body[k - 2]!.name() === SCR);
+                if ((lineStart || handed) && bodies.has(name) && !runners.has(name)) {
+                    runners.set(name, context);
+                    todo.push(name);
+                    // (a script already brought as a root with no object: run on this one instead)
+                    const i = roots.findIndex(([r, c]) => r === name && c === scriptPort.NONE);
+                    if (i >= 0) roots[i] = [name, context];
+                }
+            });
         }
+        return true;
+    };
+    for (const [node, script, context] of made.triggers) {
+        if (thps4Scripts.CAREER_ONLY_PEDS.has(node) && candidates.has(node)) addRoot(script, context);
     }
     const globals = new Set<number>();
-    for (let round = 0; round < 20; round++) {
-        translator = new scriptPort.Translator(sources, thug2, translatable, nodeNames, allNames, names, {
-            provided: input.levelScripts,
-            leftOut: [...leftOutWrappers.keys()].map((k) => names.get(k) ?? ""),
-            objects,
-            full: true,
-            rewrites,
-            keptIn: KEPT_IN,
-        });
-        out = translator.run(roots);
-        let grew = false;
-        const visit = (name: number): void => {
-            if (globals.has(name)) return;
-            const value = translator!.globals.get(name);
-            if (value === undefined || thug2.globals.has(name) || translator!.where.has(name)) {
-                if (translator!.canBring(name) && !rootSet.has(name)) {
-                    rootSet.add(name);
-                    roots.push([name, runners.get(name) ?? scriptPort.NONE]);
-                    grew = true;
+    const rounds = (): void => {
+        for (let round = 0; round < 20; round++) {
+            translator = new scriptPort.Translator(sources, thug2, translatable, nodeNames, allNames, names, {
+                provided: input.levelScripts,
+                leftOut: [...leftOutWrappers.keys()].map((k) => names.get(k) ?? ""),
+                objects,
+                full: true,
+                rewrites,
+                keptIn: KEPT_IN,
+            });
+            out = translator.run(roots);
+            let grew = false;
+            const visit = (name: number): void => {
+                if (globals.has(name)) return;
+                const value = translator!.globals.get(name);
+                if (value === undefined || thug2.globals.has(name) || translator!.where.has(name)) {
+                    if (translator!.canBring(name) && !rootSet.has(name)) {
+                        rootSet.add(name);
+                        roots.push([name, runners.get(name) ?? scriptPort.NONE]);
+                        grew = true;
+                    }
+                    return;
                 }
-                return;
-            }
-            globals.add(name);
-            for (const n of valueNames(value)) visit(n);
-        };
-        for (const code of out.values()) for (const n of namesIn(code)) visit(n);
-        if (!grew) break;
-    }
-    const tr = translator!;
+                globals.add(name);
+                for (const n of valueNames(value)) visit(n);
+            };
+            for (const code of out.values()) for (const n of namesIn(code)) visit(n);
+            if (!grew) break;
+        }
+    };
+    rounds();
     // the career nodes: the candidates the scripts and globals name (or create by prefix), with the waypoints their
-    // links reach
-    const named = new Set<number>();
-    for (const code of out.values()) for (const n of namesIn(code)) named.add(n);
-    for (const g of globals) for (const n of valueNames(tr.globals.get(g)!)) named.add(n);
+    // links reach - and their trigger scripts brought too (a pick-up's, a ped's, a car's), on their objects; to a fixed
+    // point (a ped's script creates the next ped: the race's officer and friends)
     const kept = new Set<number>();
-    const todo: number[] = [];
-    for (const name of candidates.keys()) {
-        const text = (names.get(name) ?? "").toLowerCase();
-        if (named.has(name) || [...tr.createdPrefixes].some((p) => text.startsWith(p))) todo.push(name);
-        // (the career's own peds - College's intro photographer: run by his trigger script, named by no goal)
-        else if (thps4Scripts.CAREER_ONLY_PEDS.has(name)) todo.push(name);
-    }
-    while (todo.length) {
-        const name = todo.pop()!;
-        if (kept.has(name) || !candidates.has(name)) continue;
-        kept.add(name);
-        const links = (array[sourceIndex.get(name)!] as Struct).get("Links");
-        if (Array.isArray(links)) {
-            for (const i of links) {
-                const target = typeof i === "number" ? array[i] : undefined;
-                const v = target instanceof Struct ? target.get("Name") : undefined;
-                if (v instanceof Name) todo.push(v.value);
+    for (let pass = 0; pass < 20; pass++) {
+        const named = new Set<number>();
+        for (const code of out.values()) for (const n of namesIn(code)) named.add(n);
+        for (const g of globals) for (const n of valueNames(translator!.globals.get(g)!)) named.add(n);
+        const todo: number[] = [];
+        for (const name of candidates.keys()) {
+            const text = (names.get(name) ?? "").toLowerCase();
+            if (named.has(name) || [...translator!.createdPrefixes].some((p) => text.startsWith(p))) todo.push(name);
+            // (the career's own peds - College's intro photographer: run by his trigger script, named by no goal)
+            else if (thps4Scripts.CAREER_ONLY_PEDS.has(name)) todo.push(name);
+        }
+        while (todo.length) {
+            const name = todo.pop()!;
+            if (kept.has(name) || !candidates.has(name)) continue;
+            kept.add(name);
+            const links = (array[sourceIndex.get(name)!] as Struct).get("Links");
+            if (Array.isArray(links)) {
+                for (const i of links) {
+                    const target = typeof i === "number" ? array[i] : undefined;
+                    const v = target instanceof Struct ? target.get("Name") : undefined;
+                    if (v instanceof Name) todo.push(v.value);
+                }
             }
         }
+        let grew = false;
+        for (const [node, script, context] of made.triggers)
+            if (kept.has(node) && addRoot(script, context)) grew = true;
+        if (!grew) break;
+        rounds();
     }
-    // their trigger scripts: brought too (a pick-up's, a ped's)
-    const extraRoots = made.triggers
-        .filter(([node]) => kept.has(node))
-        .map(([, s, c]) => [s, c] as [number, scriptPort.Context]);
-    if (extraRoots.length) {
-        for (const r of extraRoots) if (!rootSet.has(r[0])) roots.push(r);
-        out = tr.run(roots);
-    }
+    const tr = translator!;
     // the nodes written: Links as names
     const careerNodes: Struct[] = [];
     const linksKey = checksum("Links");
@@ -835,7 +875,11 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
                     !input.levelScripts.has(v.value)
                 ),
         );
-        void script;
+        // (a node made with its script run on it - a Vehicle's, a level object's - carries it as THPS4's did: the made
+        // node's entries name it only for the peds; College's Viper took off on its own script - round C4COMBO)
+        const trigger = made.triggers.find(([node]) => node === name);
+        if (!(script instanceof Name) && trigger !== undefined && out.has(trigger[1]))
+            filtered.push([new Name(checksum("TriggerScript")), new Name(trigger[1])]);
         careerNodes.push(new Struct(filtered));
     }
     // the goal ids: the level's <level>_goal_<type> from the wrappers it calls (GoalManager_CreateGoalName forms
@@ -905,6 +949,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         leftOutGoals,
         leftOutAnims: animsLeftOut,
         streams: [...streams].sort((a, b) => a - b),
+        vehicles: [...kept].filter((k) => input.vehicleModels?.has(k) === true),
         report,
     };
 }
