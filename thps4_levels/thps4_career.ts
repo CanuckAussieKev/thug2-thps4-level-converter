@@ -15,8 +15,8 @@
 //   <level>_career_nodes    the THPS4 nodes those goals use that the free-skate level leaves out (pros and goal peds,
 //                           pick-ups, goal waypoints, set pieces), appended to the level's node array by the engine
 //                           (PortedCareer_AddNodes) - their Links as node names.
-// What isn't ported (minigames, cash, betting, the tour, pro challenges) is left out by rule and listed in the career's
-// left_out.
+// What isn't ported (minigames, betting, the tour, pro challenges, the shop cash is spent in) is left out by rule and
+// listed in the career's left_out.
 
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -28,6 +28,7 @@ import * as scriptPort from "thug2-level-converter-core/level_port/script_port.t
 import { resolveInstall } from "thug2-level-converter-core/lib/install.ts";
 import { decodeLatin1, valueText } from "thug2-level-converter-core/lib/text.ts";
 import * as thps4CareerModels from "./thps4_career_models.ts";
+import * as thps4Cash from "./thps4_cash.ts";
 import { fixGlyphs } from "./thps4_glyphs.ts";
 import * as thps4Pause from "./thps4_pause.ts";
 import * as thps4Prefixes from "./thps4_prefixes.ts";
@@ -52,7 +53,7 @@ const PRO_ANIMS = "pro_anims.qb";
 export const LEFT_OUT_GOALS: readonly { pattern: RegExp; reason: string }[] = [
     {
         pattern: /(^|_)AddMinigame_|^AddBettingGuy|^Add_?MapGuy/i,
-        reason: "minigames, betting and cash: THUG2 has no cash / bet / minigame commands (GoalManager_AddCash, GetCash, SpendCash, StartBetAttempt, AddMinigameTime...)",
+        reason: "minigames and betting: THUG2 has no bet / minigame commands (StartBetAttempt, AddMinigameTime...)",
     },
     { pattern: /^AddGoal_Tour/i, reason: "the tour: THUG2 has no tour goal" },
 ];
@@ -167,6 +168,8 @@ export function careerRewrites(thug2Scripts: ReadonlySet<number>, wrappers: Iter
 export const LOCAL_COMMANDS: ReadonlyMap<number, number> = new Map([
     [checksum("CreateLocal"), checksum("Create")],
     [checksum("KillLocal"), checksum("Kill")],
+    // (round C4CASH: THPS4's cash commands the engine's - thps4_cash.ts)
+    ...thps4Cash.COMMAND_EDITS,
 ]);
 export function callLocalCommands(body: scriptPort.Tok[]): number {
     let changed = 0;
@@ -959,6 +962,7 @@ export interface CareerLevel {
     goalsScript: string; // <level>_career_goals
     nodesName: string; // <level>_career_nodes
     goals: string[]; // the goal ids the goals script registers (<level>_goal_<type>, as THPS4's GoalManager_CreateGoalName)
+    goalCash: Record<string, number>; // (round C4CASH) what each of them pays in cash (goal_rewards.qb reward_cash)
     text: string; // NeverScript: the globals and the career nodes
     scripts: Map<number, Buffer>;
     names: Map<number, string>;
@@ -1220,6 +1224,16 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     }
     for (const [k, v] of thps4Stats.rewardStatementRewrites(checksum(`${PREFIX}goal_award_stat_point`)))
         rewrites.set(k, v);
+    // (round C4CASH: THPS4's cash - each goal it pays cash for registered with its reward_cash, and goal_give_rewards'
+    // GoalManager_AddCash the career's: thps4_cash.ts)
+    const cashRewards = thps4Cash.cashRewards(
+        sourceGlobals.get(checksum(`${PREFIX}goal_rewards`)) ?? sourceGlobals.get(checksum("goal_rewards")),
+    );
+    for (const [wrapper, type] of wrapperTypes) {
+        const amount = cashRewards.get(checksum(`${level}_goal_${type.toLowerCase()}`));
+        if (amount) rewrites.set(wrapper, thps4Cash.rewardCashRewrite(amount, rewrites.get(wrapper)));
+    }
+    for (const name of thps4Cash.PROVIDED) provided.add(name);
     const thug2 = port.thug2;
     let translator: scriptPort.Translator | null = null;
     let out = new Map<number, Buffer>();
@@ -1539,6 +1553,9 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     names.set(IS_PORTED_CAREER, "is_ported_career"); // (careerMode's)
     names.set(SHOW_GOAL_TIMER, "show_goal_timer"); // (careerRewrites')
     names.set(CAN_RETRY_GOAL, "can_retry_goal"); // (careerRewrites')
+    names.set(checksum(thps4Cash.ADD_CASH), thps4Cash.ADD_CASH); // (round C4CASH: the cash commands, LOCAL_COMMANDS')
+    names.set(checksum(thps4Cash.GET_CASH), thps4Cash.GET_CASH);
+    names.set(checksum("reward_cash"), "reward_cash");
     let text = tr.globalsNs() + rideScripts.ns;
     text += `${nodesName} = [\n${careerNodes.map((n) => `    ${qb.toNs(n, names, 1)}`).join("\n")}\n]\n`;
     let bytes = 0;
@@ -1586,6 +1603,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         goalsScript,
         nodesName,
         goals: [...new Set(goals)],
+        goalCash: thps4Cash.goalCash([...new Set(goals)], cashRewards),
         text,
         scripts: out,
         names,
@@ -1671,6 +1689,7 @@ export function careerJson(
     const byLoad = new Map(levels.map((l) => [`load_${l.base.toLowerCase()}`, l]));
     const leftOut: { what: string; reason: string; source: string }[] = [];
     const careerLevels: Record<string, unknown>[] = [];
+    const goalCash: Record<string, number> = {}; // (round C4CASH) goal id -> what it pays
     const levelOf = new Map<string, string>(); // THPS4 load script -> converted level name
     for (const l of levels) levelOf.set(`load_${l.base.toLowerCase()}`, l.name);
     info.forEach((entry, k) => {
@@ -1687,7 +1706,7 @@ export function careerJson(
         if (entry.points < 0) {
             leftOut.push({
                 what: `level ${entry.text}`,
-                reason: "bought with cash in THPS4's secrets shop (points_to_unlock -1): THUG2 has no cash",
+                reason: "bought with cash in THPS4's secrets shop (points_to_unlock -1): the port has no shop to spend its cash in",
                 source,
             });
             return;
@@ -1716,6 +1735,7 @@ export function careerJson(
             career_nodes: level.result.nodesName,
         });
         for (const g of level.result.leftOutGoals) leftOut.push(g);
+        Object.assign(goalCash, level.result.goalCash);
     });
     leftOut.push({
         what: "pro challenges",
@@ -1730,6 +1750,8 @@ export function careerJson(
         // (THPS4's CGoal::Win 0x004E6470 rewards a goal won the first time with one goal point - 0x004E9A10)
         points: { kind: "goal_points", per_goal: 1 },
         flow: "career",
+        // (round C4CASH: THPS4's goal_rewards.qb reward_cash per goal - the engine's cash, the HUD's and the progress screen's)
+        cash: { goals: goalCash, source: "scripts/goal_rewards.qb reward_cash" },
         levels: careerLevels,
         left_out: leftOut,
     };

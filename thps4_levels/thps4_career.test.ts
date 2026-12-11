@@ -28,6 +28,7 @@ const level = (goals: string[]): CareerLevel => ({
     goalsScript: "sch_career_goals",
     nodesName: "sch_career_nodes",
     goals,
+    goalCash: {},
     text: "",
     scripts: new Map(),
     names: new Map(),
