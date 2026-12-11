@@ -15,6 +15,7 @@ import {
     iconEntries,
     iconFlag,
     PROVIDED,
+    panelFontRewrite,
     rewardCashRewrite,
 } from "./thps4_cash.ts";
 
@@ -95,4 +96,16 @@ test("cash icons: the career node's model, the framework's pick-up script and it
     assert.equal((params.get("flag") as Name).value, checksum("ported_cash_sch_01"));
     assert.equal((params.get("flags") as Name[]).length, 2);
     assert.equal(names.get(checksum("ported_cash_sch_02")), "ported_cash_sch_02");
+});
+
+test("THPS4's panel messages in its small font (round C4POLISH): given unless the call names one", () => {
+    const braced = [nm("create_panel_message"), op(0x03), nm("text"), op(0x07), nm("x"), op(0x04), op(0x01)];
+    const given = panelFontRewrite(undefined)(braced)!;
+    assert.equal(given[1]!.t, 0x03);
+    assert.equal(given[2]!.name(), checksum("font_face"));
+    assert.equal(given[4]!.name(), checksum("small"));
+    const inline = [nm("create_panel_message"), nm("text"), op(0x07), nm("x"), op(0x01)];
+    assert.equal(panelFontRewrite(undefined)(inline)![1]!.name(), checksum("font_face"));
+    assert.equal(panelFontRewrite(undefined)(given)!.length, given.length); // (a call with a font_face keeps its own)
+    assert.equal(panelFontRewrite(() => null)(inline), null);
 });

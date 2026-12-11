@@ -1245,6 +1245,9 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         const amount = cashRewards.get(checksum(`${level}_goal_${type.toLowerCase()}`));
         if (amount) rewrites.set(wrapper, thps4Cash.rewardCashRewrite(amount, rewrites.get(wrapper)));
     }
+    // (round C4POLISH: THPS4's panel messages in its small font)
+    const panelKey = checksum(thps4Cash.PANEL_MESSAGE);
+    rewrites.set(panelKey, thps4Cash.panelFontRewrite(rewrites.get(panelKey)));
     for (const name of thps4Cash.PROVIDED) provided.add(name);
     for (const name of thps4Points.PROVIDED) provided.add(name);
     const thug2 = port.thug2;

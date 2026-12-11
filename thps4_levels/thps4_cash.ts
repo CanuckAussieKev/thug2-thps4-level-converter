@@ -144,3 +144,25 @@ export function iconEntries(
         ],
     };
 }
+
+// (round C4POLISH) THPS4's create_panel_message (panelmessage.qb) draws in its small font unless told another; THUG2's
+// (engine\menu\panelmessage.qb) in testtitle: a call without a font_face given THPS4's, so the goals' "You got $250!" and
+// the other panel messages come out as in THPS4. The statement `create_panel_message { ... }` or with its parameters inline.
+export const PANEL_MESSAGE = "create_panel_message";
+export function panelFontRewrite(
+    then: ((toks: scriptPort.Tok[]) => scriptPort.Tok[] | null) | undefined,
+): (toks: scriptPort.Tok[]) => scriptPort.Tok[] | null {
+    const fontFace = checksum("font_face");
+    return (toks) => {
+        const done = then === undefined ? toks : then(toks);
+        if (done === null || done.some((t) => t.name() === fontFace)) return done;
+        const i = done[0]!.i;
+        const at = done[1]?.t === 0x03 ? 2 : 1;
+        const added = [
+            scriptPort.nameTok(fontFace, i),
+            new scriptPort.Tok(0x07, Buffer.alloc(0), i),
+            scriptPort.nameTok(checksum("small"), i),
+        ];
+        return [...done.slice(0, at), ...added, ...done.slice(at)];
+    };
+}
