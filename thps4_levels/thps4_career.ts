@@ -32,6 +32,7 @@ import * as thps4Cash from "./thps4_cash.ts";
 import { fixGlyphs } from "./thps4_glyphs.ts";
 import * as thps4Pause from "./thps4_pause.ts";
 import * as thps4Prefixes from "./thps4_prefixes.ts";
+import * as thps4Races from "./thps4_races.ts";
 import * as thps4Rides from "./thps4_rides.ts";
 import * as thps4Scripts from "./thps4_scripts.ts";
 import * as thps4Stats from "./thps4_stats.ts";
@@ -1056,6 +1057,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
             gameObjects.add((n.get("Name") as Name).value);
     }
     made.goalObjects = gameObjects;
+    made.raceWaypoints = thps4Races.raceWaypointIds(sources); // (round C4RACE)
     const candidates = new Map<number, Struct>(); // name -> made node
     const sourceIndex = new Map<number, number>(); // name -> index in THPS4's array
     // (the scripts the career may bring, for standingPeds: a trigger script that only calls THPS4's generic ped AI -
@@ -1752,6 +1754,9 @@ export function careerJson(
         flow: "career",
         // (round C4CASH: THPS4's goal_rewards.qb reward_cash per goal - the engine's cash, the HUD's and the progress screen's)
         cash: { goals: goalCash, source: "scripts/goal_rewards.qb reward_cash" },
+        // (round C4RACE: the goal scripts the engine starts by name - the race's next waypoint, the horse's spots, the ped
+        // arrow... - THPS4's, under PREFIX, while the career runs)
+        script_prefix: PREFIX,
         levels: careerLevels,
         left_out: leftOut,
     };

@@ -213,6 +213,8 @@ export class Nodes {
     goalObjects: ReadonlySet<number> = new Set();
     // the career's nodes (thps4_career.ts): CAREER_ONLY_PEDS made as scripted peds
     career = false;
+    // (round C4RACE) the nodes the career's race goals name as their waypoints (thps4_races.ts): objects, not path points
+    raceWaypoints: ReadonlySet<number> = new Set();
     readonly counts = new Map<string, number>();
     private index: Map<qb.QbValue, number> | null = null;
 
@@ -411,6 +413,22 @@ export class Nodes {
                 if (!atStart) return this.leftOut("goal objects");
                 this.count("script objects (other types, created at the start)");
             } else this.count("script objects");
+            return this.made(
+                node,
+                [
+                    ...this.base(node, "GameObject"),
+                    [key(n, "Type"), key(n, "Ghost")],
+                    [null, key(n, "NeverSuspend")],
+                    [key(n, "model"), "none"],
+                    [key(n, "lod_dist1"), 400],
+                    [key(n, "lod_dist2"), 401],
+                ],
+                scriptPort.OBJECT,
+            );
+        }
+        if (cls === "waypoint" && this.career && this.raceWaypoints.has(name.value)) {
+            // (a race goal's waypoint: its exception - the skater within a radius - needs an object, thps4_races.ts)
+            this.count("race waypoints (ghost objects)");
             return this.made(
                 node,
                 [
