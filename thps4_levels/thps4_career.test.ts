@@ -242,6 +242,31 @@ test("scriptRunners: triggers, RunScriptOnObject, goal params and callers; anyth
     assert.equal(scriptRunners(bodies, global, []).get(S("won")), null); // (still named by the goals script's success=)
 });
 
+test("scriptRunners (round C4TPOSE): a statement on another object runs the script there", () => {
+    const S = (n: string) => checksum(n);
+    const COLON = op(0x42);
+    const LOCAL = op(0x2d);
+    const bodies = new Map<number, Tok[]>([
+        // (the trigger script hands its partner on: Lon_Bitch BitchName=TRG_Lon_Bitch_Right)
+        [S("leftScript"), [NL, nm("start"), nm("BitchName"), EQ, nm("Right"), NL]],
+        [S("start"), [NL, LOCAL, nm("BitchName"), COLON, nm("Obj_SwitchScript"), nm("dodge"), NL]],
+        [S("dodge"), [NL]],
+        [
+            S("intro"),
+            [NL, nm("Cop"), COLON, nm("Obj_SpawnScript"), nm("active"), NL, nm("Wife"), COLON, nm("react"), NL],
+        ],
+        [S("active"), [NL, nm("Obj_SetException"), nm("ex"), EQ, nm("x"), nm("scr"), EQ, nm("check"), NL]],
+        [S("check"), [NL]],
+        [S("react"), [NL]],
+    ]);
+    const nodes = new Set(["Left", "Right", "Cop", "Wife"].map(S));
+    const runners = scriptRunners(bodies, new Map(), [[S("Left"), S("leftScript")]], new Map(), new Set(), nodes);
+    assert.deepEqual([...runners.get(S("dodge"))!], [S("Right")]);
+    assert.deepEqual([...runners.get(S("active"))!], [S("Cop")]);
+    assert.deepEqual([...runners.get(S("check"))!], [S("Cop")]); // (its exception: on its own object)
+    assert.deepEqual([...runners.get(S("react"))!], [S("Wife")]);
+});
+
 test("animRewrites: kept when every runner has the animations, else left out with why", () => {
     const S = (n: string) => checksum(n);
     const text = (n: number) =>

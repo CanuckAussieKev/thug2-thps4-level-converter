@@ -365,6 +365,7 @@ const TRIGGER_OBJ_ID = checksum("trigger_obj_id");
 const RUN_ON_OBJECT = checksum("RunScriptOnObject");
 const OBJ_SET_EXCEPTION = checksum("Obj_SetException");
 const OBJ_SPAWN_SCRIPT = checksum("Obj_SpawnScript");
+const OBJ_SWITCH_SCRIPT = checksum("Obj_SwitchScript");
 const SCR = checksum("scr");
 // (a node's Type names its kind, not a script: College's pros of Type=Ped_Ollie aren't THPS4's Ped_Ollie script)
 const NODE_TYPE = checksum("Type");
@@ -373,35 +374,6 @@ const GOTO = checksum("goto");
 const GOTOS: ReadonlySet<number> = new Set([GOTO, checksum("GotoPreserveParams")]);
 const ID = checksum("id");
 const TRIGGER_SCRIPT = checksum("TriggerScript");
-
-// The scripts goal params hand to the goal's trigger object under TRIGGER_SCRIPT_KEYS (a global's structure, a
-// statement's `trigger_wait_script = <script>`): THPS4's goal_utilities runs them there - `RunScriptOnObject
-// id=<trigger_obj_id> <trigger_wait_script>`, the script a local, which runnerContexts can't follow (round C4TPOSE).
-export function triggerHandedScripts(
-    bodies: ReadonlyMap<number, readonly scriptPort.Tok[]>,
-    globals: ReadonlyMap<number, qb.QbValue>,
-): Set<number> {
-    const out = new Set<number>();
-    const walk = (value: qb.QbValue): void => {
-        if (Array.isArray(value)) for (const v of value) walk(v);
-        else if (value instanceof Struct) {
-            for (const [k, v] of value.entries) {
-                if (k !== null && TRIGGER_SCRIPT_KEYS.has(k.value) && v instanceof Name && bodies.has(v.value))
-                    out.add(v.value);
-                else walk(v);
-            }
-        }
-    };
-    for (const value of globals.values()) walk(value);
-    for (const body of bodies.values()) {
-        body.forEach((t, k) => {
-            const v = body[k + 2];
-            if (t.t === 0x16 && TRIGGER_SCRIPT_KEYS.has(t.name()!) && body[k + 1]?.t === 0x07 && v?.t === 0x16)
-                if (bodies.has(v.name()!)) out.add(v.name()!);
-        });
-    }
-    return out;
-}
 
 // The objects (node names) that run each script of `bodies` - null where one of them isn't known. A script runs on:
 // the nodes whose TriggerScript it is (`triggers`: [node, script]); `RunScriptOnObject id=<node> <script>`'s node; the
@@ -413,6 +385,9 @@ export function triggerHandedScripts(
 // call the parameter it is passed under (`<script_name> <script_params>`: THPS4's GenericPro_RunScript runs the pro
 // lists' script_name entries - Ped_Ollie...); and `RunScriptOnObject id=<trigger_obj_id> <script>` runs it on every
 // goal's trigger object (goal_utilities' GenericProWaiting / GenericProSuccess on the goals' pros).
+// Round C4TPOSE - a statement on another object (`<node>:<script>`, `<node>:Obj_SpawnScript <script>`, `<node>:
+// Obj_SetException scr=<script>`; `<param>:...` on every node passed anywhere as `<param> = <node>` - London's girls
+// hand each other `BitchName`) runs it on that object; Obj_SwitchScript as Obj_SpawnScript.
 // (The node array's TriggerScript entries are `triggers`, not a script named elsewhere.) Named anywhere else - a
 // SpawnScript, a speech box's pad_choose_script, a parameter set to it, RunScriptOnObject with another id passed in -
 // or by nothing, its runners aren't known (null), nor those of what it calls.
@@ -423,6 +398,8 @@ export function scriptRunners(
     defaults: ReadonlyMap<number, number> = new Map(),
     // the goal wrappers left out (LEFT_OUT_GOALS): their calls' trigger_obj_id is no goal's (College's minigames)
     leftOut: ReadonlySet<number> = new Set(),
+    // the level's node names (a `<param>:` prefix's objects are the nodes passed as it); without: every name passed
+    nodes: ReadonlySet<number> | null = null,
 ): Map<number, Set<number> | null> {
     const direct = new Map<number, Set<number>>();
     const unknown = new Set<number>();
@@ -447,6 +424,28 @@ export function scriptRunners(
             paramCallers.get(param.name()!)!.add(script);
         });
     }
+    // the nodes passed under each parameter name (`<param> = <node>`, a statement's or a global's)
+    const passed = new Map<number, Set<number>>();
+    const pass = (param: number, value: number): void => {
+        if (nodes !== null && !nodes.has(value)) return;
+        if (!passed.has(param)) passed.set(param, new Set());
+        passed.get(param)!.add(value);
+    };
+    for (const body of bodies.values()) {
+        body.forEach((t, k) => {
+            const v = body[k + 2];
+            if (t.t === 0x16 && body[k + 1]?.t === 0x07 && v?.t === 0x16) pass(t.name()!, v.name()!);
+        });
+    }
+    const walkPassed = (value: qb.QbValue): void => {
+        if (Array.isArray(value)) for (const v of value) walkPassed(v);
+        else if (value instanceof Struct)
+            for (const [k, v] of value.entries) {
+                if (k !== null && v instanceof Name) pass(k.value, v.value);
+                else walkPassed(v);
+            }
+    };
+    for (const value of globals.values()) walkPassed(value);
     const goalObjects = new Set<number>(); // every trigger_obj_id named
     const goalRuns = new Set<number>(); // the scripts RunScriptOnObject id=<trigger_obj_id> runs
     // a scope's (a statement's or a structure's) `key = <name>` pairs and its trigger_obj_id
@@ -486,6 +485,11 @@ export function scriptRunners(
         let runOn: { id: number | null; target: number | null; seen: boolean; goal: boolean } | null = null;
         let gotoNext = false;
         let command = 0; // (the line's first name)
+        let on: Set<number> | null = null; // (the line's `<object>:` prefix's objects)
+        const runOnPrefix = (target: number): void => {
+            if (on!.size) for (const node of on!) add(target, node);
+            else unknown.add(target);
+        };
         for (let k = 0; k < body.length; k++) {
             const tok = body[k]!;
             const top = scopes.at(-1)!;
@@ -502,6 +506,7 @@ export function scriptRunners(
                 }
                 lineStart = true;
                 gotoNext = false;
+                if (scopes.length === 1) on = null;
                 if (scopes.length === 1) command = 0; // (a structure may span lines: its statement's command kept)
                 continue;
             }
@@ -518,6 +523,11 @@ export function scriptRunners(
                 // - or one a script calls by the param)
                 const param = body[k + 1]?.name() ?? null;
                 const value = body[k + 3];
+                if (lineStart && scopes.length === 1 && param !== null && body[k + 2]?.t === 0x42) {
+                    on = new Set(passed.get(param) ?? []);
+                    k += 2; // (the line's command next)
+                    continue;
+                }
                 if (lineStart && param !== null && body[k + 2]?.t === 0x07 && value?.t === 0x16) {
                     const v = value.name()!;
                     if (bodies.has(v)) {
@@ -544,8 +554,10 @@ export function scriptRunners(
                         top.object = v;
                         if (!leftOut.has(command)) goalObjects.add(v);
                     } else if (runOn !== null && name === ID) runOn.id = v;
-                    else if (name === SCR && command === OBJ_SET_EXCEPTION && bodies.has(v)) call(v, script);
-                    else if (bodies.has(v)) top.pairs.push([name, v]);
+                    else if (name === SCR && command === OBJ_SET_EXCEPTION && bodies.has(v)) {
+                        if (on !== null) runOnPrefix(v);
+                        else call(v, script);
+                    } else if (bodies.has(v)) top.pairs.push([name, v]);
                 } else if (runOn !== null && name === ID) {
                     runOn.id = null;
                     runOn.goal = value?.t === 0x2d && body[k + 3]?.name() === TRIGGER_OBJ_ID;
@@ -554,9 +566,18 @@ export function scriptRunners(
                 lineStart = false;
                 continue;
             }
+            if (lineStart && scopes.length === 1 && body[k + 1]?.t === 0x42) {
+                on = new Set([name]);
+                k += 1; // (the line's command next)
+                continue;
+            }
             if (lineStart || gotoNext) {
                 lineStart = false;
                 if (scopes.length === 1) command = name;
+                if (on !== null && scopes.length === 1 && bodies.has(name)) {
+                    runOnPrefix(name);
+                    continue;
+                }
                 if (name === RUN_ON_OBJECT && scopes.length === 1) {
                     runOn = { id: null, target: null, seen: false, goal: false };
                     continue;
@@ -577,9 +598,14 @@ export function scriptRunners(
                 if (bodies.has(name)) runOn.target = name;
                 continue;
             }
-            // (Obj_SpawnScript's script: on the spawning script's object)
-            if (command === OBJ_SPAWN_SCRIPT && scopes.length === 1 && bodies.has(name)) {
-                call(name, script);
+            // (Obj_SpawnScript's / Obj_SwitchScript's script: on the spawning script's object, or the prefix's)
+            if (
+                (command === OBJ_SPAWN_SCRIPT || command === OBJ_SWITCH_SCRIPT) &&
+                scopes.length === 1 &&
+                bodies.has(name)
+            ) {
+                if (on !== null) runOnPrefix(name);
+                else call(name, script);
                 command = 0;
                 continue;
             }
@@ -1161,6 +1187,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         nodeTriggers,
         wrapperObjects,
         new Set(leftOutWrappers.keys()),
+        nodeNames,
     );
     const leftOutAnims = new Map<number, Set<string>>();
     const nameText = (n: number): string => names.get(n) ?? `#${n.toString(16).padStart(8, "0")}`;
@@ -1199,6 +1226,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     // (a root's callees run on its object: `runners` gives the rounds' roots of them its context, not none)
     // (and so do the scripts it hands to its object: an exception's scr=, Obj_SpawnScript's - College's Viper's take-off,
     // the race friends' cheer; round C4COMBO)
+    const settled = new Set<number>(); // (the scripts runnersSettled gave a context: a root's hand-off takes them)
     const addRoot = (script: number, context: scriptPort.Context): boolean => {
         if (rootSet.has(script)) return false;
         roots.push([script, context]);
@@ -1224,7 +1252,8 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
                         body[k - 2]!.name() === SCR);
                 // (and `goto <script>`: on the same object - College's Sch_GoalFratGuy's Sch_GoalFratGuyFall; round C4ANIM)
                 const gone = before !== null && before.t === 0x16 && GOTOS.has(before.name()!) && !GOTOS.has(name);
-                if ((lineStart || handed || gone) && bodies.has(name) && !runners.has(name)) {
+                if ((lineStart || handed || gone) && bodies.has(name) && (!runners.has(name) || settled.has(name))) {
+                    settled.delete(name);
                     runners.set(name, context);
                     todo.push(name);
                     // (a script already brought as a root with no object: run on this one instead)
@@ -1266,23 +1295,45 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
             if (bodies.has(script) && !runners.has(script)) runners.set(script, scriptPort.PED);
     }
     if (proLists.size) report.push(`pro animation lists: ${proLists.size}`);
-    // (round C4TPOSE: the scripts the goal params hand to their trigger objects run on those objects - on peds, the
-    // ped's: College's Sch_TrashedWaiting, Your Buddy's wait in the bin, whose Obj_PlayAnim, translated as no object's,
-    // was left out without a word - the pro stood in the bind pose)
+    // (round C4TPOSE: a script no root's hand-off gives a context runs in its known runners' (scriptRunners) when they
+    // agree - each runner's trigger script's context, else its object's, a pedestrian's the ped's: the scripts the goal
+    // params hand to their trigger objects - College's Sch_TrashedWaiting, Your Buddy's wait in the bin -, the ones a
+    // statement hands to another object - London's cops' and girls'. Translated as no object's, their Obj_PlayAnim /
+    // Obj_CycleAnim were left out without a word and the peds stood in the bind pose. Settled before each round, after
+    // the roots: their hand-offs come first)
     const nodeClass = new Map<number, string>();
     for (const n of array) {
         const v = n instanceof Struct ? n.get("Name") : undefined;
         if (n instanceof Struct && v instanceof Name) nodeClass.set(v.value, nodes.classOf(n, names));
     }
-    for (const script of triggerHandedScripts(runnerBodies, runnerGlobals)) {
-        if (runners.has(script)) continue;
-        const objects = scriptObjects.get(script);
-        if (!objects?.size) continue;
-        const peds = [...objects].every((o) => nodeClass.get(o) === "pedestrian");
-        runners.set(script, peds ? scriptPort.PED : scriptPort.OBJECT);
-    }
+    const nodeContext = (node: number): scriptPort.Context | undefined => {
+        const trigger = made.triggers.find(([n]) => n === node);
+        if (trigger !== undefined) return trigger[2] as scriptPort.Context;
+        const object = objects.get(node);
+        const own = Array.isArray(object) ? object[0] : object;
+        return own === scriptPort.NONE && nodeClass.get(node) === "pedestrian" ? scriptPort.PED : own;
+    };
+    const runnersSettled = (): void => {
+        for (const [script, objects] of scriptObjects) {
+            if (runners.has(script) || !objects?.size) continue;
+            const contexts = new Set([...objects].map(nodeContext));
+            const [context] = contexts;
+            if (contexts.size === 1 && context !== undefined && context !== scriptPort.NONE) {
+                runners.set(script, context);
+                settled.add(script);
+            }
+        }
+        // (a script already brought as a root with no object: run on its runners instead)
+        for (let i = 0; i < roots.length; i++) {
+            const [root, context] = roots[i]!;
+            const settledContext = runners.get(root);
+            if (context === scriptPort.NONE && settled.has(root) && settledContext !== undefined)
+                roots[i] = [root, settledContext];
+        }
+    };
     const globals = new Set<number>();
     const rounds = (): void => {
+        runnersSettled();
         for (let round = 0; round < 20; round++) {
             translator = new scriptPort.Translator(sources, thug2, translatable, nodeNames, allNames, names, {
                 provided,
