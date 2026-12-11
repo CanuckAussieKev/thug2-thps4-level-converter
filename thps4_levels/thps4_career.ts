@@ -982,6 +982,8 @@ export interface CareerLevel {
     // the prefixes the career passes that THUG2's prefix rule misses for some node of the level or the career
     // (thps4_prefixes.ts): the level's <node array>_string_prefixes
     stringPrefixes: string[];
+    // every prefix text the scripts pass against the nodes (thps4_prefixes.ts auditPrefixes)
+    prefixAudit: thps4Prefixes.PrefixAuditRow[];
     report: string[];
 }
 
@@ -1382,9 +1384,13 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         for (const code of out.values()) for (const n of namesIn(code)) named.add(n);
         for (const g of globals) for (const n of valueNames(translator!.globals.get(g)!)) named.add(n);
         const todo: number[] = [];
+        // (round C4GOALS2: and every prefix the career's scripts pass as a goal's parameter - trigger_prefix: College's
+        // spine transfer checker TRG_G_TS_SpineChecker, a Ghost the goal's `create prefix=<trigger_prefix>` makes -,
+        // not only the ride goals' geo_prefix and the Creates' prefix=)
+        const passed = [...thps4Prefixes.passedPrefixes(out.values(), names)].map((t) => t.toLowerCase());
         for (const name of candidates.keys()) {
             const text = (names.get(name) ?? "").toLowerCase();
-            const created = [...translator!.createdPrefixes, ...geoPrefixes.goal];
+            const created = [...translator!.createdPrefixes, ...geoPrefixes.goal, ...passed];
             if (named.has(name) || created.some((p) => text.startsWith(p))) todo.push(name);
             // (the career's own peds - College's intro photographer: run by his trigger script, named by no goal - and
             // the level's standing peds with scripts of their own)
@@ -1545,6 +1551,37 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
             .join(", ")}`,
     );
     report.push(`career nodes by kind: ${valueText(countBy(careerNodes, names))}`);
+    // (the prefixes the career's scripts pass, and - round C4GOALS2 - the level's own scripts: the free-skate level's
+    // `create prefix=TRG_Foo` meets THUG2's prefix rule too)
+    const levelBodies = [...input.levelScripts].flatMap((n) => {
+        const body = bodies.get(n);
+        return body === undefined ? [] : [body.map((t): [number, Uint8Array] => [t.t, t.p])];
+    });
+    const usedPrefixes = new Set([
+        ...thps4Prefixes.passedPrefixes(out.values(), names),
+        ...thps4Prefixes.passedPrefixesIn(levelBodies, names),
+    ]);
+    const listed = new Set(
+        thps4Prefixes.stringPrefixes(
+            usedPrefixes,
+            [...levelNames, ...kept].map((n) => names.get(n) ?? "").filter((t) => t !== ""),
+        ),
+    );
+    const prefixAudit = thps4Prefixes.auditPrefixes(
+        thps4Prefixes.prefixUses([...out.values()].map(thps4Prefixes.compiledTokens), names),
+        thps4Prefixes.prefixUses(levelBodies, names),
+        usedPrefixes,
+        array.flatMap((n) => {
+            const v = n instanceof Struct ? n.get("Name") : undefined;
+            return v instanceof Name ? [names.get(v.value) ?? ""] : [];
+        }),
+        [...levelNames, ...kept].map((n) => names.get(n) ?? ""),
+        listed,
+    );
+    const broken = prefixAudit.filter(thps4Prefixes.auditRowBroken);
+    report.push(
+        `prefix audit: ${prefixAudit.length} prefix texts, ${broken.length} broken${broken.length ? `: ${broken.map((r) => `${r.text} (THPS4 ${r.original}, here ${r.converted}, found ${r.found})`).join(", ")}` : ""}`,
+    );
     return {
         goalsScript,
         nodesName,
@@ -1561,10 +1598,8 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         models,
         pauseText: thps4Pause.pauseItemsScript(new Set(thps4Pause.PAUSE_SCRIPTS.filter((t) => out.has(checksum(t))))),
         rides: rideStarted,
-        stringPrefixes: thps4Prefixes.stringPrefixes(
-            thps4Prefixes.passedPrefixes(out.values()),
-            [...levelNames, ...kept].map((n) => names.get(n) ?? "").filter((t) => t !== ""),
-        ),
+        stringPrefixes: [...listed].sort(),
+        prefixAudit,
         report,
     };
 }

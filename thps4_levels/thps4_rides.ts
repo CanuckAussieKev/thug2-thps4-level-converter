@@ -56,6 +56,7 @@ const PARAMS = checksum("params");
 const RACEMODE = checksum("racemode");
 const CAR_MODE = checksum("CarMode");
 const GEO_PREFIX = checksum("geo_prefix");
+const TRIGGER_PREFIX = checksum("trigger_prefix");
 const CREATE = checksum("Create");
 const PREFIX_KEY = checksum("prefix");
 const NAME_KEY = checksum("name");
@@ -314,6 +315,13 @@ export function geoPrefixes(
                 if (isString && ride && t.name() === GEO_PREFIX && text(v)) {
                     out.add(text(v));
                     out.add(`trg_${text(v)}`);
+                }
+                // (round C4GOALS2: every goal's own - a trigger_prefix's nodes (College's spine transfer checker, a Ghost
+                // running Sch_TS_SpineChecker) and the other goals' geo_prefix geometry - made by goal_start as well;
+                // their trigger scripts are the career's too. The pro sets (proset_prefix) are the level's own geometry)
+                if (isString && !ride && (t.name() === GEO_PREFIX || t.name() === TRIGGER_PREFIX) && text(v)) {
+                    out.add(text(v));
+                    if (t.name() !== TRIGGER_PREFIX) out.add(`trg_${text(v)}`);
                 }
                 if (isString && rideScripts.has(name) && first?.name() === CREATE && t.name() === PREFIX_KEY && text(v))
                     created.add(text(v));

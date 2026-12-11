@@ -31,25 +31,58 @@ function addGeometryPrefixes(out: Set<string>, text: string): void {
     }
 }
 
-// The prefix texts compiled scripts pass: each `prefix="X"` and `trigger_prefix="X"`, and each `geo_prefix="X"` /
-// `proset_prefix="X"` as X, TRG_X and their NOT forms (goal_start's).
-export function passedPrefixes(scripts: Iterable<Uint8Array>): Set<string> {
-    const out = new Set<string>();
+// Every `<key>="text"` of a script whose key is a prefix: `prefix`, `trigger_prefix`, `geo_prefix`, `proset_prefix`, any
+// goal parameter ending _prefix (round C4GOALS2). `names` gives the key's text (a script's names; the four known ones
+// without). A text's keys: the audit's table.
+export type TokenPairs = Iterable<readonly [number, Uint8Array]>;
+export function prefixUses(
+    scripts: Iterable<TokenPairs>,
+    names?: ReadonlyMap<number, string>,
+): Map<string, Set<string>> {
+    const out = new Map<string, Set<string>>(); // text -> the keys passing it
     for (const code of scripts) {
-        const toks = [...scriptPort.plainTokens(code)];
+        const toks = [...code];
         toks.forEach(([t, p], k) => {
             const eq = toks[k + 1];
             const v = toks[k + 2];
             if (t !== 0x16 || eq?.[0] !== 0x07 || v === undefined || (v[0] !== 0x1b && v[0] !== 0x1c)) return;
             const key = scriptPort.u32(p);
-            if (key !== PREFIX && key !== GEO_PREFIX && key !== PROSET_PREFIX && key !== TRIGGER_PREFIX) return;
+            const keyText = names?.get(key) ?? KNOWN.get(key) ?? "";
+            if (!/(^|_)prefix$/i.test(keyText)) return;
             const text = Buffer.from(v[1]).toString("latin1").replace(/\0.*$/s, "");
             if (!text) return;
-            out.add(text);
-            if (key === GEO_PREFIX || key === PROSET_PREFIX) addGeometryPrefixes(out, text);
+            const keys = out.get(text) ?? new Set<string>();
+            keys.add(keyText.toLowerCase());
+            out.set(text, keys);
         });
     }
     return out;
+}
+const KNOWN = new Map<number, string>([
+    [PREFIX, "prefix"],
+    [GEO_PREFIX, "geo_prefix"],
+    [PROSET_PREFIX, "proset_prefix"],
+    [TRIGGER_PREFIX, "trigger_prefix"],
+]);
+
+export function compiledTokens(code: Uint8Array): TokenPairs {
+    return scriptPort.plainTokens(code);
+}
+
+// The prefix texts scripts pass: each `<key>_prefix="X"` / `prefix="X"` as X, and a geo_prefix / proset_prefix X also as
+// TRG_X and their NOT forms (goal_start's).
+export function passedPrefixesIn(scripts: Iterable<TokenPairs>, names?: ReadonlyMap<number, string>): Set<string> {
+    const out = new Set<string>();
+    for (const [text, keys] of prefixUses(scripts, names)) {
+        out.add(text);
+        if (keys.has("geo_prefix") || keys.has("proset_prefix")) addGeometryPrefixes(out, text);
+    }
+    return out;
+}
+
+// (compiled scripts)
+export function passedPrefixes(scripts: Iterable<Uint8Array>, names?: ReadonlyMap<number, string>): Set<string> {
+    return passedPrefixesIn([...scripts].map(compiledTokens), names);
 }
 
 // Whether THUG2's rule finds `name` by `prefix` (any case): the part before a '_' (not "TRG"), or before the closing
@@ -67,7 +100,7 @@ export function stringPrefixes(prefixes: Iterable<string>, names: Iterable<strin
     const out = new Set<string>();
     for (const p of prefixes) {
         const lower = p.toLowerCase();
-        if (all.some((n) => n.length > p.length && n.toLowerCase().startsWith(lower) && !thug2Finds(n, p))) out.add(p);
+        if (all.some((n) => n.length >= p.length && n.toLowerCase().startsWith(lower) && !thug2Finds(n, p))) out.add(p);
     }
     return [...out].sort();
 }
@@ -76,4 +109,57 @@ export function stringPrefixes(prefixes: Iterable<string>, names: Iterable<strin
 export function stringPrefixesNs(nodeArray: string, prefixes: readonly string[]): string {
     if (!prefixes.length) return "";
     return `${nodeArray}_string_prefixes = [\n${prefixes.map((p) => `    ${JSON.stringify(p)}`).join("\n")}\n]\n`;
+}
+
+// --- the audit (round C4GOALS2) ---------------------------------------------------------------------------------------
+
+// One prefix text the level's or the career's scripts pass: how many nodes THPS4's array has starting with it, how many
+// of those the converted level or its career has, and how many THUG2 finds by it (its own rule, or the level's string
+// prefixes). Broken: THPS4 has nodes by it and THUG2 finds none, or fewer than the converted level holds.
+export interface PrefixAuditRow {
+    text: string;
+    keys: string[]; // the parameters passing it (prefix, trigger_prefix...; "derived": TRG_X / NOT forms of a geo / proset prefix)
+    from: string; // career, level or both
+    original: number;
+    converted: number;
+    found: number;
+}
+
+export function auditRowBroken(r: PrefixAuditRow): boolean {
+    return r.original > 0 && (r.converted === 0 || r.found < r.converted);
+}
+
+export function auditPrefixes(
+    career: ReadonlyMap<string, ReadonlySet<string>>,
+    level: ReadonlyMap<string, ReadonlySet<string>>,
+    derived: Iterable<string>,
+    originalNames: readonly string[],
+    convertedNames: readonly string[],
+    listed: ReadonlySet<string>,
+): PrefixAuditRow[] {
+    const rows = new Map<string, PrefixAuditRow>();
+    const add = (text: string, keys: Iterable<string>, from: string): void => {
+        const row = rows.get(text) ?? { text, keys: [], from, original: 0, converted: 0, found: 0 };
+        row.keys = [...new Set([...row.keys, ...keys])].sort();
+        if (row.from !== from) row.from = "both";
+        rows.set(text, row);
+    };
+    for (const [t, k] of career) add(t, k, "career");
+    for (const [t, k] of level) add(t, k, "level");
+    for (const t of derived) if (!rows.has(t)) add(t, ["derived"], "career");
+    for (const row of rows.values()) {
+        const lower = row.text.toLowerCase();
+        row.original = originalNames.filter((n) => n.toLowerCase().startsWith(lower)).length;
+        const have = convertedNames.filter((n) => n.toLowerCase().startsWith(lower));
+        row.converted = have.length;
+        row.found = have.filter((n) => listed.has(row.text) || thug2Finds(n, row.text)).length;
+    }
+    return [...rows.values()].sort((a, b) => a.text.localeCompare(b.text));
+}
+
+export function auditLines(level: string, rows: readonly PrefixAuditRow[]): string[] {
+    return rows.map(
+        (r) =>
+            `${level}\t${r.text}\t${r.keys.join("+")}\t${r.from}\t${r.original}\t${r.converted}\t${r.found}\t${auditRowBroken(r) ? "BROKEN" : ""}`,
+    );
 }

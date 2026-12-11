@@ -727,6 +727,7 @@ interface Args {
     thps4: string;
     out: string | undefined;
     ns: string;
+    audit: string; // (a file the prefix audit's table is written to - round C4GOALS2)
     noScripts: boolean;
     noCareer: boolean;
     thugpro: string; // THUGPRO's install (thugpro_new's files are read from it)
@@ -1233,6 +1234,13 @@ export function cmdConvert(args: Args): void {
                     writeQb(text);
                     careerResult.report.push("ride animations loaded by load_level_anims");
                 }
+                // (round C4GOALS2: every prefix the scripts pass against the nodes: the table, and the broken ones reported)
+                if (args.audit) {
+                    fs.appendFileSync(
+                        args.audit,
+                        `${thps4Prefixes.auditLines(name, careerResult.prefixAudit).join("\n")}\n`,
+                    );
+                }
                 // (round C4LUGE: the career's prefix= texts THUG2's prefix rule misses - thps4_prefixes.ts)
                 if (careerResult.stringPrefixes.length) {
                     text += thps4Prefixes.stringPrefixesNs(`${name}_NodeArray`, careerResult.stringPrefixes);
@@ -1426,6 +1434,7 @@ export function main(argv: readonly string[] = process.argv.slice(2)): number {
             thps4: { kind: "string", default: "C:\\Games\\THPS4" },
             out: { kind: "string" },
             ns: { kind: "string", default: "" },
+            audit: { kind: "string", default: "" },
             "no-scripts": { kind: "flag" },
             // no THPS4 career (thps4_career.ts: the levels' career .qb files and careers/thps4.json)
             "no-career": { kind: "flag" },
@@ -1463,6 +1472,7 @@ export function main(argv: readonly string[] = process.argv.slice(2)): number {
         thps4: parsed.strings.get("thps4")!,
         out: parsed.strings.get("out"),
         ns: parsed.strings.get("ns")!,
+        audit: parsed.strings.get("audit")!,
         noScripts: parsed.flags.get("no-scripts")!,
         noCareer: parsed.flags.get("no-career")!,
         legacyNames: parsed.flags.get("legacy-names")!,

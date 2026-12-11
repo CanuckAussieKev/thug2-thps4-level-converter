@@ -41,6 +41,7 @@ const level = (goals: string[]): CareerLevel => ({
     pauseText: "",
     rides: false,
     stringPrefixes: [],
+    prefixAudit: [],
     report: [],
 });
 

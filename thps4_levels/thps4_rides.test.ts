@@ -56,7 +56,7 @@ test("a THPS4 ride start is THUG2's Vehicle_Start with the ride's params and THP
     assert.equal(rideStart([n("MakeSkaterGoto"), n("SkaterInit"), op(EOL)], text), null);
 });
 
-test("the ride goals' prefixes: geo_prefix of a statement naming a ride script, Create's of a ride script", () => {
+test("the goals' prefixes: geo_prefix and trigger_prefix of a goal's statement, Create's of a ride script", () => {
     const bodies = new Map<number, Tok[]>([
         [
             checksum("goals"),
@@ -73,6 +73,11 @@ test("the ride goals' prefixes: geo_prefix of a statement naming a ride script, 
                 n("geo_prefix"),
                 op(EQ),
                 str("G_GAPS"),
+                op(EOL),
+                n("AddGoal_Trickspot"),
+                n("trigger_prefix"),
+                op(EQ),
+                str("TRG_G_TS_SpineChecker"),
                 op(EOL),
             ],
         ],
@@ -98,7 +103,8 @@ test("the ride goals' prefixes: geo_prefix of a statement naming a ride script, 
     const reach = rideLevelScripts(new Set(bodies.keys()), bodies, new Set());
     assert.deepEqual([...reach], [checksum("race_start")]);
     const got = geoPrefixes(checksum("goals"), bodies, reach);
-    assert.deepEqual(got.goal, ["g_race3_check", "trg_g_race3_check"]);
+    // (round C4GOALS2: the other goals' geo_prefix and trigger_prefix too - a goal makes them all)
+    assert.deepEqual(got.goal, ["g_gaps", "g_race3_check", "trg_g_gaps", "trg_g_race3_check", "trg_g_ts_spinechecker"]);
     assert.deepEqual(got.created, ["g_race_geo1"]);
     assert.deepEqual([...got.createdNames], [checksum("TRG_BailCheck")]);
 });
