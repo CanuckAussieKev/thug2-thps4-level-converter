@@ -4,9 +4,21 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as pedRigs from "thug2-level-converter-core/level_port/ped_rigs.ts";
+import type * as qb from "thug2-level-converter-core/level_port/qb.ts";
+import { checksum, Name, Struct } from "thug2-level-converter-core/level_port/qb.ts";
+import { Tok } from "thug2-level-converter-core/level_port/script_port.ts";
 import * as thug2Scene from "thug2-level-converter-core/level_port/thug2_scene.ts";
 import type * as thps4 from "./thps4.ts";
-import { IDLE, ROLES, SKELETON, skeletonMismatch, Thps4Peds } from "./thps4_peds.ts";
+import {
+    IDLE,
+    noPeople,
+    pathVelocity,
+    pedAiRoles,
+    ROLES,
+    SKELETON,
+    skeletonMismatch,
+    Thps4Peds,
+} from "./thps4_peds.ts";
 import { BONES, colorChannel, skinMaterial, toThug2Skin } from "./thps4_skin.ts";
 
 const pass = (): thps4.Pass => ({
@@ -168,4 +180,54 @@ test("THPS4's people: our names, rigs, and every role's THPS4 animation named", 
     }
     assert.deepEqual(IDLE, ["Ped_M_Idle1", "Ped_F_Idle1"]);
     assert.equal(ROLES.find(([re]) => re.test("Ped_M_Walk2"))?.[1], "Ped_M_Walk1");
+});
+
+test("pedAiRoles: THPS4's people under THUG2's ped AI given THPS4's assets, walkers THPS4's path speed", () => {
+    const names = new Map<number, string>();
+    const node = (script: string): Struct => {
+        names.set(checksum(script), script);
+        return new Struct([[new Name(checksum("TriggerScript")), new Name(checksum(script))]]);
+    };
+    const walker = node("WScript");
+    const stander = node("SScript");
+    const skater = node("KScript");
+    const thug2 = node("TScript");
+    const own = noPeople();
+    own.rigs.set(walker, pedRigs.THPS4_FEMALE);
+    own.rigs.set(stander, pedRigs.THPS4_MALE);
+    own.rigs.set(skater, pedRigs.THPS4_MALE);
+    const scripts = new Map([
+        ["WScript", "Ped_InitAI"],
+        ["SScript", "Ped_InitAI stand"],
+        ["KScript", "Ped_InitAI skater"],
+        ["TScript", "Ped_InitAI"],
+    ]);
+    const peds = { walkSpeed: 5 } as unknown as Thps4Peds;
+    const roles = pedAiRoles(peds, own, [walker, stander, skater, thug2], scripts, names);
+    assert.deepEqual([...roles.sexes].sort(), [false, true]);
+    assert.equal(roles.people, 2);
+    assert.equal(scripts.get("WScript"), "Ped_InitAI THPS4_default_female_anim_assets speed=5");
+    assert.equal(scripts.get("SScript"), "Ped_InitAI stand THPS4_default_male_anim_assets");
+    assert.equal(scripts.get("KScript"), "Ped_InitAI skater");
+    assert.equal(scripts.get("TScript"), "Ped_InitAI");
+});
+
+test("pathVelocity: ped_initialize_movement's Obj_SetPathVelocity <n> fps", () => {
+    const nm = (s: string): Tok => new Tok(0x16, Buffer.from(Uint32Array.of(checksum(s)).buffer), 0);
+    const int = Buffer.alloc(4);
+    int.writeInt32LE(5);
+    const file = {
+        name: "Sk4_PedAnim.qb",
+        calls: () => [
+            [
+                checksum("Obj_SetPathVelocity"),
+                [
+                    [0x16, nm("Obj_SetPathVelocity").p],
+                    [0x17, int],
+                    [0x16, nm("fps").p],
+                ],
+            ],
+        ],
+    } as unknown as qb.QbFile;
+    assert.equal(pathVelocity(file, checksum("ped_initialize_movement")), 5);
 });

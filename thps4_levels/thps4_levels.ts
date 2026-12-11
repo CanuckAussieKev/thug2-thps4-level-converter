@@ -1067,6 +1067,13 @@ export function cmdConvert(args: Args): void {
                 ? thps4Peds.ownPeople(peds, [...converted, ...moving], array, names, base)
                 : null;
         if (own?.rigs.size) report.push(`  peds as THPS4's own people: ${own.rigs.size}`);
+        // (round C4PEDANIM: those THUG2's ped AI drives play THPS4's animations by role, walking at THPS4's pace)
+        let assetsText = "";
+        if (own !== null) {
+            const roles = thps4Peds.pedAiRoles(peds!, own, moving, movingScripts, names);
+            for (const female of [false, true]) if (roles.sexes.has(female)) assetsText += peds!.animAssetsText(female);
+            if (roles.people) report.push(`  ped AI people given THPS4's animations by role: ${roles.people}`);
+        }
         // (the career's peds' animation sets too: only the level's load_level_anims loads them)
         if (own !== null && port !== null && !args.noCareer) thps4Peds.arrayNeeds(peds!, array, base, own);
         const rigs = pedRigs.fixPedRigs(
@@ -1109,7 +1116,7 @@ export function cmdConvert(args: Args): void {
         const asPos = positionAsPos([...converted, ...moving], names, base); // (TP-62)
         if (asPos) report.push(`  TP-62: ${asPos} nodes' Position written as Pos`);
         let text = nodes.nodeArrayNs(`${name}_NodeArray`, [...converted, ...moving], names, kills);
-        text += pedsCars.scriptsNs(movingScripts) + extraText + netScripts + animsText + netAnimsText;
+        text += pedsCars.scriptsNs(movingScripts) + assetsText + extraText + netScripts + animsText + netAnimsText;
         // (TrickObject / Cluster stay on every node, also on skinned sectors convertScene leaves out - as THPS4 and
         // THUGPRO have them; the graffiti code tolerates a missing sector: PC-THPS4-7 retired, round TPPASS2-GEO)
         text = createdInPlay(text, base, report);

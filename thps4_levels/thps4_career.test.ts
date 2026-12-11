@@ -24,6 +24,7 @@ import {
     type Thps4LevelInfo,
     wrapperGoalType,
 } from "./thps4_career.ts";
+import { isCareerMode } from "./thps4_scripts.ts";
 
 const level = (goals: string[]): CareerLevel => ({
     goalsScript: "sch_career_goals",
@@ -493,4 +494,12 @@ test("anyRunner (round C4HIT): a career script whose object isn't known keeps ev
     for (const c of ["objectproximity", "motion", "object", "sound", "skater", "object class 00649FF4"])
         assert.ok(any.has(c), c);
     for (const who of members.values()) for (const w of who) assert.ok(any.has(w), w);
+});
+
+test("isCareerMode: THPS4's IsCareerMode as the ported career's flag", () => {
+    const made = isCareerMode([nm("IsCareerMode")])!;
+    assert.deepEqual(
+        made.map((t) => t.name()),
+        [checksum("GameModeEquals"), checksum("is_ported_career")],
+    );
 });
