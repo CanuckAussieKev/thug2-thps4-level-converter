@@ -259,7 +259,8 @@ export class Thps4Peds {
     // scaling global's, and THPS4_<model> of the array's ped models. Names nothing else may take: the career renames
     // THPS4's goal files' scripts thps4_<name>, a checksum of the same text - pro_anims.qb's script Ped_Ollie made
     // thps4_Ped_Ollie, College's ollie peds' profile THPS4_ped_ollie (of their model): one global, the script won, the
-    // peds' profile wasn't a structure and the game crashed creating them (round C4ANIM).
+    // peds' profile wasn't a structure and the game crashed creating them (round C4ANIM). The career takes the names
+    // of every level's arrays (thps4_levels allPeopleNames): the profiles are one shared file (round C4PEDCRASH).
     ownNames(array: readonly qb.QbValue[]): Set<number> {
         const out = new Set<number>();
         const add = (text: string): void => {

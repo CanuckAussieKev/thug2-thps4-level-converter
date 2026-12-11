@@ -576,6 +576,27 @@ export function findFolder(levelsDir: string, name: string): string | null {
     return null;
 }
 
+// The names no career rename may take (thps4_career.ts renames' `taken`): the globals THPS4's people make for EVERY
+// level of THPS4 (thps4_peds ownNames of each level's node array), not only the converted level's. The people's
+// profiles all go into one file loaded at start (peds.json -> the overlay's profile_ped), and a career's .qb is loaded
+// with its level only: a career script of a profile's checksum (the checksum ignores case) replaced the profile while
+// its level was loaded and took it away when unloaded. Alcatraz's career made pro_anims.qb's Ped_Ollie
+// thps4_Ped_Ollie - THPS4_ped_ollie, the profile of College's and Hall of Fame's ollie peds (not Alcatraz's): College
+// loaded after Alcatraz crashed creating them (round C4PEDCRASH). Every level of LEVELS, whatever the run converts: a
+// partial convert keeps the other levels' people in the shared file.
+export function allPeopleNames(peds: Pick<thps4Peds.Thps4Peds, "ownNames">, levelsDir: string): Set<number> {
+    const out = new Set<number>();
+    for (const level of LEVELS) {
+        const folder = findFolder(levelsDir, level);
+        const qbPath = folder === null ? undefined : levelFiles(folder, level).qb;
+        if (qbPath === undefined) continue;
+        const array = new qb.QbFile(fs.readFileSync(qbPath), qbPath).get("NodeArray");
+        if (!Array.isArray(array)) continue;
+        for (const name of peds.ownNames(array)) out.add(name);
+    }
+    return out;
+}
+
 export function levelStructs(thps4Dir: string): Map<string, Struct> {
     // THPS4's Levels.qb: its level structures by their level= name.
     const q = new qb.QbFile(
@@ -757,6 +778,9 @@ export function cmdConvert(args: Args): void {
     const peds =
         port === null ? null : new thps4Peds.Thps4Peds(args.thps4, { thug2: args.thug2, thug2Anims: port.thug2.anims });
     const report0 = peds?.unusable ? [`THPS4's own people left out: ${peds.unusable}`] : [];
+    // (the careers' renames keep off every level's people's names - allPeopleNames; round C4PEDCRASH)
+    const peopleNames =
+        peds !== null && peds.unusable === null && !args.noCareer ? allPeopleNames(peds, levelsDir) : undefined;
     // (TP-73: THUGPRO's goal scripts - read from its install; none there: ours)
     const tpScripts = port !== null && COMPAT.goals.enabled ? thugproGoals.openThugpro(args.thugpro) : null;
     // TP-76: THUGPRO's kill zones, read from its install (none there: ours as they are)
@@ -1179,7 +1203,7 @@ export function cmdConvert(args: Args): void {
                 files: careerFiles,
                 levelFiles: [files.qb, ...globSuffix(folder, "_scripts.qb")],
                 array,
-                taken: peds !== null && peds.unusable === null ? peds.ownNames(array) : undefined,
+                taken: peopleNames,
                 // (round C4PROPTS: the levels of the run by THPS4's load script, for the career's level table)
                 levelNames: new Map(wanted.map((w) => [`load_${w.toLowerCase()}`, levelName(w, args.legacyNames)])),
                 names: new Map(names),

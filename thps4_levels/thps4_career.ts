@@ -271,8 +271,8 @@ export function goalScriptFiles(thps4Dir: string): FileSource[] {
 }
 
 // The renames: every script and global a goal file (CAREER_FILE) defines -> PREFIX + its name (PREFIX + its name +
-// TAKEN_SUFFIX where that is a name of the level's people - `taken`, thps4_peds ownNames: the checksum ignores case, so
-// thps4_Ped_Ollie is THPS4_ped_ollie); the level's goals script -> the career's name.
+// TAKEN_SUFFIX where that is a name of any level's people - `taken`, thps4_levels allPeopleNames: the checksum ignores
+// case, so thps4_Ped_Ollie is THPS4_ped_ollie); the level's goals script -> the career's name.
 export const TAKEN_SUFFIX = "_career";
 export function renames(
     sources: readonly scriptPort.Source[],
@@ -959,7 +959,7 @@ export interface CareerInput {
     // THPS4's load script (lower case) -> the converted level's name, for every level of the run (round C4PROPTS: the career's
     // level table - thps4_points.ts); without it the table is left as THUG2's
     levelNames?: ReadonlyMap<string, string> | undefined;
-    // the names of the level's other globals a rename must not take (thps4_peds ownNames: its people's profiles...)
+    // the names a rename must not take: every level's people's globals (thps4_levels allPeopleNames - their profiles...)
     taken?: ReadonlySet<number> | undefined;
 }
 
