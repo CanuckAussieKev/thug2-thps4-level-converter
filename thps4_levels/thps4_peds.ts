@@ -327,7 +327,10 @@ export class Thps4Peds {
                 const textures = tex.readTex(fs.readFileSync(files.tex), files.tex);
                 tex.depalettise(textures);
                 tex.checkLoadable(textures, mesh);
-                out = `models/${MODELS}/${rel}`;
+                // (round C4SCHCRASH: always named with its .skin - the engine picks a file's loader by its extension,
+                // and San Francisco's bare model="testped" made "models/THPS4_Peds/testped": no loader, a null asset,
+                // the level crashed in PreloadPedestrians. Its files are <mesh without .skin>.skin.xbx either way.)
+                out = `models/${MODELS}/${rel.replace(/\.skin$/, "")}.skin`;
                 this.pending.set(out, {
                     skin,
                     tex: tex.writeTex(textures),
