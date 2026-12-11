@@ -154,12 +154,13 @@ test("port changes: every entry has id / op / target / why, read whatever the pr
     assert.ok(portChange("open_walls", "SkateShop") && portChange("open_walls", "skateshop"));
     assert.ok(!portChange("open_walls", "Alc"));
     assert.ok(portChange("zero_angles", "Alc")); // (levels "*")
-    assert.ok(!pedsCarsWanted("Sch") && pedsCarsWanted("Alc"));
+    // (PC-THPS4-4, College's crash guard, retired in round C4PEDS: every level's walkers and cars made)
+    assert.ok(pedsCarsWanted("Sch") && pedsCarsWanted("Alc"));
     setPortChanges(false);
     try {
         // (--no-port-changes: only the required ones - the crash guards)
         assert.ok(PORT.changes.length > 0 && PORT.changes.every((e) => e.required === true));
-        assert.ok(!pedsCarsWanted("Sch"));
+        assert.ok(pedsCarsWanted("Sch"));
         assert.ok(!portChange("open_walls", "SkateShop"));
         const text = "{Name=SSO_Fence05 Class=LevelGeometry}";
         assert.equal(createdInPlay(text, "SkateShop", []), text);
