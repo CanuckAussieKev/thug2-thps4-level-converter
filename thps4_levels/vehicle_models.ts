@@ -44,8 +44,16 @@ export interface Model {
 }
 
 // The node's model in THUG2: models\thps4\<THPS4's path, lower case> (".mdl" kept: a path is used as it is).
+// (round C4CASHLVL: the file's name under STEM_PREFIX. THPS4's cars and THUG2's own have the same stems - veh_transam,
+// veh_minivan - and the engine names a model's node array <stem>_NodeArray, a global whose name is a checksum that
+// ignores case: both loaded in one level (Chicago's cars and its THUG2 traffic), the second took the first's symbol and
+// the rail manager read an array that was freed - the level crashed as it loaded. A model of THPS4's is a name of its
+// own, as every name in the game's one namespace must be)
+export const STEM_PREFIX = "thps4_";
 export function thug2ModelName(file: string): string {
-    return `${MODELS_FOLDER}\\${file.toLowerCase().replaceAll("/", "\\")}`;
+    const path = file.toLowerCase().replaceAll("/", "\\");
+    const slash = path.lastIndexOf("\\");
+    return `${MODELS_FOLDER}\\${path.slice(0, slash + 1)}${STEM_PREFIX}${path.slice(slash + 1)}`;
 }
 
 // os.path.splitext(p)[0]
@@ -145,6 +153,7 @@ const RAIL_KEYS: ReadonlySet<number> = new Set(
     ["Position", "Pos", "Angles", "Name", "Class", "Type", "TerrainType"].map(checksum),
 );
 const RAIL_FLAGS: ReadonlySet<number> = new Set(["CreatedAtStart", "LipOverride", "DefaultLine"].map(checksum));
+const NAME_KEY = checksum("Name");
 const KEPT_CLASSES: ReadonlySet<string> = new Set(["railnode", "objecthook"]);
 
 export interface ModelNodes {
@@ -160,9 +169,10 @@ export interface ModelNodes {
 export function modelNodes(model: Model, stem: string): ModelNodes {
     const q = model.nodeArray;
     const names = new Map(q?.names ?? []);
+    // (the engine finds a model's array by its file's stem: <stem>_NodeArray; the source's has THPS4's stem)
     const arrayName = `${stem}_NodeArray`;
     const out: ModelNodes = { arrayName, kept: [], names, scriptsLeftOut: 0, leftOut: new Map() };
-    const raw = q?.get(arrayName);
+    const raw = q?.get(`${stem.startsWith(STEM_PREFIX) ? stem.slice(STEM_PREFIX.length) : stem}_NodeArray`);
     if (!Array.isArray(raw)) return out;
     const array = nodes.expandIncludes(raw, new Map(q!.globals.map(([k, v]) => [k.value, v])));
     const index = new Map<number, number>();
@@ -177,9 +187,19 @@ export function modelNodes(model: Model, stem: string): ModelNodes {
             if (node.get("TriggerScript") !== undefined) out.scriptsLeftOut += 1;
             return;
         }
-        const entries: qb.Entry[] = node.entries.filter(([k, v]) =>
-            k === null ? v instanceof Name && RAIL_FLAGS.has(v.value) : RAIL_KEYS.has(k.value),
-        );
+        // (round C4CASHLVL: a node's name is looked up in the game's one registry of node names, the level's and every
+        // model's: THPS4's Carnival coasters' rails are all TRG_Rail01.., TRG_02.. in each of their models - the rail
+        // manager's link lookup found the level's or another model's node of the name, whose links it has no slot for,
+        // and the level crashed as it loaded. A model's nodes are named under the model's own stem, as THUG2's vehicles
+        // (Veh_Bus_HI: TRG_Bus_HI_Rail01) have always been)
+        const entries: qb.Entry[] = node.entries
+            .filter(([k, v]) => (k === null ? v instanceof Name && RAIL_FLAGS.has(v.value) : RAIL_KEYS.has(k.value)))
+            .map(([k, v]): qb.Entry => {
+                if (k === null || k.value !== NAME_KEY || !(v instanceof Name)) return [k, v];
+                const own = `${stem}_${names.get(v.value) ?? v.value.toString(16)}`;
+                names.set(checksum(own), own);
+                return [k, new Name(checksum(own))];
+            });
         const links = node.get("Links");
         if (Array.isArray(links)) {
             const to = links

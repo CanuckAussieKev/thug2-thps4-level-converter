@@ -795,10 +795,20 @@ export function convert(
             const name = nameOf(n);
             if (made.ids.has(n) && name !== null && nodes.classOf(n, names) === "waypoint") waypoints.add(name);
         }
+        // (round C4CASHLVL: the nodes a waypoint's spawn params name - Carnival's coaster track waypoints hand their
+        // car script `SpeedChangeTimer = TRG_BigCoaster_SpeedChangeSyncer01`, which it asks `IsAlive` about: a node left
+        // out as never created made that ask about a node THUG2's IsAlive doesn't find - it dereferences nothing and
+        // the level crashed as it loaded. Never created is the answer the script wants, from a node that is there)
+        const handed = new Set<number>();
+        for (const n of madeKept) {
+            const params = made.ids.has(n) ? n.get("params") : undefined;
+            if (params instanceof Struct) namesIn(params, handed);
+        }
         never = new Set();
         for (const [k, [, atStart]] of made.objects) {
             if (
                 !atStart &&
+                !handed.has(k) &&
                 !made.gameModeObjects.has(k) &&
                 !made.goalObjects.has(k) && // (TP-73: THUGPRO's goals create them - its pros, letters)
                 !translator.created.has(k) &&
@@ -916,4 +926,11 @@ ${l}`,
             )
             .join("");
     return { converted, kills, scripts: out, text, hasSetup: run.length > 0, report, translator };
+}
+
+// The names a value holds (a structure's, a list's), added to `out`.
+function namesIn(value: qb.QbValue, out: Set<number>): void {
+    if (value instanceof Name) out.add(value.value);
+    else if (Array.isArray(value)) for (const v of value) namesIn(v, out);
+    else if (value instanceof Struct) for (const [, v] of value.entries) namesIn(v, out);
 }

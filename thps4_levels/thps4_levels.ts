@@ -1364,7 +1364,11 @@ export function cmdConvert(args: Args): void {
     // THPS4's career (thps4_career.ts): careers/thps4.json, for make_menu_level - written for a full convert (every
     // level of the career converted)
     if (careerLevels.length && !args.levels.length) {
-        const career = thps4Career.careerJson(thps4Career.levelInfo(careerFiles ?? []), careerLevels);
+        const career = thps4Career.careerJson(
+            thps4Career.levelInfo(careerFiles ?? []),
+            careerLevels,
+            thps4Career.levelPrices(careerFiles ?? []),
+        );
         // (round C4GOALS: the career owns its stats - THPS4's custom skater's: thps4_stats.ts)
         if (careerFiles) career.stats = thps4Stats.careerStats(careerFiles);
         fs.mkdirSync(path.join(out, "careers"), { recursive: true });
