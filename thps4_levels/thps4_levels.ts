@@ -802,10 +802,16 @@ export function cmdConvert(args: Args): void {
         let moving: Struct[] = [];
         let movingScripts = new Map<string, string>();
         if (pedsCarsWanted(base)) {
-            // (THPS4's animals - Zoo's penguins, Carnival's pigs... - walk their paths too: not as people)
-            const people = array.map((n) =>
-                n instanceof Struct && nodes.typeOf(n, names).startsWith("anl_") ? new Struct([]) : n,
-            );
+            // (THPS4's animals - Zoo's penguins, Carnival's pigs... - walk their paths too: not as people. Nor the
+            // career-only peds: College's intro photographer walks his path by his own trigger script, which kills
+            // him outside the career - made a walker, he walked in free skate and his ped-AI script, under his
+            // trigger script's name, took the place of THPS4's in the career - round C4TPOSE)
+            const people = array.map((n) => {
+                if (!(n instanceof Struct)) return n;
+                const name = n.get("Name");
+                const careerOnly = name instanceof Name && thps4Scripts.CAREER_ONLY_PEDS.has(name.value);
+                return careerOnly || nodes.typeOf(n, names).startsWith("anl_") ? new Struct([]) : n;
+            });
             let movingStats: pedsCars.PedsCarsStats;
             [moving, movingScripts, movingStats] = pedsCars.convert(
                 people,
@@ -1202,6 +1208,10 @@ export function cmdConvert(args: Args): void {
                               const source = sourceNodes.get(node);
                               return source === undefined ? undefined : thps4Peds.nodeAnims(peds, source, base);
                           }
+                        : undefined,
+                personAnim:
+                    peds !== null && peds.unusable === null
+                        ? (anim) => peds.catalogueOf(false).has(anim) || peds.catalogueOf(true).has(anim)
                         : undefined,
             });
             if (careerResult !== null) {

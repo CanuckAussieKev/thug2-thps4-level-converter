@@ -296,6 +296,9 @@ export class Thps4Peds {
             .split(/[\\/]/)
             .filter((p) => p);
         const stem = parts.at(-1)!;
+        // (a bare name - San Francisco's model="testped" - is its own folder's: models\testped\testpedskin.dat; round
+        // C4TPOSE: the husbands and the seal watcher were left THUG2's people, none of their THPS4 animations played)
+        if (parts.length === 1) parts.unshift(stem);
         const dir = findCaseless(this.data, "models", ...parts.slice(0, -1));
         if (dir === null) return null;
         const skin = findModelFile(dir, `${stem}skin.dat`);
@@ -698,6 +701,12 @@ export function ownPeople(
         need(out, own, extra);
         node.remove("Extra_Anims");
         if (extra !== null) node.entries.push([key("Extra_Anims"), key(extra[0])]);
+        // (round C4TPOSE: the person rests in its sex's THPS4 idle - THUG2's DefaultAnimName, cycled from its creation
+        // until a script plays something - not in the set's `default`, THPS4's bind pose. THPS4's goal pros play
+        // nothing until the skater comes within 120 feet (pro_anims.qb GenericProWaiting), and its scripted people
+        // nothing before their first Obj_PlayAnim: College's race3 pro and Your Buddy stood in a T-pose across the
+        // quad. THUG2's own goal editor peds rest the same way - DefaultAnimName=WStandIdle1.)
+        set(node, "DefaultAnimName", key(IDLE[own.rig === pedRigs.THPS4_FEMALE ? 1 : 0]));
     }
     return out;
 }

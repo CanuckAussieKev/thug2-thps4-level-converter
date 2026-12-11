@@ -280,6 +280,52 @@ test("animRewrites: kept when every runner has the animations, else left out wit
     );
 });
 
+test("animRewrites (round C4TPOSE): runners of both sexes keep each branch's animations", () => {
+    const S = (n: string) => checksum(n);
+    const words = ["Man", "Woman", "Ped_M_Clap", "Ped_F_Wave", "Lost", "Obj_PlayAnim", "anim"];
+    const text = (n: number) => words.find((w) => S(w) === n) ?? String(n);
+    const leftOut = new Map<number, Set<string>>();
+    const runners = new Map<number, Set<number> | null>([[S("spectator"), new Set([S("Man"), S("Woman")])]]);
+    const sets = new Map([
+        [S("Man"), new Set([S("Ped_M_Clap")])],
+        [S("Woman"), new Set([S("Ped_F_Wave")])],
+    ]);
+    const rw = animRewrites(
+        () => S("spectator"),
+        runners,
+        (n) => sets.get(n) ?? null,
+        text,
+        leftOut,
+    );
+    const play = (a: string) => rw.get(S("Obj_PlayAnim"))!([nm("Obj_PlayAnim"), nm("anim"), EQ, nm(a)]);
+    assert.notEqual(play("Ped_M_Clap"), null);
+    assert.notEqual(play("Ped_F_Wave"), null);
+    assert.equal(play("Lost"), null);
+    assert.deepEqual([...leftOut.get(S("spectator"))!], ["Obj_PlayAnim: Man, Woman haven't Lost"]);
+});
+
+test("animRewrites (round C4TPOSE): runners not known keep THPS4's people's animations", () => {
+    const S = (n: string) => checksum(n);
+    const words = ["Ped_Cop_Idle1", "Hawk_Fly", "Obj_PlayAnim", "anim"];
+    const text = (n: number) => words.find((w) => S(w) === n) ?? String(n);
+    const play = (personAnim: ((a: number) => boolean) | null, a: string) => {
+        const leftOut = new Map<number, Set<string>>();
+        const rw = animRewrites(
+            () => S("copper"),
+            new Map([[S("copper"), null]]),
+            () => null,
+            text,
+            leftOut,
+            personAnim,
+        );
+        return rw.get(S("Obj_PlayAnim"))!([nm("Obj_PlayAnim"), nm("anim"), EQ, nm(a)]);
+    };
+    const people = (a: number) => a === S("Ped_Cop_Idle1");
+    assert.notEqual(play(people, "Ped_Cop_Idle1"), null);
+    assert.equal(play(people, "Hawk_Fly"), null);
+    assert.equal(play(null, "Ped_Cop_Idle1"), null);
+});
+
 const str = (s: string) => new Tok(0x1b, Buffer.from(`${s}\0`, "latin1"), 0);
 const local = (s: string) => [op(0x2d), nm(s)];
 

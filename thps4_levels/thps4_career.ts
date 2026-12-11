@@ -374,6 +374,35 @@ const GOTOS: ReadonlySet<number> = new Set([GOTO, checksum("GotoPreserveParams")
 const ID = checksum("id");
 const TRIGGER_SCRIPT = checksum("TriggerScript");
 
+// The scripts goal params hand to the goal's trigger object under TRIGGER_SCRIPT_KEYS (a global's structure, a
+// statement's `trigger_wait_script = <script>`): THPS4's goal_utilities runs them there - `RunScriptOnObject
+// id=<trigger_obj_id> <trigger_wait_script>`, the script a local, which runnerContexts can't follow (round C4TPOSE).
+export function triggerHandedScripts(
+    bodies: ReadonlyMap<number, readonly scriptPort.Tok[]>,
+    globals: ReadonlyMap<number, qb.QbValue>,
+): Set<number> {
+    const out = new Set<number>();
+    const walk = (value: qb.QbValue): void => {
+        if (Array.isArray(value)) for (const v of value) walk(v);
+        else if (value instanceof Struct) {
+            for (const [k, v] of value.entries) {
+                if (k !== null && TRIGGER_SCRIPT_KEYS.has(k.value) && v instanceof Name && bodies.has(v.value))
+                    out.add(v.value);
+                else walk(v);
+            }
+        }
+    };
+    for (const value of globals.values()) walk(value);
+    for (const body of bodies.values()) {
+        body.forEach((t, k) => {
+            const v = body[k + 2];
+            if (t.t === 0x16 && TRIGGER_SCRIPT_KEYS.has(t.name()!) && body[k + 1]?.t === 0x07 && v?.t === 0x16)
+                if (bodies.has(v.name()!)) out.add(v.name()!);
+        });
+    }
+    return out;
+}
+
 // The objects (node names) that run each script of `bodies` - null where one of them isn't known. A script runs on:
 // the nodes whose TriggerScript it is (`triggers`: [node, script]); `RunScriptOnObject id=<node> <script>`'s node; the
 // trigger_obj_id of the goal params (a statement's or structure's, a global's) that name it under TRIGGER_SCRIPT_KEYS;
@@ -632,8 +661,8 @@ export function namedAnims(toks: readonly scriptPort.Tok[], text: (n: number) =>
 // script being translated (`runners`, scriptRunners) is a THPS4 person (`anims`: the animations its set can have - its
 // reference's in THPS4's allanims, thps4_peds.ts nodeAnims; null for one that isn't, undefined for a name no node of
 // the level has - College's TRG_G_COLLECT2_Pro, a goal's trigger_obj_id: it runs nothing) and every animation it names is
-// one of them; otherwise left out, and why in `leftOut` (script -> reasons). An animation passed in (the pros' lists'
-// `Obj_PlayAnim anim=<element>`) is kept for such objects: the level loads every THPS4 animation the career names
+// one of some runner's (the script's own branches choose between runners); otherwise left out, and why in `leftOut`
+// (script -> reasons). An animation passed in (the pros' lists' `Obj_PlayAnim anim=<element>`) is kept for such objects: the level loads every THPS4 animation the career names
 // (CareerLevel.animNames) - one its set still hasn't plays THPS4's `default`, as THPS4 itself did.
 export function animRewrites(
     current: () => number | null,
@@ -641,6 +670,7 @@ export function animRewrites(
     anims: (node: number) => ReadonlySet<number> | null | undefined,
     text: (n: number) => string,
     leftOut: Map<number, Set<string>>,
+    personAnim: ((anim: number) => boolean) | null = null,
 ): Map<number, Rewrite> {
     const note = (script: number, why: string): null => {
         if (!leftOut.has(script)) leftOut.set(script, new Set());
@@ -652,14 +682,36 @@ export function animRewrites(
         if (script === null) return null;
         const command = text(toks[0]!.name()!);
         const objects = runners.get(script);
-        if (objects === undefined || objects === null) return note(script, `${command}: run by objects not known`);
         const named = namedAnims(toks, text);
+        if (objects === undefined || objects === null) {
+            // (round C4TPOSE: runners not known - London's cops and girls, San Francisco's fisherman and wife, whose
+            // scripts are handed on by a passed-in object (`<BitchName>:Obj_SwitchScript`) or a goal's start: kept when
+            // what it names is THPS4's people's animations, which the level then loads - played on one of THPS4's
+            // people as THPS4 did, on any other object its set's `default` or nothing, as for an animation passed in)
+            if (personAnim === null || (named ?? []).some((a) => !personAnim(a)))
+                return note(script, `${command}: run by objects not known`);
+            return toks;
+        }
+        const sets: ReadonlySet<number>[] = [];
         for (const node of objects) {
             const set = anims(node);
             if (set === undefined) continue; // (no such object in the level: it runs nothing)
             if (set === null) return note(script, `${command}: ${text(node)} has no THPS4 animation set`);
-            const missing = (named ?? []).filter((a) => !set.has(a));
-            if (missing.length) return note(script, `${command}: ${text(node)} hasn't ${missing.map(text).join(", ")}`);
+            sets.push(set);
+        }
+        // (round C4TPOSE: an animation some runner has is kept - which runner plays it is the script's own choice, as
+        // in THPS4: Kona's Kon_Spectator plays Ped_M_* under `Sex=Male`, Ped_F_* under `Sex=Female`, its runners men
+        // and a woman. Requiring every runner to have it left both branches empty: nothing played, the bind pose.)
+        const missing = (named ?? []).filter((a) => sets.length > 0 && !sets.some((set) => set.has(a)));
+        if (missing.length) {
+            const who = [...objects]
+                .filter((n) => anims(n) !== undefined)
+                .map(text)
+                .join(", ");
+            return note(
+                script,
+                `${command}: ${who} ${sets.length > 1 ? "have" : "has"}n't ${missing.map(text).join(", ")}`,
+            );
         }
         return toks;
     };
@@ -863,6 +915,9 @@ export interface CareerInput {
     // a THPS4 node's animations as THPS4's own person, null when not known (thps4_peds.ts nodeAnims) - for the ped
     // animation commands (animRewrites); without it they are all left out
     anims?: ((node: number) => ReadonlySet<number> | null | undefined) | undefined;
+    // whether an animation is one of THPS4's people's (a man's or a woman's set) - for the ped animation commands of
+    // scripts whose runners aren't known (animRewrites)
+    personAnim?: ((anim: number) => boolean) | undefined;
     // the names of the level's other globals a rename must not take (thps4_peds ownNames: its people's profiles...)
     taken?: ReadonlySet<number> | undefined;
 }
@@ -1115,6 +1170,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         input.anims ?? (() => null),
         nameText,
         leftOutAnims,
+        input.personAnim ?? null,
     ))
         rewrites.set(k, v);
     // (round C4GOALS: THPS4's stat points - each goal THPS4 rewards with one registered with its reward_stat, and
@@ -1210,6 +1266,21 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
             if (bodies.has(script) && !runners.has(script)) runners.set(script, scriptPort.PED);
     }
     if (proLists.size) report.push(`pro animation lists: ${proLists.size}`);
+    // (round C4TPOSE: the scripts the goal params hand to their trigger objects run on those objects - on peds, the
+    // ped's: College's Sch_TrashedWaiting, Your Buddy's wait in the bin, whose Obj_PlayAnim, translated as no object's,
+    // was left out without a word - the pro stood in the bind pose)
+    const nodeClass = new Map<number, string>();
+    for (const n of array) {
+        const v = n instanceof Struct ? n.get("Name") : undefined;
+        if (n instanceof Struct && v instanceof Name) nodeClass.set(v.value, nodes.classOf(n, names));
+    }
+    for (const script of triggerHandedScripts(runnerBodies, runnerGlobals)) {
+        if (runners.has(script)) continue;
+        const objects = scriptObjects.get(script);
+        if (!objects?.size) continue;
+        const peds = [...objects].every((o) => nodeClass.get(o) === "pedestrian");
+        runners.set(script, peds ? scriptPort.PED : scriptPort.OBJECT);
+    }
     const globals = new Set<number>();
     const rounds = (): void => {
         for (let round = 0; round < 20; round++) {
