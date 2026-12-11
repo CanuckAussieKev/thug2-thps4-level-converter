@@ -1175,6 +1175,8 @@ export function cmdConvert(args: Args): void {
                 levelFiles: [files.qb, ...globSuffix(folder, "_scripts.qb")],
                 array,
                 taken: peds !== null && peds.unusable === null ? peds.ownNames(array) : undefined,
+                // (round C4PROPTS: the levels of the run by THPS4's load script, for the career's level table)
+                levelNames: new Map(wanted.map((w) => [`load_${w.toLowerCase()}`, levelName(w, args.legacyNames)])),
                 names: new Map(names),
                 sectors: sceneSectors(scene4),
                 converted: [...converted, ...moving],

@@ -1,0 +1,134 @@
+// NOT ORIGINAL - THPS4's pro points (its goal points) in the ported career (round C4PROPTS).
+//
+// THPS4 pays one goal point per goal (CGoal::Win; the engine's ported_career_goal_won gives it), shows it on the HUD as
+// PRO PTS beside the cash (goal_utilities.qb GoalManager_ShowGoalPoints / HideGoalPoints, called at the start and end of
+// every goal: the cash_goal sprite with the cash_text and goal_points_text numbers) and spends it on levels: a level
+// whose cost (gamemenu.qb level_select_menu_level_info points_to_unlock - 8 each for the six levels bought with goal
+// points, -1 for the two bought with cash in the shop) is affordable and whose PreReq_flags are all set is bought in the
+// level select (GoalManager_SpendGoalPoints, level_select_spend_points - the career's own menu does that:
+// ported_careers.ts ported_career_unlock). And when a goal's win brings the unspent points to the sum of the costs of the
+// levels still locked up to some level (goal_utilities.qb goal_give_rewards, after the reward point: `if
+// GotParam awarded_goal_point`), the game says "You have enough goal points to go to a new level." (goal_new_level_unlocked:
+// Change Level / Keep Playing).
+//
+// goal_give_rewards is THPS4's own, translated with the career. What the translation needs to give THPS4's answer there:
+//   - the level table it reads: THUG2's own level_select_menu_level_info is the global of that name, with THUG2's costs and
+//     flags; the career carries THPS4's as thps4_level_select_menu_level_info - its converted levels bought with goal
+//     points, their flags the career's own (ported_career_open_<level>: PortedCareer_SetFlag when bought);
+//   - THPS4's global flags (GetGlobalFlag / SetGlobalFlag - a level bought, GOT_ALL_GOALS) as the career's flags
+//     (PortedCareer_GetFlag / SetFlag: named, saved with the career); THUG2's take numbers and ignore a name;
+//   - `IsDemo` false (a command THUG2 hasn't: it left `if ! IsDemo` - the whole level check - as never true);
+//   - GoalManager_ProSpecificChallengesUnlocked true (the pro challenges aren't ported: the dialog that sends the player to
+//     a pro challenge never shows - what it checks is the pro challenges THUG2 has none of);
+//   - the dialog's Change Level the career's own level list with its Back handing the goal flow back
+//     (ported_career_new_level_accept) - THUG2's launch_level_select_menu there ends in the career's menu, which would
+//     leave the goal waiting for the dialog to finish for ever;
+//   - GoalManager_ShowGoalPoints / HideGoalPoints (THPS4's HUD elements THUG2 hasn't) showing and hiding the career's
+//     HUD bar, with its PRO PTS and CASH (update_goal_points_display in the overlay's panelstuff).
+
+import { checksum, Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
+import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
+import type { Thps4LevelInfo } from "./thps4_career.ts";
+
+export const GOAL_UTILITIES = "goal_utilities.qb";
+export const LEVEL_TABLE = "level_select_menu_level_info";
+export const OWN_TABLE = "thps4_level_select_menu_level_info";
+export const GET_FLAG = "PortedCareer_GetFlag";
+export const SET_FLAG = "PortedCareer_SetFlag";
+export const NEW_LEVEL_ACCEPT = "ported_career_new_level_accept";
+// The engine's and the overlay's names the translated scripts now call (the translator takes them as provided).
+export const PROVIDED: readonly number[] = [GET_FLAG, SET_FLAG, NEW_LEVEL_ACCEPT, "update_goal_points_display"].map(
+    checksum,
+);
+
+// A name token replaced (never a parameter's key: `name = ...`).
+export const NAME_EDITS: ReadonlyMap<number, string> = new Map([
+    [checksum(LEVEL_TABLE), OWN_TABLE],
+    [checksum("GetGlobalFlag"), GET_FLAG],
+    [checksum("SetGlobalFlag"), SET_FLAG],
+    [checksum("IsDemo"), scriptPort.NEVER],
+    [checksum("GoalManager_ProSpecificChallengesUnlocked"), scriptPort.ALWAYS],
+    [checksum("thps4_goal_new_level_accept"), NEW_LEVEL_ACCEPT],
+]);
+
+// A script's body replaced by one statement: a command and its bare flags.
+export const HUD_SCRIPTS: ReadonlyMap<string, readonly string[]> = new Map([
+    ["thps4_GoalManager_ShowGoalPoints", ["update_goal_points_display", "show", "need_text"]],
+    ["thps4_GoalManager_HideGoalPoints", ["update_goal_points_display", "hide"]],
+]);
+
+export function openFlag(level: string): string {
+    return `ported_career_open_${level.toLowerCase()}`;
+}
+
+// THPS4's level table as the career carries it: the levels bought with goal points (points_to_unlock above 0) that are
+// converted (`converted`: THPS4's load script, lower case -> the converted level's name), each with its flag and the
+// flags of the levels that must be open first (those bought with points too - a level open from the start has no flag
+// to wait for). THPS4's own order: goal_give_rewards sums the costs in it.
+export function levelTable(
+    info: readonly Thps4LevelInfo[],
+    converted: ReadonlyMap<string, string>,
+    names: Map<number, string>,
+): QbValue[] {
+    const key = (text: string): Name => {
+        names.set(checksum(text), text);
+        return new Name(checksum(text));
+    };
+    const bought = new Map(info.filter((l) => l.points > 0 || l.points < 0).map((l) => [l.load, l]));
+    const out: QbValue[] = [];
+    for (const l of info) {
+        const level = converted.get(l.load);
+        if (level === undefined || l.points <= 0) continue;
+        const prereq = l.after.flatMap((a) => {
+            const other = converted.get(a);
+            return other !== undefined && bought.has(a) ? [key(openFlag(other))] : [];
+        });
+        out.push(
+            new Struct([
+                [key("text"), l.text],
+                [key("level"), key(l.load)],
+                [key("flag"), key(openFlag(level))],
+                [key("points_to_unlock"), l.points],
+                ...(prereq.length ? ([[key("PreReq_flags"), prereq]] as [Name, QbValue][]) : []),
+            ]),
+        );
+    }
+    return out;
+}
+
+// The edits to goal_utilities.qb's source (after the career's renames - THPS4's own names then carry the career's
+// prefix): the names above, the HUD scripts' bodies, and the level table global. Returns how many names were replaced.
+export function editGoalUtilities(
+    source: scriptPort.Source,
+    names: Map<number, string>,
+    table: QbValue[] | null,
+): number {
+    let changed = 0;
+    const text = (n: number): string => names.get(n) ?? source.names.get(n) ?? "";
+    for (const [script, body] of source.scripts) {
+        for (let k = 0; k < body.length; k++) {
+            const tok = body[k]!;
+            const value = tok.name();
+            if (value === null || body[k + 1]?.t === 0x07) continue;
+            const to = NAME_EDITS.get(value);
+            if (to === undefined) continue;
+            if (to === OWN_TABLE && table === null) continue;
+            names.set(checksum(to), to);
+            body[k] = scriptPort.nameTok(checksum(to), tok.i);
+            changed += 1;
+        }
+        const hud = HUD_SCRIPTS.get(text(script));
+        if (hud !== undefined) {
+            source.scripts.set(script, [
+                ...hud.map((n) => {
+                    names.set(checksum(n), n);
+                    return scriptPort.nameTok(checksum(n), 0);
+                }),
+                new scriptPort.Tok(0x01, Buffer.alloc(0), 0),
+            ]);
+            changed += 1;
+        }
+    }
+    if (table !== null) source.globals.set(checksum(OWN_TABLE), table);
+    return changed;
+}
