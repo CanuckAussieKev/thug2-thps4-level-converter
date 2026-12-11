@@ -46,7 +46,7 @@ const level = (goals: string[]): CareerLevel => ({
     report: [],
 });
 
-test("careerJson: THPS4's order and costs, cash levels left out, PreReq as levels_open", () => {
+test("careerJson: THPS4's order and costs, cash levels at the shop's price, PreReq as levels_open", () => {
     // (as gamemenu.qb:4168-4170, 4175: College 0, Kona 8 after SF/Alcatraz, Carnival -1)
     const info: Thps4LevelInfo[] = [
         { text: "College", load: "load_sch", points: 0, after: [], flag: "LEVEL_UNLOCKED_SCH" },
@@ -61,7 +61,10 @@ test("careerJson: THPS4's order and costs, cash levels left out, PreReq as level
         display: base,
         result: level([`thps4_${base}_goal_highscore`]),
     }));
-    const json = careerJson(info, levels) as { levels: Record<string, unknown>[]; left_out: { what: string }[] };
+    const json = careerJson(info, levels, new Map([["level_unlocked_cnv", 15000]])) as {
+        levels: Record<string, unknown>[];
+        left_out: { what: string }[];
+    };
     assert.deepEqual(
         json.levels.map((l) => [l.level, l.unlock]),
         [
@@ -77,10 +80,14 @@ test("careerJson: THPS4's order and costs, cash levels left out, PreReq as level
                     ],
                 },
             ],
+            ["thps4_cnv", { kind: "cash", price: 15000 }],
         ],
     );
     assert.equal(json.levels[0]!.career_qb, "levels\\thps4_sch\\thps4_sch_career.qb");
-    assert.ok(json.left_out.some((l) => l.what === "level Carnival"));
+    assert.ok(!json.left_out.some((l) => l.what === "level Carnival"));
+    // (no price in the shop's list: left out, with its reason)
+    const unpriced = careerJson(info, levels) as { left_out: { what: string }[] };
+    assert.ok(unpriced.left_out.some((l) => l.what === "level Carnival"));
     assert.ok(!json.left_out.some((l) => l.what.includes("PreReq_flags")));
 });
 

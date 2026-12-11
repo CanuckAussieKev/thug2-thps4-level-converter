@@ -283,7 +283,7 @@ test("a THPS4 Vehicle stays a THUG2 Vehicle of its own model, with the car skele
     );
     const out = made.convert(tram)!;
     assert.equal(out.get("Class") instanceof qb.Name && (out.get("Class") as qb.Name).value, qb.checksum("Vehicle"));
-    assert.equal(out.get("model"), "thps4\\levels\\alc\\veh_alctram\\veh_alctram.mdl");
+    assert.equal(out.get("model"), "thps4\\levels\\alc\\veh_alctram\\thps4_veh_alctram.mdl");
     assert.deepEqual(out.get("skeletonName"), k("car"));
     assert.deepEqual(out.get("Type"), k("AlcTram"));
     assert.equal(out.get("SuspendDistance"), 100000);

@@ -1718,9 +1718,32 @@ export function levelInfo(files: readonly FileSource[]): Thps4LevelInfo[] {
     return out;
 }
 
+// THPS4's secrets shop's level prices (secrets_menu.qb secret_levels - the shop's list of levels: `{name="Carnival Level"
+// price=15000 flag=LEVEL_UNLOCKED_CNV}`): the level's flag (lower case) -> its price in cash. What a level with
+// points_to_unlock -1 costs (round C4CASHLVL).
+const SECRETS = "secrets_menu.qb";
+const SECRET_LEVELS = "secret_levels";
+export function levelPrices(files: readonly FileSource[]): Map<string, number> {
+    const out = new Map<string, number>();
+    const file = files.find((f) => f.label === SECRETS);
+    if (!file) return out;
+    const source = new scriptPort.Source(file.data, file.label);
+    const list = source.globals.get(checksum(SECRET_LEVELS));
+    if (!Array.isArray(list)) return out;
+    for (const entry of list) {
+        if (!(entry instanceof Struct)) continue;
+        const flag = entry.get("flag");
+        const price = entry.get("price");
+        if (flag instanceof Name && typeof price === "number" && price > 0)
+            out.set((source.names.get(flag.value) ?? "").toLowerCase(), price);
+    }
+    return out;
+}
+
 export function careerJson(
     info: readonly Thps4LevelInfo[],
     levels: readonly ConvertedCareerLevel[],
+    prices: ReadonlyMap<string, number> = new Map(),
 ): Record<string, unknown> {
     const byLoad = new Map(levels.map((l) => [`load_${l.base.toLowerCase()}`, l]));
     const leftOut: { what: string; reason: string; source: string }[] = [];
@@ -1739,10 +1762,13 @@ export function careerJson(
             });
             return;
         }
-        if (entry.points < 0) {
+        // (round C4CASHLVL: a level bought with cash in THPS4's secrets shop (points_to_unlock -1) - Carnival and Chicago:
+        // the career's level list sells it, at the shop's own price, instead of the shop)
+        const cashPrice = entry.points < 0 ? prices.get(entry.flag.toLowerCase()) : undefined;
+        if (entry.points < 0 && cashPrice === undefined) {
             leftOut.push({
                 what: `level ${entry.text}`,
-                reason: "bought with cash in THPS4's secrets shop (points_to_unlock -1): the port has no shop to spend its cash in",
+                reason: "bought with cash in THPS4's secrets shop (points_to_unlock -1) and no price in the shop's list (secrets_menu.qb secret_levels)",
                 source,
             });
             return;
@@ -1754,11 +1780,13 @@ export function careerJson(
         // levels_open part, with the goal-point price, in an all rule)
         const price = { kind: "points", points: entry.points };
         const unlock =
-            entry.points === 0
-                ? { kind: "start" }
-                : after.length
-                  ? { kind: "all", of: [{ kind: "levels_open", levels: after }, price] }
-                  : price;
+            cashPrice !== undefined
+                ? { kind: "cash", price: cashPrice }
+                : entry.points === 0
+                  ? { kind: "start" }
+                  : after.length
+                    ? { kind: "all", of: [{ kind: "levels_open", levels: after }, price] }
+                    : price;
         careerLevels.push({
             level: level.name,
             load_script: level.load,
