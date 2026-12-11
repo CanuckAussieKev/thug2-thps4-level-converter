@@ -4,9 +4,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checksum, Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
-import { type Source, Tok } from "thug2-level-converter-core/level_port/script_port.ts";
+import { type Source, Thug2, Tok } from "thug2-level-converter-core/level_port/script_port.ts";
 import {
     animRewrites,
+    anyRunner,
     type CareerLevel,
     callLocalCommands,
     careerJson,
@@ -482,4 +483,14 @@ test("renames (round C4ANIM): a goal file's name that is one of the level's peop
     const map = renames([source], names, S("sch_goals"), "sch_career_goals", new Set([S("THPS4_ped_ollie")]));
     assert.equal(names.get(map.get(S("Ped_Ollie"))!), `${PREFIX}Ped_Ollie${TAKEN_SUFFIX}`);
     assert.equal(names.get(map.get(S("Ped_Land"))!), `${PREFIX}Ped_Land`);
+});
+
+test("anyRunner (round C4HIT): a career script whose object isn't known keeps every object command", () => {
+    // (College's set_goal_collect_exception: its Obj_SetInnerRadius - objectproximity - and the kegs' Obj_RotX /
+    // Obj_MoveToRelPos - motion - were left out, the frat boys never knocked)
+    const [members] = Thug2.memberTable();
+    const any = anyRunner({ members });
+    for (const c of ["objectproximity", "motion", "object", "sound", "skater", "object class 00649FF4"])
+        assert.ok(any.has(c), c);
+    for (const who of members.values()) for (const w of who) assert.ok(any.has(w), w);
 });

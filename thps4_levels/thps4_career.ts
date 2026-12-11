@@ -211,6 +211,21 @@ export const SCREEN_ELEMENT = scriptPort.addContext(
     new Set(),
 );
 
+// What a career script whose object isn't known (context none) may run on its object: everything THUG2's objects have
+// (every component and object kind a member names). Round C4HIT: such scripts - THPS4's goal data hands them on
+// (`scr=` in a goal's object list, a goal param's script run by `RunScriptOnObject id=<id> <param>`), so no rule here
+// can name their object - lost every object command: College's kegs never got their radius (goal_collect.qb
+// set_goal_collect_exception's Obj_SetInnerRadius: the frat boys were never knocked), nor rose and spun when hit; the
+// frat boys' fall lost its Die. Those commands were left out because THUG2 crashed on a member whose component the
+// object hasn't; the game now reports that and goes on (src/script_qb/cscript_exec.cpp invoke_method_by_name), and with
+// no object at all a member does nothing - so THPS4's own command is kept and runs on whatever runs the script, as in
+// THPS4. Scripts with a known object keep that object's rule.
+export function anyRunner(thug2: Pick<scriptPort.Thug2, "members">): Set<string> {
+    const out = new Set<string>(scriptPort.COMPONENT_NAMES);
+    for (const who of thug2.members.values()) for (const w of who) out.add(w);
+    return out;
+}
+
 // Who runs the scripts the statements of `bodies` hand to something else: a screen element - `style=<script>`,
 // `RunScriptOnScreenElement id=.. <script>` -, an object - `RunScriptOnObject id=.. <script>` (the goals' pros and
 // pick-ups: goal_utilities.qb GenericProSuccess, goal_skate_letters.qb bounce_skate_letter; their Obj_* members) - or the
@@ -1375,6 +1390,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
                 full: true,
                 rewrites,
                 keptIn: KEPT_IN,
+                components: { [scriptPort.NONE]: anyRunner(thug2) },
             });
             out = translator.run(roots);
             let grew = false;
