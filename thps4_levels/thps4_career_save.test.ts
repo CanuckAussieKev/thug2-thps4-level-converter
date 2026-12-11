@@ -32,9 +32,16 @@ test("careerRewrites (round C4ANIM): a goal wrapper's call shows the goal's cloc
     const timed = call([name(`${PREFIX}AddGoal_HighScore`, 0), open, name("time", 2), close, eol])!;
     assert.deepEqual(
         timed.map((t) => (t.t === 0x16 ? t.name() : t.t)),
-        [wrapper, 0x03, checksum("time"), 0x04, checksum("show_goal_timer"), 0x01],
+        [wrapper, 0x03, checksum("time"), 0x04, checksum("show_goal_timer"), checksum("can_retry_goal"), 0x01],
     );
     const unlimited = [name(`${PREFIX}AddGoal_HighScore`, 0), open, name("unlimited_time", 2), close];
-    assert.equal(call(unlimited), unlimited);
+    // (round C4GOALEND: every goal's call also carries can_retry_goal, so RETRY LAST GOAL has a goal to retry)
+    const retried = call(unlimited)!;
+    assert.deepEqual(
+        retried.map((t) => (t.t === 0x16 ? t.name() : t.t)),
+        [wrapper, 0x03, checksum("unlimited_time"), 0x04, checksum("can_retry_goal")],
+    );
+    const already = [name(`${PREFIX}AddGoal_HighScore`, 0), name("unlimited_time", 1), name("can_retry_goal", 2)];
+    assert.equal(call(already), already);
     assert.equal(call([name(`${PREFIX}AddGoal_HighScore`, 0), name("pro_specific_challenge", 1)]), null);
 });

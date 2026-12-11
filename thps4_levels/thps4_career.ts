@@ -108,6 +108,7 @@ type Rewrite = (toks: scriptPort.Tok[]) => scriptPort.Tok[] | null;
 const WAIT_FOR_SAVE = checksum("goal_wait_for_save");
 const UNLIMITED_TIME = checksum("unlimited_time");
 const SHOW_GOAL_TIMER = checksum("show_goal_timer");
+const CAN_RETRY_GOAL = checksum("can_retry_goal");
 const IS_CAREER = checksum("is_career");
 const IS_PORTED_CAREER = checksum("is_ported_career");
 export const careerMode: Rewrite = (toks) =>
@@ -129,13 +130,19 @@ export function careerRewrites(thug2Scripts: ReadonlySet<number>, wrappers: Iter
     // without unlimited_time -, THUG2's only of one with show_goal_timer (GoalManager::update_time_display, the
     // Objective's shows_clock); THPS4's goals have none, so the clock never showed in the ported career. Given here,
     // per call, as THPS4 decides it: a goal of THUG2's own is not touched. Round C4ANIM)
+    // (the last goal's RETRY LAST GOAL: THPS4's engine lets any goal that was started be retried - the pause menu's
+    // item shows while one was tried and not won; THUG2's engine keeps a goal as the last only when its parameters
+    // carry can_retry_goal, as each of its own goals' do. Given here, per call, to every goal. Round C4GOALEND)
     const wrapperCall: Rewrite = (toks) => {
         if (toks.some((t) => t.name() === PRO_CHALLENGE)) return null;
-        if (toks.some((t) => t.name() === UNLIMITED_TIME || t.name() === SHOW_GOAL_TIMER)) return toks;
+        const flags: number[] = [];
+        if (!toks.some((t) => t.name() === UNLIMITED_TIME || t.name() === SHOW_GOAL_TIMER)) flags.push(SHOW_GOAL_TIMER);
+        if (!toks.some((t) => t.name() === CAN_RETRY_GOAL)) flags.push(CAN_RETRY_GOAL);
+        if (flags.length === 0) return toks;
         let end = toks.length;
         while (end > 0 && scriptPort.EOL.includes(toks[end - 1]!.t)) end--;
-        const flag = new scriptPort.Tok(0x16, Buffer.from(Uint32Array.of(SHOW_GOAL_TIMER).buffer), toks[0]!.i);
-        return [...toks.slice(0, end), flag, ...toks.slice(end)];
+        const added = flags.map((f) => new scriptPort.Tok(0x16, Buffer.from(Uint32Array.of(f).buffer), toks[0]!.i));
+        return [...toks.slice(0, end), ...added, ...toks.slice(end)];
     };
     // THPS4's "Do you want to save now?" after each goal's rewards (goal_utilities goal_give_rewards: goal_want_to_save,
     // then WaitForEvent goal_wait_for_save): left out - the ported career saves itself on every goal won
@@ -1525,6 +1532,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         );
     names.set(IS_PORTED_CAREER, "is_ported_career"); // (careerMode's)
     names.set(SHOW_GOAL_TIMER, "show_goal_timer"); // (careerRewrites')
+    names.set(CAN_RETRY_GOAL, "can_retry_goal"); // (careerRewrites')
     let text = tr.globalsNs() + rideScripts.ns;
     text += `${nodesName} = [\n${careerNodes.map((n) => `    ${qb.toNs(n, names, 1)}`).join("\n")}\n]\n`;
     let bytes = 0;
