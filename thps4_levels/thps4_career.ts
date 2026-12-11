@@ -21,6 +21,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as nodes from "thug2-level-converter-core/level_port/nodes.ts";
+import * as pathSpawns from "thug2-level-converter-core/level_port/path_spawns.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { checksum, Name, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
@@ -1246,6 +1247,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     // links reach - and their trigger scripts brought too (a pick-up's, a ped's, a car's), on their objects; to a fixed
     // point (a ped's script creates the next ped: the race's officer and friends)
     const kept = new Set<number>();
+    const pathContexts = pathSpawns.pathContexts(array, names);
     for (let pass = 0; pass < 20; pass++) {
         const named = new Set<number>();
         for (const code of out.values()) for (const n of namesIn(code)) named.add(n);
@@ -1276,6 +1278,15 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         for (const [node, script, context] of made.triggers)
             if (kept.has(node) && addRoot(script, context)) grew = true;
         for (const [node, script] of geoObjects) if (kept.has(node) && addRoot(script, scriptPort.OBJECT)) grew = true;
+        // (round C4SKITCH: the scripts the kept waypoints' SpawnObjScript hands the objects arriving at them, run for the
+        // kinds of walker that follow the path - College's Viper: Sch_ChaseDoneCheck at the lap's end sets the goal's flag
+        // while the skater still skitches, the turns' Sch_Chase* the car's steering)
+        for (const name of kept) {
+            const spawn = candidates.get(name)!.get(pathSpawns.SPAWN_SCRIPT);
+            if (!(spawn instanceof Name) || !bodies.has(spawn.value)) continue;
+            const who = pathContexts.get(name);
+            if (addRoot(spawn.value, who?.size ? [...who][0]! : scriptPort.OBJECT)) grew = true;
+        }
         if (!grew) break;
         rounds();
     }
@@ -1295,8 +1306,15 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
             return [k, linked];
         });
         const script = node.get("TriggerScript");
+        // (a SpawnObjScript nothing brought or THUG2 has is taken off with its params, as the free-skate port does)
+        const spawn = node.get(pathSpawns.SPAWN_SCRIPT);
+        const spawnGone =
+            spawn instanceof Name && !out.has(spawn.value) && !thug2.scripts.has(spawn.value)
+                ? new Set([pathSpawns.SPAWN_SCRIPT, pathSpawns.SPAWN_PARAMS].map(checksum))
+                : new Set<number>();
         const filtered = entries.filter(
             ([k, v]) =>
+                !(k !== null && spawnGone.has(k.value)) &&
                 !(k !== null && k.value === linksKey && Array.isArray(v) && v.length === 0) &&
                 !(
                     k !== null &&
