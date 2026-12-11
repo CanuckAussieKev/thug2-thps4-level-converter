@@ -124,10 +124,23 @@ export const careerMode: Rewrite = (toks) =>
 // The career's statement rewrites: MakeSkaterGoto kept for the skater scripts THUG2 has (SkaterInit - goal_start's reset
 // of the skater -, DropIn...), any other target left out; a goal wrapper's call with pro_specific_challenge left out,
 // one without unlimited_time given show_goal_timer.
+// THPS4 scripts (pro_anims.qb) that THUG2's skater has under the same name, as the same state: a MakeSkaterGoto to them
+// goes to THUG2's.
+export const GOTO_THUG2_OWN: readonly string[] = ["Skater_GoalInit"];
 export function careerRewrites(thug2Scripts: ReadonlySet<number>, wrappers: Iterable<number>): Map<number, Rewrite> {
+    // (round C4GOALUI: THPS4's pro_anims.qb brings its own Skater_GoalInit - the skater's hold while a goal's intro plays -
+    // under the career's prefix, so `MakeSkaterGoto Skater_GoalInit` named a script THUG2 hasn't under that name and was
+    // left out: the skater stood free through every goal's dialog, walking about. THUG2's Skater_GoalInit is the same
+    // state - it plays the same idle, with the pad off - so the goto goes to it)
+    const own = new Map(GOTO_THUG2_OWN.map((n) => [checksum(PREFIX + n), checksum(n)]));
     const goto: Rewrite = (toks) => {
         const target = toks[1];
-        return target !== undefined && target.t === 0x16 && thug2Scripts.has(target.name()!) ? toks : null;
+        if (target === undefined || target.t !== 0x16) return null;
+        const mine = own.get(target.name()!);
+        if (mine !== undefined && thug2Scripts.has(mine)) {
+            return [toks[0]!, scriptPort.nameTok(mine, target.i), ...toks.slice(2)];
+        }
+        return thug2Scripts.has(target.name()!) ? toks : null;
     };
     // (the goal's clock: THPS4's engine shows the time left of the first active goal with a time limit - every goal
     // without unlimited_time -, THUG2's only of one with show_goal_timer (GoalManager::update_time_display, the

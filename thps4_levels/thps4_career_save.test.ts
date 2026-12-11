@@ -45,3 +45,12 @@ test("careerRewrites (round C4ANIM): a goal wrapper's call shows the goal's cloc
     assert.equal(call(already), already);
     assert.equal(call([name(`${PREFIX}AddGoal_HighScore`, 0), name("pro_specific_challenge", 1)]), null);
 });
+
+test("careerRewrites (round C4GOALUI): MakeSkaterGoto to THPS4's Skater_GoalInit goes to THUG2's", () => {
+    const goto = careerRewrites(new Set([checksum("Skater_GoalInit")]), []).get(checksum("MakeSkaterGoto"))!;
+    const out = goto([name("MakeSkaterGoto", 0), name(`${PREFIX}Skater_GoalInit`, 1)])!;
+    assert.equal(out[1]!.name(), checksum("Skater_GoalInit"));
+    // (another brought script is still left out; THUG2's own name is kept)
+    assert.equal(goto([name("MakeSkaterGoto", 0), name(`${PREFIX}Other`, 1)]), null);
+    assert.ok(goto([name("MakeSkaterGoto", 0), name("Skater_GoalInit", 1)]));
+});
