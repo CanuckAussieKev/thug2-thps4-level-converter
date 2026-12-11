@@ -52,6 +52,7 @@ import * as thps4Rides from "./thps4_rides.ts";
 import * as thps4Scripts from "./thps4_scripts.ts";
 import * as thps4Stats from "./thps4_stats.ts";
 import * as thps4Voice from "./thps4_voice.ts";
+import * as thps4Walkers from "./thps4_walkers.ts";
 import * as thugproEdits from "./thugpro_edits.ts";
 import * as thugproNew from "./thugpro_new.ts";
 import * as vehicleModels_ from "./vehicle_models.ts";
@@ -66,7 +67,8 @@ export const LEVELS = ["Alc", "Cnv", "Hof", "Jnk", "Kon", "Lon", "SF2", "Sch", "
 export const SIGN_NUMBERS = [19, 20, 22, 23, 24, 25, 26, 27, 28, 29, 31];
 // Every level's peds and cars are brought over (thug2-level-converter-core/level_port/peds_cars.ts): the skate shop's pros on the
 // halfpipe, the people walking by and the cars on the road (also the front end's: make_menu_level.ts copies them);
-// every level's walkers and Car_Generic01 cars - but where a port change (PC-THPS4-4, rule peds_cars) leaves them out.
+// every level's walkers and Car_Generic01 cars - but where a port change (rule peds_cars) leaves them out (none since
+// PC-THPS4-4, College's, was retired in round C4PEDS).
 export const pedsCarsWanted = (base: string): boolean => !portChanges("peds_cars", base).length;
 // For the level select: where each level is, and a THUG2 sign that suits it.
 export const INFO: Readonly<Record<string, readonly [string, string]>> = {
@@ -812,7 +814,19 @@ export function cmdConvert(args: Args): void {
                 (n) => thug2.profileExists(n),
                 (m) => thug2.modelExists(m),
             );
-            report.push(`  peds and cars: ${moving.length} nodes, ${valueText(movingStats)}`);
+            // (THPS4's generic ped AI's walkers - CPF_PedGeneric / Ped_InitAI without NoMove: thps4_walkers.ts)
+            let generic: number;
+            [moving, generic] = thps4Walkers.addGenericWalkers(
+                moving,
+                movingScripts,
+                people,
+                names,
+                [q, ...(levelScripts ? [levelScripts] : [])],
+                (n) => thug2.profileExists(n),
+            );
+            report.push(
+                `  peds and cars: ${moving.length} nodes, ${valueText(movingStats)}, generic ped AI walkers ${generic}`,
+            );
         }
         const geometryRead = readGeometry(folder, base);
         const [scene4, , col4] = geometryRead;
