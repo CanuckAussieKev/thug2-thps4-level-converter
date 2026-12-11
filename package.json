@@ -1,6 +1,6 @@
 {
   "name": "thug2-thps4-level-converter",
-  "version": "1.24.0",
+  "version": "1.25.0",
   "private": true,
   "type": "module",
   "description": "THUG2 THPS4 Level Converter: Tony Hawk's Pro Skater 4 (PC) levels converted to Tony Hawk's Underground 2's formats.",
