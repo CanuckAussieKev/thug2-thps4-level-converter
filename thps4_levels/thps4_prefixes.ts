@@ -13,8 +13,26 @@ import * as scriptPort from "thug2-level-converter-core/level_port/script_port.t
 
 const PREFIX = checksum("prefix");
 const GEO_PREFIX = checksum("geo_prefix");
+const PROSET_PREFIX = checksum("proset_prefix");
+const TRIGGER_PREFIX = checksum("trigger_prefix");
 
-// The prefix texts compiled scripts pass: each `prefix="X"`, and each `geo_prefix="X"` as X and TRG_X (goal_start's).
+// goal_start / thps4_goal_create_proset_geom: a goal's geometry text X makes `create X`, `create TRG_X`, then
+// GoalManager_GetProsetNotPrefix's `kill <X without its last character>NOT_` and `kill TRG_<that>` (round C4GOALEND:
+// College's "ProSet7_" found no ProSet7_Pipe03 - THUG2's rule has only "ProSet7" - so the spine ramp was never created,
+// and the originals the pro set replaces, ProSet2NOT_Sidewalks01..., never killed).
+export function prosetNotPrefix(text: string): string {
+    return `${text.slice(0, -1)}NOT_`;
+}
+function addGeometryPrefixes(out: Set<string>, text: string): void {
+    const not = prosetNotPrefix(text);
+    for (const t of [text, not]) {
+        out.add(t);
+        out.add(`TRG_${t}`);
+    }
+}
+
+// The prefix texts compiled scripts pass: each `prefix="X"` and `trigger_prefix="X"`, and each `geo_prefix="X"` /
+// `proset_prefix="X"` as X, TRG_X and their NOT forms (goal_start's).
 export function passedPrefixes(scripts: Iterable<Uint8Array>): Set<string> {
     const out = new Set<string>();
     for (const code of scripts) {
@@ -24,11 +42,11 @@ export function passedPrefixes(scripts: Iterable<Uint8Array>): Set<string> {
             const v = toks[k + 2];
             if (t !== 0x16 || eq?.[0] !== 0x07 || v === undefined || (v[0] !== 0x1b && v[0] !== 0x1c)) return;
             const key = scriptPort.u32(p);
-            if (key !== PREFIX && key !== GEO_PREFIX) return;
+            if (key !== PREFIX && key !== GEO_PREFIX && key !== PROSET_PREFIX && key !== TRIGGER_PREFIX) return;
             const text = Buffer.from(v[1]).toString("latin1").replace(/\0.*$/s, "");
             if (!text) return;
             out.add(text);
-            if (key === GEO_PREFIX) out.add(`TRG_${text}`);
+            if (key === GEO_PREFIX || key === PROSET_PREFIX) addGeometryPrefixes(out, text);
         });
     }
     return out;
