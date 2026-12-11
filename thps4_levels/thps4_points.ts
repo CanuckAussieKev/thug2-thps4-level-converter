@@ -53,9 +53,19 @@ export const NAME_EDITS: ReadonlyMap<number, string> = new Map([
 
 // A script's body replaced by one statement: a command and its bare flags.
 export const HUD_SCRIPTS: ReadonlyMap<string, readonly string[]> = new Map([
-    ["thps4_GoalManager_ShowGoalPoints", ["update_goal_points_display", "show", "need_text"]],
-    ["thps4_GoalManager_HideGoalPoints", ["update_goal_points_display", "hide"]],
+    // (round C4GOALUI: `goal` - the goal's own channel of the panel's visibility, which THUG2's HUD-wide GoalManager_ShowPoints
+    // doesn't undo: the overlay's ported_career_goal_points_panel)
+    ["thps4_GoalManager_ShowGoalPoints", ["update_goal_points_display", "show", "need_text", "goal"]],
+    ["thps4_GoalManager_HideGoalPoints", ["update_goal_points_display", "hide", "goal"]],
 ]);
+
+// THPS4's TemporarilyDisableInput (goal_utilities.qb) blocks the menus' input AND the skater's pad for `time`, then gives
+// both back. THUG2's (the script a goal's intro spawns the same way) blocks the menus only: the skater's pad is held by the
+// intro itself - Skater_GoalInit's DisablePlayerInput - until the intro's end gives it back. THPS4's gave it back 1.5 s
+// into the intro, in the middle of the goal's dialog, and THUG2's on-foot skater then walked about (round C4GOALUI):
+// the pad statements of THPS4's script are left out, the menu lock kept.
+export const MENU_LOCK_ONLY = "thps4_TemporarilyDisableInput";
+const PAD_COMMANDS: readonly number[] = ["DisablePlayerInput", "EnablePlayerInput", "GetSkaterId"].map(checksum);
 
 export function openFlag(level: string): string {
     return `ported_career_open_${level.toLowerCase()}`;
@@ -117,9 +127,21 @@ export function editGoalUtilities(
             body[k] = scriptPort.nameTok(checksum(to), tok.i);
             changed += 1;
         }
+        if (text(script) === MENU_LOCK_ONLY) {
+            const kept = scriptPort
+                .statements(body)
+                .filter((st) => !st.some((t) => PAD_COMMANDS.includes(t.name() ?? -1)));
+            source.scripts.set(script, kept.flat());
+            changed += 1;
+            continue;
+        }
         const hud = HUD_SCRIPTS.get(text(script));
         if (hud !== undefined) {
+            // (a script's first line is its defaults' line: an empty one first, or the statement's names were read as
+            // the script's default parameters and the call never ran - the career's HUD scripts did nothing, so the
+            // panel was never hidden for a goal; round C4GOALUI)
             source.scripts.set(script, [
+                new scriptPort.Tok(0x01, Buffer.alloc(0), 0),
                 ...hud.map((n) => {
                     names.set(checksum(n), n);
                     return scriptPort.nameTok(checksum(n), 0);

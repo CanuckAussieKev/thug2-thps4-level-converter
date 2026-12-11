@@ -11,6 +11,7 @@ import {
     GET_FLAG,
     HUD_SCRIPTS,
     levelTable,
+    MENU_LOCK_ONLY,
     NEW_LEVEL_ACCEPT,
     OWN_TABLE,
     openFlag,
@@ -101,9 +102,43 @@ test("goal_utilities' edits: the level table, global flags, IsDemo, the pro chal
         show.filter((t) => t.t === 0x16).map((t) => names.get(t.name()!)),
         [...HUD_SCRIPTS.get("thps4_GoalManager_ShowGoalPoints")!],
     );
+    // (the body starts with an empty defaults' line: else the statement's names are read as default parameters)
+    assert.equal(show[0]!.t, 0x01);
     // (no table: the level table's name is left as it is)
     const again = new Source(Buffer.alloc(0), "goal_utilities.qb");
     again.scripts.set(1, [nm("level_select_menu_level_info")]);
     editGoalUtilities(again, names, null);
     assert.equal(again.scripts.get(1)![0]!.name(), checksum("level_select_menu_level_info"));
+});
+
+test("TemporarilyDisableInput keeps its menu lock and loses the skater's pad statements (round C4GOALUI)", () => {
+    const source = new Source(Buffer.alloc(0), "goal_utilities.qb");
+    const script = checksum(MENU_LOCK_ONLY);
+    source.scripts.set(script, [
+        nm("SetButtonEventMappings"),
+        nm("block_menu_input"),
+        eol(),
+        nm("GetSkaterId"),
+        eol(),
+        nm("DisablePlayerInput"),
+        eol(),
+        nm("wait"),
+        eol(),
+        nm("SetButtonEventMappings"),
+        nm("unblock_menu_input"),
+        eol(),
+        nm("EnablePlayerInput"),
+        eol(),
+    ]);
+    editGoalUtilities(source, new Map([[script, MENU_LOCK_ONLY]]), null);
+    const left = source.scripts
+        .get(script)!
+        .filter((t) => t.t === 0x16)
+        .map((t) => t.name());
+    assert.deepEqual(
+        left,
+        ["SetButtonEventMappings", "block_menu_input", "wait", "SetButtonEventMappings", "unblock_menu_input"].map(
+            checksum,
+        ),
+    );
 });
