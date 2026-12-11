@@ -31,6 +31,7 @@ import * as thps4CareerModels from "./thps4_career_models.ts";
 import * as thps4Cash from "./thps4_cash.ts";
 import { fixGlyphs } from "./thps4_glyphs.ts";
 import * as thps4Pause from "./thps4_pause.ts";
+import * as thps4Points from "./thps4_points.ts";
 import * as thps4Prefixes from "./thps4_prefixes.ts";
 import * as thps4Races from "./thps4_races.ts";
 import * as thps4Rides from "./thps4_rides.ts";
@@ -955,6 +956,9 @@ export interface CareerInput {
     // whether an animation is one of THPS4's people's (a man's or a woman's set) - for the ped animation commands of
     // scripts whose runners aren't known (animRewrites)
     personAnim?: ((anim: number) => boolean) | undefined;
+    // THPS4's load script (lower case) -> the converted level's name, for every level of the run (round C4PROPTS: the career's
+    // level table - thps4_points.ts); without it the table is left as THUG2's
+    levelNames?: ReadonlyMap<string, string> | undefined;
     // the names of the level's other globals a rename must not take (thps4_peds ownNames: its people's profiles...)
     taken?: ReadonlySet<number> | undefined;
 }
@@ -1010,6 +1014,12 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     for (const s of sources) for (const [k, v] of s.names) if (!names.has(k)) names.set(k, v);
     const map = renames(sources, names, goalsValue.value, goalsScript, input.taken);
     for (const s of sources) renamedSource(s, map);
+    // (round C4PROPTS: THPS4's pro points - the level table goal_give_rewards reads, its global flags, the HUD's goal points
+    // scripts: thps4_points.ts)
+    const levelTable =
+        input.levelNames === undefined ? null : thps4Points.levelTable(levelInfo(input.files), input.levelNames, names);
+    for (const s of sources)
+        if (s.label === thps4Points.GOAL_UTILITIES) thps4Points.editGoalUtilities(s, names, levelTable);
     // the goal kinds left out: their wrappers' calls in the level's goals script
     // (script -> [the rule's reason, the THPS4 file defining it])
     const leftOutWrappers = new Map<number, [string, string]>();
@@ -1236,6 +1246,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         if (amount) rewrites.set(wrapper, thps4Cash.rewardCashRewrite(amount, rewrites.get(wrapper)));
     }
     for (const name of thps4Cash.PROVIDED) provided.add(name);
+    for (const name of thps4Points.PROVIDED) provided.add(name);
     const thug2 = port.thug2;
     let translator: scriptPort.Translator | null = null;
     let out = new Map<number, Buffer>();
@@ -1394,6 +1405,15 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     // links reach - and their trigger scripts brought too (a pick-up's, a ped's, a car's), on their objects; to a fixed
     // point (a ped's script creates the next ped: the race's officer and friends)
     const kept = new Set<number>();
+    // (round C4PROPTS: the level's cash icons - thps4_cash.ts: each a career node with the framework's pick-up script,
+    // paying init_cash_icon's amount, its flag the career's)
+    const iconAmount = thps4Cash.iconAmount(
+        sources.map((s) => s.scripts.get(checksum("init_cash_icon"))).find(Boolean),
+    );
+    const icons = [...candidates.keys()]
+        .filter((n) => thps4Cash.iconFlag(level, names.get(n) ?? "") !== null)
+        .sort((a, b) => (names.get(a) ?? "").localeCompare(names.get(b) ?? ""));
+    const iconPrefix = icons.length > 0 && iconAmount !== null ? [thps4Cash.ICON_PREFIX] : [];
     const pathContexts = pathSpawns.pathContexts(array, names);
     for (let pass = 0; pass < 20; pass++) {
         const named = new Set<number>();
@@ -1406,7 +1426,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         const passed = [...thps4Prefixes.passedPrefixes(out.values(), names)].map((t) => t.toLowerCase());
         for (const name of candidates.keys()) {
             const text = (names.get(name) ?? "").toLowerCase();
-            const created = [...translator!.createdPrefixes, ...geoPrefixes.goal, ...passed];
+            const created = [...translator!.createdPrefixes, ...geoPrefixes.goal, ...passed, ...iconPrefix];
             if (named.has(name) || created.some((p) => text.startsWith(p))) todo.push(name);
             // (the career's own peds - College's intro photographer: run by his trigger script, named by no goal - and
             // the level's standing peds with scripts of their own)
@@ -1484,6 +1504,21 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
             (geoScript === undefined ? undefined : [name, geoScript, scriptPort.OBJECT]);
         if (!(script instanceof Name) && trigger !== undefined && out.has(trigger[1]))
             filtered.push([new Name(checksum("TriggerScript")), new Name(trigger[1])]);
+        if (iconPrefix.length > 0 && icons.includes(name)) {
+            const flags = icons.map((n) => thps4Cash.iconFlag(level, names.get(n)!)!);
+            const own = thps4Cash.iconEntries(
+                thps4Cash.iconFlag(level, names.get(name)!)!,
+                flags,
+                iconAmount!,
+                port.vehicles.model(thps4Cash.ICON_MODEL) !== null
+                    ? vehicleModels.thug2ModelName(thps4Cash.ICON_MODEL)
+                    : "none",
+                names,
+            );
+            const rest = filtered.filter(([k]) => k === null || !own.drop.has(k.value));
+            filtered.length = 0;
+            filtered.push(...rest, ...own.add);
+        }
         careerNodes.push(new Struct(filtered));
     }
     // the goal ids: the level's <level>_goal_<type> from the wrappers it calls (GoalManager_CreateGoalName forms
@@ -1511,6 +1546,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         for (const [t, p] of scriptPort.plainTokens(code))
             if (t === 0x1b || t === 0x1c) strings.add(decodeLatin1(qb.rstripNul(p)).toLowerCase());
     const models = careerModels.filter((f) => strings.has(vehicleModels.thug2ModelName(f)));
+    if (iconPrefix.length > 0 && port.vehicles.model(thps4Cash.ICON_MODEL) !== null) models.push(thps4Cash.ICON_MODEL);
     if (models.length) report.push(`career models (THPS4's): ${models.join(", ")}`);
     // the streams the scripts play on objects (Obj_PlayStream <name>: the first name after it)
     const streams = new Set<number>();
