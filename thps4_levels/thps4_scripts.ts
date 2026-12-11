@@ -41,6 +41,7 @@ import { parseIntStrict } from "thug2-level-converter-core/lib/numbers.ts";
 import { valueText } from "thug2-level-converter-core/lib/text.ts";
 import * as thugproKills from "thug2-thugpro-compat/thugpro_kills.ts";
 import { fixGlyphs } from "./thps4_glyphs.ts";
+import { spawnOnObjects } from "./thps4_run_on_object.ts";
 import { VehicleModels } from "./vehicle_models.ts";
 
 // THPS4's script files whose scripts may be brought along (the level's own files: "level"; the designers' shared
@@ -81,7 +82,24 @@ export function isEmptyScript(code: Uint8Array): boolean {
     return tokensLeft <= 1; // (the script's name)
 }
 
-export const REWRITES = new Map([[checksum("MakeSkaterGoto"), makeSkaterGoto]]);
+// THPS4's `IsCareerMode` as THUG2's ported career's flag (`GameModeEquals is_ported_career` - the pipeline's
+// mode_portedcareer has is_career=0, which THUG2's IsCareerMode reads: false in a ported level in every mode). THPS4's
+// career in a ported level is only ever the ported career. Round C4PEDANIM: College's Sch_Setup creates the trash can
+// Your Buddy stands in (G_Collect_Trashcan) only `if IsCareerMode` - he stood in the open; Sch_MG_Wires and
+// Sch_GarbageDayTrigger ask it too, as Alcatraz's, Carnival's, Hoffman's, London's, San Francisco's and Zoo's scripts.
+export const IS_PORTED_CAREER = "is_ported_career";
+export function isCareerMode(toks: scriptPort.Tok[]): scriptPort.Tok[] | null {
+    if (toks.length !== 1) return toks;
+    const i = toks[0]!.i;
+    const name = (text: string): scriptPort.Tok =>
+        new scriptPort.Tok(0x16, Buffer.from(Uint32Array.of(checksum(text)).buffer), i);
+    return [name("GameModeEquals"), name(IS_PORTED_CAREER)];
+}
+
+export const REWRITES = new Map([
+    [checksum("MakeSkaterGoto"), makeSkaterGoto],
+    [checksum("IsCareerMode"), isCareerMode],
+]);
 // The made peds' trigger script (THUG2's ped AI, standing).
 export const PED_STAND = "thps4_ped_stand";
 // THPS4's peds that exist only for its career (round THPS4INTRO): College's TRG_IntroPed, the photographer who walks up
@@ -755,6 +773,10 @@ export function convert(
         }
     }
     const sources = [...port.sources, ...levelSources];
+    // (round C4PEDANIM: THPS4's RunScriptOnObject spawns the script on the object - thps4_run_on_object.ts)
+    spawnOnObjects(sources);
+    names.set(checksum("Obj_SpawnScript"), "Obj_SpawnScript");
+    for (const n of ["GameModeEquals", IS_PORTED_CAREER]) names.set(checksum(n), n); // (isCareerMode's)
     const allowed = new Set([...SOURCES, "level"]);
     const allNames = new Set<number>();
     for (const n of array) if (n instanceof Struct && nameOf(n) !== null) allNames.add(nameOf(n)!);

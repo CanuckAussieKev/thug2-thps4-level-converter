@@ -35,6 +35,7 @@ import * as thps4Points from "./thps4_points.ts";
 import * as thps4Prefixes from "./thps4_prefixes.ts";
 import * as thps4Races from "./thps4_races.ts";
 import * as thps4Rides from "./thps4_rides.ts";
+import { spawnOnObjects } from "./thps4_run_on_object.ts";
 import * as thps4Scripts from "./thps4_scripts.ts";
 import * as thps4Stats from "./thps4_stats.ts";
 import * as thps4Voice from "./thps4_voice.ts";
@@ -156,6 +157,7 @@ export function careerRewrites(thug2Scripts: ReadonlySet<number>, wrappers: Iter
     const out = new Map<number, Rewrite>([
         [checksum("MakeSkaterGoto"), goto],
         [checksum("GameModeEquals"), careerMode],
+        [checksum("IsCareerMode"), thps4Scripts.isCareerMode],
         [checksum(`${PREFIX}goal_want_to_save`), saveAsk],
         [checksum("WaitForEvent"), saveWait],
     ]);
@@ -1029,6 +1031,12 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     for (const s of sources) for (const [k, v] of s.names) if (!names.has(k)) names.set(k, v);
     const map = renames(sources, names, goalsValue.value, goalsScript, input.taken);
     for (const s of sources) renamedSource(s, map);
+    // (round C4PEDANIM: THPS4's RunScriptOnObject spawns the script on the object - thps4_run_on_object.ts)
+    const onObjects = spawnOnObjects(sources);
+    names.set(checksum("Obj_SpawnScript"), "Obj_SpawnScript");
+    report.push(
+        `  RunScriptOnObject: ${onObjects.spawned} spawned on the object, ${onObjects.kept} kept (they set handlers)`,
+    );
     // (round C4PROPTS: THPS4's pro points - the level table goal_give_rewards reads, its global flags, the HUD's goal points
     // scripts: thps4_points.ts)
     const levelTable =
@@ -1732,7 +1740,8 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
                     : ""
             }`,
         );
-    names.set(IS_PORTED_CAREER, "is_ported_career"); // (careerMode's)
+    names.set(IS_PORTED_CAREER, "is_ported_career"); // (careerMode's, isCareerMode's)
+    names.set(checksum("GameModeEquals"), "GameModeEquals");
     names.set(SHOW_GOAL_TIMER, "show_goal_timer"); // (careerRewrites')
     names.set(CAN_RETRY_GOAL, "can_retry_goal"); // (careerRewrites')
     names.set(checksum(thps4Cash.ADD_CASH), thps4Cash.ADD_CASH); // (round C4CASH: the cash commands, LOCAL_COMMANDS')
