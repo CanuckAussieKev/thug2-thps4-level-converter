@@ -857,6 +857,9 @@ export function cmdConvert(args: Args): void {
             // by its scripts THUG2 Vehicles of their THPS4 models (vehicle_models.ts, written below for the kept ones).
             const plan = port.vehicles.plan(array, names, thps4Scripts.movingNames(moving));
             vehiclePlan = plan;
+            // (round C4SCHCRASH: peds_cars' cars on THPS4's own models too - VehicleModels.useOwnModels)
+            const cars = port.vehicles.useOwnModels(moving, array, names);
+            if (cars.size) report.push(`  cars on THPS4's models: ${cars.size}`);
             vehicleModels = new Map(
                 [...plan].map(([node, file]) => [
                     node,
@@ -904,7 +907,9 @@ export function cmdConvert(args: Args): void {
                     .map((v) => v.value),
             );
             const files4 = [
-                ...new Set([...plan].filter(([node]) => kept.has(node)).map(([, file]) => file.toLowerCase())),
+                ...new Set(
+                    [...[...plan].filter(([node]) => kept.has(node)), ...cars].map(([, file]) => file.toLowerCase()),
+                ),
             ];
             for (const file of files4.sort()) {
                 if (modelsWritten.has(file)) continue;

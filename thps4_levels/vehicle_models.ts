@@ -130,6 +130,37 @@ export class VehicleModels {
         }
         return out;
     }
+
+    // (round C4SCHCRASH) peds_cars.ts's cars - THUG2's Car_Generic01 driving a THPS4 car node's path - wear THPS4's
+    // model too, under its own name (thug2ModelName), wherever THPS4 has it on the car skeleton they drive with: they
+    // set the model only to THUG2's file of the same path (or THUG2's sedan), and the engine loads a Vehicle's model
+    // with its <stem>.qb as a node array - THUG2's Veh_SUV.qb defines no Veh_SUV_NodeArray (its array is
+    // Veh_SUV_MUSK's), so College's TRG_Car_Random_South02 on veh\veh_suv\veh_suv.mdl crashed the level's
+    // PreloadModels once THPS4's own veh_suv array no longer stood in under the same name (round C4CASHLVL).
+    // `moving`'s cars get the model; returned: {node name: THPS4 model path} for the converter to write the files.
+    useOwnModels(
+        moving: readonly Struct[],
+        array: readonly qb.QbValue[],
+        names: ReadonlyMap<number, string>,
+    ): Map<number, string> {
+        const thps4Model = new Map<number, string>();
+        for (const node of array) {
+            if (!(node instanceof Struct) || nodes.classOf(node, names) !== "vehicle") continue;
+            const name = node.get("Name");
+            const file = node.get("model");
+            if (name instanceof Name && typeof file === "string") thps4Model.set(name.value, file);
+        }
+        const out = new Map<number, string>();
+        for (const node of moving) {
+            const name = node.get("Name");
+            if (!(name instanceof Name) || nodes.classOf(node, names) !== "vehicle") continue;
+            const file = thps4Model.get(name.value);
+            if (file === undefined || this.model(file)?.boned !== true) continue;
+            node.set("model", thug2ModelName(file));
+            out.set(name.value, file);
+        }
+        return out;
+    }
 }
 
 // THPS4's scene of a model in THUG2's form: every sector (convertScene's, which leaves sectors on bones out of a level,
