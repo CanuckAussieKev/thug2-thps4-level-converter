@@ -1234,13 +1234,14 @@ export function cmdConvert(args: Args): void {
                           }
                         : undefined,
                 // (their animations, for the ped animation commands the career keeps - round THPS4INTRO)
-                anims:
-                    peds !== null && peds.unusable === null
-                        ? (node) => {
-                              const source = sourceNodes.get(node);
-                              return source === undefined ? undefined : thps4Peds.nodeAnims(peds, source, base);
-                          }
-                        : undefined,
+                // (round C4VEH: and an animal THUG2 has, its own set's - thps4_scripts.ts animalAnims)
+                anims: (node) => {
+                    const source = sourceNodes.get(node);
+                    if (source === undefined) return undefined;
+                    const animal = thps4Scripts.animalAnims(args.thug2, source, names);
+                    if (animal !== null) return animal;
+                    return peds !== null && peds.unusable === null ? thps4Peds.nodeAnims(peds, source, base) : null;
+                },
                 personAnim:
                     peds !== null && peds.unusable === null
                         ? (anim) => peds.catalogueOf(false).has(anim) || peds.catalogueOf(true).has(anim)

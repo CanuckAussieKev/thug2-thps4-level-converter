@@ -106,7 +106,6 @@ test("the goals' prefixes: geo_prefix and trigger_prefix of a goal's statement, 
     // (round C4GOALS2: the other goals' geo_prefix and trigger_prefix too - a goal makes them all)
     assert.deepEqual(got.goal, ["g_gaps", "g_race3_check", "trg_g_gaps", "trg_g_race3_check", "trg_g_ts_spinechecker"]);
     assert.deepEqual(got.created, ["g_race_geo1"]);
-    assert.deepEqual([...got.createdNames], [checksum("TRG_BailCheck")]);
 });
 
 test("the level scripts starting a ride and their level callers", () => {

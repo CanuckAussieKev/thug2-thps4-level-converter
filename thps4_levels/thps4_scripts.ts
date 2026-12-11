@@ -35,7 +35,7 @@ import * as pedsCars from "thug2-level-converter-core/level_port/peds_cars.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { checksum, Name, Struct, Vector } from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
-import { resolveInstall } from "thug2-level-converter-core/lib/install.ts";
+import { findCaseless, resolveInstall } from "thug2-level-converter-core/lib/install.ts";
 import { truthy } from "thug2-level-converter-core/lib/json.ts";
 import { parseIntStrict } from "thug2-level-converter-core/lib/numbers.ts";
 import { valueText } from "thug2-level-converter-core/lib/text.ts";
@@ -107,9 +107,29 @@ const FLAG_KEYS = new Set(["Type", "model", "lod_dist1", "lod_dist2"].map(checks
 // pigeons up - Boston's TRG_Pigeon: Class=Pedestrian Type=Anl_Pigeon NoPedLogic dont_target SkeletonName=Anl_Pigeon
 // AnimName=animload_anl_pigeon, the same model path as THPS4's): kept with THPS4's trigger script (Pigeon_Generic,
 // THUG2 has it), when THUG2 has the model. The other animals (THPS4's own models and skeletons) stay left out.
+// (round C4VEH: and its seagulls - THUG2's Australia sets them up the same way, TRG_Bird_Gull*: Type=Anl_Seagull
+// SkeletonName=Anl_Seagull AnimName=animload_anl_seagull, THPS4's model path; Alcatraz's tour scares three off an
+// awning, its Alc_Bird)
 export const ANIMALS: Readonly<Record<string, { skeleton: string; anims: string }>> = {
     anl_pigeon: { skeleton: "Anl_Pigeon", anims: "animload_anl_pigeon" },
+    anl_seagull: { skeleton: "Anl_Seagull", anims: "animload_anl_seagull" },
 };
+
+// (round C4VEH) The animations of an animal THUG2 has (ANIMALS) - its set's files, Data\anims\<set>\*.ska (THUG2's
+// animload_anl_* load each under its file's name) -, for the ped animation commands the career keeps on it (the
+// seagulls' Idle, FlyFromIdle, Fly, Glide); null when `node` is no such animal.
+export function animalAnims(thug2Dir: string, node: Struct, names: ReadonlyMap<number, string>): Set<number> | null {
+    const animal = ANIMALS[nodes.typeOf(node, names)];
+    if (animal === undefined) return null;
+    const folder = findCaseless(thug2Dir, "Data", "anims", animal.anims.replace(/^animload_/i, ""));
+    if (folder === null) return null;
+    return new Set(
+        fs
+            .readdirSync(folder)
+            .filter((f) => /\.ska(\.xbx)?$/i.test(f))
+            .map((f) => checksum(f.replace(/\.ska(\.xbx)?$/i, ""))),
+    );
+}
 // How many kinds of left-out statements the report lists.
 export const REPORTED = parseIntStrict(process.env.THPS4_SCRIPTS_REPORTED ?? "15");
 export const PED_SCRIPTS = `script ${PED_STAND} {\n    Ped_InitAI stand \n}\n`;
@@ -206,6 +226,8 @@ export class Nodes {
     readonly vehicleModels: ReadonlyMap<number, VehicleModel>; // the Vehicles kept: their THUG2 model (vehicle_models.ts)
     readonly ids = new Set<Struct>();
     readonly triggers: Trigger[] = [];
+    // (round C4VEH, the career's: the bouncy objects' CollideScript - node name, script - run when the skater hits one)
+    readonly collideScripts: [number, number][] = [];
     readonly objects = new Map<number, [scriptPort.Context, boolean]>(); // node name -> (context, created at start)
     readonly proximScripts: number[] = [];
     readonly gameModeObjects = new Set<number>(); // the game-mode flags (created by THUG2's game modes, not at start)
@@ -301,6 +323,28 @@ export class Nodes {
         return entries;
     }
 
+    // (round C4VEH) The career's bouncy objects keep THPS4's CollideScript - the script THPS4 runs on the object when the
+    // skater knocks it: Alcatraz's tour counts its three kegs so (alc_Race2_HitBottle) - with its params, the last
+    // non-empty CollideScriptParams (THPS4's nodes repeat the key), as THUG2's CallbackParams: THUG2's rigid body runs
+    // CollideScript with them (rigidbody_component.cpp, as THUG2's Australia's tables, AU_Table_Knock). The career takes
+    // it off again when the script isn't brought (thps4_career.ts). Free skate: left out, as before.
+    private collideEntries(node: Struct): qb.Entry[] {
+        const n = this.names;
+        const script = node.get("CollideScript");
+        const name = node.get("Name");
+        if (!this.career || !(script instanceof Name) || !(name instanceof Name)) return [];
+        this.collideScripts.push([name.value, script.value]);
+        const params = node.entries
+            .filter(([k, v]) => k !== null && k.value === checksum("CollideScriptParams") && v instanceof Struct)
+            .map(([, v]) => v as Struct)
+            .filter((v) => v.entries.length > 0)
+            .at(-1);
+        return [
+            [key(n, "CollideScript"), script],
+            ...(params === undefined ? [] : ([[key(n, "CallbackParams"), params]] as qb.Entry[])),
+        ];
+    }
+
     private collision(node: Struct): qb.Entry[] {
         const name = node.get("Name");
         if (name instanceof Name && this.collides.has(name.value)) {
@@ -346,6 +390,7 @@ export class Nodes {
                         [key(n, "SuspendDistance"), 0],
                         [key(n, "lod_dist1"), 10000],
                         [key(n, "lod_dist2"), 10001],
+                        ...this.collideEntries(node),
                     ],
                     scriptPort.BOUNCY,
                 );
@@ -397,7 +442,11 @@ export class Nodes {
                         [key(n, "lod_dist2"), 5000],
                     ],
                     scriptPort.OBJECT,
-                    false,
+                    // (round C4VEH: the career's run THPS4's trigger script, as THPS4 does - the career ports THPS4's goal
+                    // code, not THUG2's goals: Alcatraz's tour counters, the races' arrows, London's bus-wallride ghosts
+                    // that send the bus, the Zoo's chase manager. Not run, the goals waited for them for ever - Ranger
+                    // Ron's cart stood at the first stop)
+                    this.career,
                 );
             }
             if (nodes.typeOf(node, n) !== "ghost") {
@@ -488,11 +537,16 @@ export class Nodes {
             // and friends, the gaps3 thieves: their script moves, animates and arms them as THPS4 does; a standing
             // ped's thps4_ped_stand in its place left the officer still and the friends deaf to the skater - round
             // C4COMBO)
-            if (this.career && (CAREER_ONLY_PEDS.has(name.value) || node.get("TriggerScript") instanceof Name))
-                return this.scriptedPed(node);
+            // (round C4VEH: an animal THUG2 has stays THUG2's animal in the career too - its own skeleton, not a man's)
             const kind = nodes.typeOf(node, n);
             const animal = ANIMALS[kind];
             const model = node.get("model");
+            if (
+                this.career &&
+                !(animal && typeof model === "string" && this.assets.modelExists(model)) &&
+                (CAREER_ONLY_PEDS.has(name.value) || node.get("TriggerScript") instanceof Name)
+            )
+                return this.scriptedPed(node);
             if (animal && typeof model === "string" && this.assets.modelExists(model)) {
                 this.count("animals (THUG2's)");
                 return this.made(

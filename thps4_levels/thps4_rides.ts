@@ -59,7 +59,6 @@ const GEO_PREFIX = checksum("geo_prefix");
 const TRIGGER_PREFIX = checksum("trigger_prefix");
 const CREATE = checksum("Create");
 const PREFIX_KEY = checksum("prefix");
-const NAME_KEY = checksum("name");
 
 const nameTok = (value: number, i: number): scriptPort.Tok => scriptPort.nameTok(value, i);
 const tok = (t: number, i: number): scriptPort.Tok => new scriptPort.Tok(t, Buffer.alloc(0), i);
@@ -287,10 +286,9 @@ export function geoPrefixes(
     root: number,
     bodies: ReadonlyMap<number, readonly scriptPort.Tok[]>,
     rideScripts: ReadonlySet<number>,
-): { goal: string[]; created: string[]; createdNames: Set<number> } {
+): { goal: string[]; created: string[] } {
     const out = new Set<string>();
     const created = new Set<string>();
-    const createdNames = new Set<number>();
     const seen = new Set<number>();
     const todo = [root];
     const text = (v: scriptPort.Tok): string => {
@@ -325,21 +323,11 @@ export function geoPrefixes(
                 }
                 if (isString && rideScripts.has(name) && first?.name() === CREATE && t.name() === PREFIX_KEY && text(v))
                     created.add(text(v));
-                // (and `Create name=X` of a ride script: Kona's race's bail checker TRG_G_Race_BailCheck)
-                const named = st[k + 2];
-                if (
-                    rideScripts.has(name) &&
-                    first?.name() === CREATE &&
-                    t.name() === NAME_KEY &&
-                    st[k + 1]?.t === 0x07 &&
-                    named?.t === 0x16
-                )
-                    createdNames.add(named.name()!);
                 if (t.t === 0x16 && bodies.has(t.name()!)) todo.push(t.name()!);
             });
         }
     }
-    return { goal: [...out].sort(), created: [...created].sort(), createdNames };
+    return { goal: [...out].sort(), created: [...created].sort() };
 }
 
 // The level's scripts the goals' geometry runs: the TriggerScript of each LevelGeometry node of THPS4's array whose name
@@ -370,28 +358,6 @@ export function geometryTriggers(
             const lineStart = k === 0 || scriptPort.EOL.includes(body[k - 1]!.t);
             if (lineStart && t.t === 0x16 && levelScripts.has(t.name()!) && bodies.has(t.name()!)) todo.push(t.name()!);
         });
-    }
-    return out;
-}
-
-// The GameObjects the ride goals create (by a prefix, or by name: `createdNames`) whose trigger scripts THPS4 ran on
-// them: node -> script.
-export function geometryObjects(
-    array: readonly qb.QbValue[],
-    names: ReadonlyMap<number, string>,
-    prefixes: readonly string[],
-    bodies: ReadonlyMap<number, readonly scriptPort.Tok[]>,
-    createdNames: ReadonlySet<number> = new Set(),
-): Map<number, number> {
-    const out = new Map<number, number>();
-    for (const n of array) {
-        if (!(n instanceof Struct) || nodes.classOf(n, names) !== "gameobject") continue;
-        const name = n.get("Name");
-        const trigger = n.get("TriggerScript");
-        if (!(name instanceof Name) || !(trigger instanceof Name) || !bodies.has(trigger.value)) continue;
-        const text = (names.get(name.value) ?? "").toLowerCase();
-        if (createdNames.has(name.value) || prefixes.some((p) => text.startsWith(p)))
-            out.set(name.value, trigger.value);
     }
     return out;
 }

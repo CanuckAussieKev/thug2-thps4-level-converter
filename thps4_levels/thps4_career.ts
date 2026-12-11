@@ -1170,15 +1170,9 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         report.push(
             `level scripts translated again for the rides: ${[...rideLevel].map((s) => names.get(s) ?? s).join(", ")}`,
         );
-    // (and the goal objects among them run THPS4's trigger scripts: College's race checker loses the race on a bail -
-    // a goal's pick-up of THUG2's gets its own from THUG2's goal, a goal's geometry nothing)
-    const geoObjects = thps4Rides.geometryObjects(
-        array,
-        names,
-        [...geoPrefixes.goal, ...geoPrefixes.created],
-        bodies,
-        geoPrefixes.createdNames,
-    );
+    // (the career's GameObjects run THPS4's trigger scripts, every one - made.triggers: thps4_scripts.ts Nodes, career;
+    // round C4VEH. Before, only the ones the ride goals create did - College's race checker -, the others were THUG2-goal
+    // pick-ups, their scripts left out)
     if (geoTriggers.size)
         report.push(`goal geometry trigger scripts: ${[...geoTriggers].map((s) => names.get(s) ?? s).join(", ")}`);
     const nodeTriggers: [number, number][] = [];
@@ -1418,7 +1412,115 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         .sort((a, b) => (names.get(a) ?? "").localeCompare(names.get(b) ?? ""));
     const iconPrefix = icons.length > 0 && iconAmount !== null ? [thps4Cash.ICON_PREFIX] : [];
     const pathContexts = pathSpawns.pathContexts(array, names);
+    // (round C4VEH) The names a script and everything it calls or hands on (any script name in it, to a fixed point)
+    // name; memoised. A candidate THPS4 creates at the start whose trigger script reaches a kept node's name.
+    const reached = new Map<number, Set<number>>();
+    const reachOf = (script: number): Set<number> => {
+        const done = reached.get(script);
+        if (done !== undefined) return done;
+        const out = new Set<number>();
+        const todo = [script];
+        const seen = new Set<number>();
+        while (todo.length) {
+            const s = todo.pop()!;
+            if (seen.has(s)) continue;
+            seen.add(s);
+            for (const t of bodies.get(s) ?? []) {
+                if (t.t !== 0x16) continue;
+                out.add(t.name()!);
+                if (bodies.has(t.name()!)) todo.push(t.name()!);
+            }
+        }
+        reached.set(script, out);
+        return out;
+    };
+    const atStartTalksToKept = (name: number): boolean => {
+        const source = array[sourceIndex.get(name)!] as Struct;
+        const trigger = source.get("TriggerScript");
+        if (!source.hasFlag("CreatedAtStart") || !(trigger instanceof Name) || !bodies.has(trigger.value)) return false;
+        for (const n of reachOf(trigger.value)) if (n !== name && kept.has(n)) return true;
+        return false;
+    };
+    // (round C4VEH) The level's scripts the career's world runs, translated again for it. The free-skate level's
+    // translations are made for a world without the career: a statement on an object only the career creates is left
+    // out there ("object never created" - THUG2 would run it on the skater), and so are THPS4's goal panels. The career
+    // ran them as they were: Alcatraz's seagulls never told the tour's counter they had flown (Alc_Bird_Fly's
+    // `tpo_Race2_SeagullCounter:obj_setflag`), Ranger Ron's stops said nothing. The career's world: the level's objects
+    // the career names that the level doesn't create at the start (the career creates them: Ranger Ron's cart
+    // TRG_G_Race2_Tram01) and the ones the level creates at the start whose trigger script talks to one of those or to a
+    // career node (the seagulls); their trigger scripts, the SpawnObjScript of every waypoint their paths reach (the
+    // cart's stops, alc_Race2_Arrived*) and every level script those reach are the career's own - the career's copy
+    // replaces the level's in the career only (loaded after it).
+    const retranslated = new Set<number>();
+    const worldNodes = new Set<number>();
+    const levelAtStart = (name: number): boolean => {
+        const o = objects.get(name);
+        return Array.isArray(o) && o[1] === true;
+    };
+    const worldContext = (name: number): scriptPort.Context => {
+        const o = objects.get(name);
+        const own = Array.isArray(o) ? o[0] : scriptPort.NONE;
+        return own === scriptPort.NONE && nodeClass.get(name) === "pedestrian" ? scriptPort.PED : own;
+    };
+    const waypointLinks = (node: Struct): number[] => {
+        const links = node.get("Links");
+        if (!Array.isArray(links)) return [];
+        return links.filter(
+            (v): v is number =>
+                typeof v === "number" &&
+                array[v] instanceof Struct &&
+                nodes.classOf(array[v] as Struct, names) === "waypoint",
+        );
+    };
+    const careerWorld = (named: ReadonlySet<number>): boolean => {
+        const before = worldNodes.size;
+        for (const name of named)
+            if (levelNames.has(name) && objects.has(name) && !levelAtStart(name)) worldNodes.add(name);
+        for (const [name, i] of byName) {
+            if (!levelNames.has(name) || worldNodes.has(name) || !levelAtStart(name)) continue;
+            const trigger = (array[i] as Struct).get("TriggerScript");
+            if (!(trigger instanceof Name) || !input.levelScripts.has(trigger.value)) continue;
+            for (const n of reachOf(trigger.value))
+                if (n !== name && (worldNodes.has(n) || kept.has(n))) {
+                    worldNodes.add(name);
+                    break;
+                }
+        }
+        if (worldNodes.size === before) return false;
+        const found: [number, scriptPort.Context][] = [];
+        for (const name of worldNodes) {
+            const node = array[byName.get(name)!] as Struct;
+            const trigger = node.get("TriggerScript");
+            if (trigger instanceof Name && input.levelScripts.has(trigger.value))
+                found.push([trigger.value, worldContext(name)]);
+            const seen = new Set<number>();
+            const todo = waypointLinks(node);
+            while (todo.length) {
+                const at = todo.pop()!;
+                if (seen.has(at)) continue;
+                seen.add(at);
+                const waypoint = array[at] as Struct;
+                const spawn = waypoint.get(pathSpawns.SPAWN_SCRIPT);
+                const wname = waypoint.get("Name");
+                if (spawn instanceof Name && input.levelScripts.has(spawn.value)) {
+                    const who = wname instanceof Name ? pathContexts.get(wname.value) : undefined;
+                    found.push([spawn.value, who?.size ? [...who][0]! : worldContext(name)]);
+                }
+                todo.push(...waypointLinks(waypoint));
+            }
+        }
+        let grew = false;
+        for (const [script] of found)
+            for (const s of [script, ...reachOf(script)])
+                if (input.levelScripts.has(s) && bodies.has(s) && provided.delete(s)) {
+                    retranslated.add(s);
+                    grew = true;
+                }
+        for (const [script, context] of found) if (addRoot(script, context)) grew = true;
+        return grew;
+    };
     for (let pass = 0; pass < 20; pass++) {
+        const keptBefore = kept.size;
         const named = new Set<number>();
         for (const code of out.values()) for (const n of namesIn(code)) named.add(n);
         for (const g of globals) for (const n of valueNames(translator!.globals.get(g)!)) named.add(n);
@@ -1434,6 +1536,11 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
             // (the career's own peds - College's intro photographer: run by his trigger script, named by no goal - and
             // the level's standing peds with scripts of their own)
             else if (thps4Scripts.CAREER_ONLY_PEDS.has(name) || ambient.has(name)) todo.push(name);
+            // (round C4VEH: and the nodes THPS4 creates at the start whose own script talks to the career's nodes - its
+            // trigger script, or what it calls or hands on, names a kept one: Alcatraz's three seagulls, scared off the
+            // awning, set the tour's counter's flags - tpo_Race2_SeagullCounter. No goal names or creates them, so they
+            // were left out and the tour's first stop never ended)
+            else if (atStartTalksToKept(name)) todo.push(name);
         }
         while (todo.length) {
             const name = todo.pop()!;
@@ -1448,10 +1555,14 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
                 }
             }
         }
-        let grew = false;
+        // (a pass that kept more nodes runs again: a node it kept may be what an at-start node's script talks to)
+        let grew = kept.size > keptBefore;
+        // (the cash icons excepted: they run the framework's pick-up script - thps4_cash.ts -, not THPS4's)
         for (const [node, script, context] of made.triggers)
-            if (kept.has(node) && addRoot(script, context)) grew = true;
-        for (const [node, script] of geoObjects) if (kept.has(node) && addRoot(script, scriptPort.OBJECT)) grew = true;
+            if (kept.has(node) && !icons.includes(node) && addRoot(script, context)) grew = true;
+        // (round C4VEH: the kept bouncy objects' CollideScript - thps4_scripts.ts collideEntries)
+        for (const [node, script] of made.collideScripts)
+            if (kept.has(node) && addRoot(script, scriptPort.BOUNCY)) grew = true;
         // (round C4SKITCH: the scripts the kept waypoints' SpawnObjScript hands the objects arriving at them, run for the
         // kinds of walker that follow the path - College's Viper: Sch_ChaseDoneCheck at the lap's end sets the goal's flag
         // while the skater still skitches, the turns' Sch_Chase* the car's steering)
@@ -1461,9 +1572,18 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
             const who = pathContexts.get(name);
             if (addRoot(spawn.value, who?.size ? [...who][0]! : scriptPort.OBJECT)) grew = true;
         }
+        if (careerWorld(named)) grew = true;
         if (!grew) break;
         rounds();
     }
+    if (retranslated.size)
+        report.push(
+            `level scripts translated again for the career's world: ${retranslated.size} (${[...retranslated]
+                .map((s) => names.get(s) ?? s.toString(16))
+                .sort()
+                .slice(0, 12)
+                .join(", ")}${retranslated.size > 12 ? ", ..." : ""})`,
+        );
     const tr = translator!;
     // the nodes written: Links as names
     const careerNodes: Struct[] = [];
@@ -1501,10 +1621,15 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         );
         // (a node made with its script run on it - a Vehicle's, a level object's - carries it as THPS4's did: the made
         // node's entries name it only for the peds; College's Viper took off on its own script - round C4COMBO)
-        const geoScript = geoObjects.get(name);
-        const trigger =
-            made.triggers.find(([node]) => node === name) ??
-            (geoScript === undefined ? undefined : [name, geoScript, scriptPort.OBJECT]);
+        const trigger = made.triggers.find(([node]) => node === name);
+        // (round C4VEH: a bouncy object's CollideScript nothing brought is taken off with its params)
+        const collide = node.get("CollideScript");
+        if (collide instanceof Name && !out.has(collide.value) && !thug2.scripts.has(collide.value)) {
+            const gone = new Set(["CollideScript", "CallbackParams"].map(checksum));
+            const rest = filtered.filter(([k]) => k === null || !gone.has(k.value));
+            filtered.length = 0;
+            filtered.push(...rest);
+        }
         if (!(script instanceof Name) && trigger !== undefined && out.has(trigger[1]))
             filtered.push([new Name(checksum("TriggerScript")), new Name(trigger[1])]);
         if (iconPrefix.length > 0 && icons.includes(name)) {
