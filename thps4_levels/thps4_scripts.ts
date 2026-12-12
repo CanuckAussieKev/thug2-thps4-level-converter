@@ -35,6 +35,7 @@ import { recordDrops } from "thug2-level-converter-core/level_port/drop_audit.ts
 import * as nodes from "thug2-level-converter-core/level_port/nodes.ts";
 import * as pathSpawns from "thug2-level-converter-core/level_port/path_spawns.ts";
 import * as pedsCars from "thug2-level-converter-core/level_port/peds_cars.ts";
+import * as proximCull from "thug2-level-converter-core/level_port/proxim_cull.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { checksum, Name, Struct, Vector } from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
@@ -43,7 +44,6 @@ import { truthy } from "thug2-level-converter-core/lib/json.ts";
 import { Float, parseIntStrict } from "thug2-level-converter-core/lib/numbers.ts";
 import { valueText } from "thug2-level-converter-core/lib/text.ts";
 import * as thugproKills from "thug2-thugpro-compat/thugpro_kills.ts";
-import * as proximCull from "./proxim_cull.ts";
 import type { Animal, Thps4Animals } from "./thps4_animals.ts";
 import { fixGlyphs } from "./thps4_glyphs.ts";
 import { spawnOnObjects } from "./thps4_run_on_object.ts";
