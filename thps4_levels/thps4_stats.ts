@@ -9,7 +9,10 @@
 // (skater_profile.qb master_skater_list's `custom`).
 // In the ported career:
 //   - the career owns its stats (careers/thps4.json `stats`: THPS4's custom skater's - the engine's
-//     ported_career, as THPS3's; THUG2's `run` the mean, THPS4's `hangtime` none of THUG2's);
+//     ported_career, as THPS3's): THPS4's ten, with its stats screen's labels and descriptions (gamemenu.qb
+//     stat_names, in its order) - hangtime and flip_speed, no run (round CAREERPHYSICS); and THPS4's physics.qb
+//     beside it (careers/thps4_physics.qb, `physics`), the skater physics the career plays with (the pipeline's
+//     career_physics.ts);
 //   - each goal THPS4 rewards with a stat point is registered with THPS4's reward_stat (rewardRewrite: THUG2's
 //     Objective::get_prize_struct gives reward_stat=1 for a goal whose params have the flag - THUG2's goal_rewards has
 //     no THPS4 goal);
@@ -23,19 +26,7 @@ import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { checksum, Name, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 
-// THUG2's stats (the pipeline's ported_careers.ts STAT_NAMES), THPS4's.
-const THUG2_STATS = [
-    "air",
-    "run",
-    "ollie",
-    "speed",
-    "spin",
-    "switch",
-    "flip_speed",
-    "rail_balance",
-    "lip_balance",
-    "manual_balance",
-] as const;
+// THPS4's stats (skater_profile.qb's fields).
 const THPS4_STATS = [
     "air",
     "hangtime",
@@ -52,6 +43,33 @@ const THPS4_STATS = [
 export interface CareerStats {
     start: Record<string, number>;
     points_available: number;
+    names: { name: string; label: string; description: string }[];
+}
+
+// THPS4's physics.qb: staged as careers/<PHYSICS_FILE> (the career's `physics`).
+export const PHYSICS_QB = "physics.qb";
+export const PHYSICS_FILE = "thps4_physics.qb";
+
+// THPS4's stats screen's rows (gamemenu.qb stat_names: {name string description}, in its order).
+function statNames(files: readonly { data: Uint8Array; label: string }[]): CareerStats["names"] {
+    const file = files.find((f) => f.label === "gamemenu.qb");
+    if (file === undefined) throw new FormatError("THPS4's scripts\\gamemenu.qb not found");
+    const q = new qb.QbFile(file.data, file.label);
+    const list = q.globals.find(([k]) => k.value === checksum("stat_names"))?.[1];
+    if (!Array.isArray(list)) throw new FormatError("gamemenu.qb: stat_names not found");
+    const byChecksum = new Map<number, string>(THPS4_STATS.map((s) => [checksum(s), s]));
+    const out: CareerStats["names"] = [];
+    for (const row of list) {
+        const name = row instanceof Struct ? row.get("name") : undefined;
+        const stat = name instanceof Name ? byChecksum.get(name.value) : undefined;
+        const label = row instanceof Struct ? row.get("string") : undefined;
+        const description = row instanceof Struct ? row.get("description") : undefined;
+        if (stat === undefined || typeof label !== "string")
+            throw new FormatError("gamemenu.qb: a stat_names row that isn't one of THPS4's stats");
+        out.push({ name: stat, label, description: typeof description === "string" ? description : "" });
+    }
+    if (out.length !== THPS4_STATS.length) throw new FormatError(`gamemenu.qb: ${out.length} stat_names, 10 expected`);
+    return out;
 }
 
 // The career's starting stats: THPS4's custom skater's (skater_profile.qb master_skater_list `name=custom`).
@@ -74,11 +92,9 @@ export function careerStats(files: readonly { data: Uint8Array; label: string }[
         if (typeof v !== "number" || !Number.isInteger(v)) throw new FormatError(`skater_profile.qb: custom's ${key}`);
         return v;
     };
-    const own = new Map<string, number>(THPS4_STATS.map((s) => [s, number(s)]));
-    const mean = Math.round([...own.values()].reduce((a, b) => a + b, 0) / own.size);
     const start: Record<string, number> = {};
-    for (const stat of THUG2_STATS) start[stat] = own.get(stat) ?? mean;
-    return { start, points_available: number("points_available") };
+    for (const stat of THPS4_STATS) start[stat] = number(stat);
+    return { start, points_available: number("points_available"), names: statNames(files) };
 }
 
 // The goals THPS4 rewards with stat points (goal_rewards.qb goal_rewards: <goal id> -> its reward_stat, a bare flag 1),

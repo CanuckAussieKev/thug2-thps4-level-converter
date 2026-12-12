@@ -1665,9 +1665,17 @@ export function cmdConvert(args: Args): void {
         );
         // (round C4GOALS: the career owns its stats - THPS4's custom skater's: thps4_stats.ts)
         if (careerFiles) career.stats = thps4Stats.careerStats(careerFiles);
+        // (round CAREERPHYSICS: THPS4's skater physics - its physics.qb, staged beside the career)
+        // (careerFiles is set in a callback above: its declared type, not the narrowed null)
+        const physics = (careerFiles as ReturnType<typeof thps4Career.goalScriptFiles> | null)?.find(
+            (f) => f.label === thps4Stats.PHYSICS_QB,
+        );
+        if (physics === undefined) exitWith("THPS4's scripts\\physics.qb not found");
         // (round C4MUSIC) THPS4's soundtrack: its songs into streams\music, the career's playlist (thps4_music.ts)
         career.music = thps4Music.writeMusic(args.thps4, out, report);
         fs.mkdirSync(path.join(out, "careers"), { recursive: true });
+        fs.writeFileSync(path.join(out, "careers", thps4Stats.PHYSICS_FILE), physics.data);
+        career.physics = { qb: thps4Stats.PHYSICS_FILE, source: "THPS4 data\\scripts\\physics.qb" };
         fs.writeFileSync(path.join(out, "careers", "thps4.json"), `${JSON.stringify(career, null, 2)}\n`);
         print(`career: careers/thps4.json - ${(career.levels as unknown[]).length} levels`);
     }
