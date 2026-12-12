@@ -788,17 +788,26 @@ export function animRewrites(
 
 // The goal types THPS4's pro scripts ask animation lists for: the `type="<x>"` of the statements that run a pro's
 // script or ask for its lists (goal_utilities' RunScriptOnObject ... params={type="midgoal"}, GenericProSuccess's
-// GoalManager_GetGoalAnimations type="success") - lower case.
+// GoalManager_GetGoalAnimations type="success") - lower case. A statement on an object (`<object>:<command>`) counts
+// by its command: THPS4's RunScriptOnObject is the port's `<trigger_obj_id>:Obj_SpawnScript` by the time the lists are
+// found (thps4_run_on_object.ts, round C4PEDANIM) - round C4SPINE: without it only GenericProSuccess's "success" was
+// found, and the waiting, talking and mid-goal pros asked THUG2's lists (generic_pro_anims_wait: calls on 4 of its 10
+// entries, THPS4's on 1) - College's pros called out over each other.
 const LIST_ASKERS: ReadonlySet<number> = new Set(
-    ["RunScriptOnObject", "GoalManager_GetGoalAnimations", "SpawnScript"].map(checksum),
+    ["RunScriptOnObject", "GoalManager_GetGoalAnimations", "SpawnScript", "Obj_SpawnScript"].map(checksum),
 );
+const MEMBER = 0x42; // `object:command`
 export function proAnimTypes(bodies: Iterable<readonly scriptPort.Tok[]>): string[] {
     const out = new Set<string>();
     const type = checksum("type");
     for (const body of bodies) {
         let command = 0;
+        let start = 0;
         body.forEach((t, k) => {
-            if (k === 0 || scriptPort.EOL.includes(body[k - 1]!.t)) command = t.name() ?? 0;
+            if (k === 0 || scriptPort.EOL.includes(body[k - 1]!.t)) {
+                command = t.name() ?? 0;
+                start = k;
+            } else if (body[k - 1]!.t === MEMBER && k - start <= 3) command = t.name() ?? 0;
             const v = body[k + 2];
             if (!LIST_ASKERS.has(command) || t.name() !== type || body[k + 1]?.t !== 0x07) return;
             if (v === undefined || (v.t !== 0x1b && v.t !== 0x1c)) return;
