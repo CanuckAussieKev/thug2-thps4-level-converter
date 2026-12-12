@@ -31,6 +31,7 @@ import * as scriptPort from "thug2-level-converter-core/level_port/script_port.t
 import * as staging from "thug2-level-converter-core/level_port/staging.ts";
 import * as streamPack from "thug2-level-converter-core/level_port/stream_pack.ts";
 import * as tex from "thug2-level-converter-core/level_port/tex.ts";
+import * as thug2Col from "thug2-level-converter-core/level_port/thug2_col.ts";
 import { exitWith, isMain, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
 import { parseConverterArgs } from "thug2-level-converter-core/lib/converter_args.ts";
 import { findCaseless, resolveInstall } from "thug2-level-converter-core/lib/install.ts";
@@ -1362,6 +1363,19 @@ export function cmdConvert(args: Args): void {
 
         writeQb(text);
         convertGeometry(folder, base, levelDir, name, report, (checksum) => triggers.has(checksum), geometryRead);
+        // (THUG2 plays the sounds of the terrains a level's LoadTerrain loads: every terrain the written collision's
+        // faces have - its hand edits applied - is loaded, as THPS4's own load of all of them: nodes.withLoadTerrain)
+        const colFile = thug2Col.readCol(
+            fs.readFileSync(path.join(levelDir, `${name}.col.xbx`)),
+            name,
+            [thug2Col.VERSION],
+            {
+                tree: false,
+            },
+        );
+        const faceTerrains = nodes.terrainNames(nodes.colTerrains(colFile));
+        text = nodes.withLoadTerrain(text, faceTerrains);
+        writeQb(text);
         // (restarts over nothing or over a kill zone: no network spawns, no kill targets - nodes.groundRestarts)
         let groundReport: string[];
         // (PC-THPS4-10)
