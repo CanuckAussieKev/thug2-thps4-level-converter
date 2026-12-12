@@ -43,6 +43,7 @@ import { truthy } from "thug2-level-converter-core/lib/json.ts";
 import { Float, parseIntStrict } from "thug2-level-converter-core/lib/numbers.ts";
 import { valueText } from "thug2-level-converter-core/lib/text.ts";
 import * as thugproKills from "thug2-thugpro-compat/thugpro_kills.ts";
+import * as proximCull from "./proxim_cull.ts";
 import type { Animal, Thps4Animals } from "./thps4_animals.ts";
 import { fixGlyphs } from "./thps4_glyphs.ts";
 import { spawnOnObjects } from "./thps4_run_on_object.ts";
@@ -166,8 +167,22 @@ export function anyRunner(thug2: Pick<scriptPort.Thug2, "members">): Set<string>
 // skater. Each node's watcher (proximWatcher) starts it outside; the level's setup script has run the script once
 // without Inside at the start, as before.
 export const PROXIM_OUTSIDE = "thps4_proxim_outside";
+//
+// (round CULL2) A node that only culls by where the camera is (proxim_cull.ts: one side takes drawn things away with
+// nothing in their place - College's "framerate fighters", the Zoo's) gets shown_inside or shown_outside: outside a net
+// game its watcher runs THPS4's script once on that side (the start's run is the outside's) and watches no more - nothing
+// is culled by distance outside net games, as the game's own proximity nodes with a ShownSide; in one, THPS4's.
 export const PROXIM_SCRIPTS = `script ${PROXIM_OUTSIDE} {
     Obj_ClearExceptions
+    if NOT InNetGame {
+        if GotParam shown_inside {
+            SpawnScript <proxim_script> params={ Inside }
+            return
+        }
+        if GotParam shown_outside {
+            return
+        }
+    }
     Obj_SetOuterRadius 0
     Obj_SetInnerRadius <radius>
     Obj_SetException ex=ObjectInRadius scr=thps4_proxim_inside params={ radius=<radius> proxim_script=<proxim_script> }
@@ -1173,8 +1188,27 @@ export function convert(
     let text = translator.globalsNs() + PED_SCRIPTS;
     const watchers = made.proximWatchers.filter(([node, , script]) => out.has(script) && byName.has(node));
     if (watchers.length) text += PROXIM_SCRIPTS;
-    for (const [, watcher, script, feet] of watchers)
-        text += `script ${watcher} {\n    ${PROXIM_OUTSIDE} radius=${fmtFeet(feet)} proxim_script=${qb.nameText(script, names)} \n}\n`;
+    // (round CULL2: the nodes that only cull - proxim_cull.ts - watched on their showing side)
+    const cullView: proximCull.NodeView = {
+        byName: new Map([...byName].map(([k, n]) => [k, { drawn: proximCull.isDrawnNode(n, names) }])),
+        names: [...byName.keys()],
+        text: (v) => names.get(v) ?? "",
+    };
+    const culled: string[] = [];
+    for (const [node, watcher, script, feet] of watchers) {
+        const own = byName.get(node)?.get("Links");
+        const links = (Array.isArray(own) ? own : []).flatMap((v) => {
+            const to = typeof v === "number" ? converted[v] : undefined;
+            const n = to !== undefined ? nameOf(to) : null;
+            return n !== null ? [n] : [];
+        });
+        const verdict = proximCull.verdict(proximCull.readProxim(script, out, cullView, links));
+        const why = "cull" in verdict ? `cull, ${verdict.cull} shown` : verdict.kept;
+        if ("cull" in verdict) culled.push(`${qb.nameText(node, names)} ${verdict.cull}`);
+        made.counts.set(`proximity watchers: ${why}`, (made.counts.get(`proximity watchers: ${why}`) ?? 0) + 1);
+        const shown = "cull" in verdict ? ` shown_${verdict.cull}` : "";
+        text += `script ${watcher} {\n    ${PROXIM_OUTSIDE} radius=${fmtFeet(feet)} proxim_script=${qb.nameText(script, names)}${shown} \n}\n`;
+    }
     // (THPS4's script not brought: the watcher goes)
     for (const [node] of made.proximWatchers)
         if (!watchers.some(([n]) => n === node)) byName.get(node)?.remove("TriggerScript");
@@ -1199,6 +1233,9 @@ export function convert(
     for (const v of translator.leftOut.values()) leftOutCount += v;
     const report =
         `nodes: ${converted.length} of ${array.length} kept ${valueText(stats)}\n  made ${valueText(made.counts)}\n` +
+        (culled.length
+            ? `  proximity nodes that only cull (shown_inside / shown_outside): ${culled.join(", ")}\n`
+            : "") +
         `  scripts: ${out.size} brought along (${bytes} bytes), ${run.length} start scripts, ${dropped} trigger ` +
         `scripts not; left out ${leftOutCount} statements: ${worst
             .slice(0, REPORTED)
