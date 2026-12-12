@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checksum, QbFile } from "thug2-level-converter-core/level_port/qb.ts";
 import { readSkeleton } from "thug2-level-converter-core/level_port/thug2_skeleton.ts";
-import { firstPose, PEOPLE_SKELETONS, skeletonFiles, toThug2Skeleton } from "./thps4_animals.ts";
+import { firstPose, PEOPLE_SKELETON, peopleSkeletons, skeletonFiles, toThug2Skeleton } from "./thps4_animals.ts";
 
 // A THPS4-format animation of `bones` bones: per bone its rotation keys' and translation keys' bytes.
 function anim(rotations: Buffer[], translations: Buffer[], flags = 0x00800000): Buffer {
@@ -122,5 +122,19 @@ test("skeletonFiles: skeletonload_all's LoadSkeleton name=... <name>", () => {
     ]);
     const files = skeletonFiles(new QbFile(data, "skeleton.qb"));
     assert.equal(files.get(checksum("elephant")), text);
-    assert.ok(PEOPLE_SKELETONS.has(checksum("human")) && PEOPLE_SKELETONS.has(checksum("Ped_F")));
+    // the people's skeletons: human and every skeleton whose file is human's byte for byte
+    const bytes = new Map([
+        ["h.ske", Buffer.from([1, 2, 3])],
+        ["f.ske", Buffer.from([1, 2, 3])],
+        ["e.ske", Buffer.from([1, 2, 4])],
+    ]);
+    const people = peopleSkeletons(
+        new Map([
+            [PEOPLE_SKELETON, "h.ske"],
+            [checksum("ped_f"), "f.ske"],
+            [checksum("elephant"), "e.ske"],
+        ]),
+        (f) => bytes.get(f) ?? null,
+    );
+    assert.deepEqual([...people].sort(), [PEOPLE_SKELETON, checksum("ped_f")].sort());
 });

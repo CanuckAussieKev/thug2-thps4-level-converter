@@ -46,8 +46,26 @@ import {
     writeModel,
 } from "./thps4_peds.ts";
 
-// THPS4's people's skeletons (thps4_peds.ts brings them as THPS4's own people).
-export const PEOPLE_SKELETONS: ReadonlySet<number> = new Set(["human", "ped_f"].map(checksum));
+// THPS4's people's skeleton: human (skeleton.qb's first LoadSkeleton, skeletons/human.ske - the skater's, and the one
+// thps4_peds.ts brings THPS4's people on: ped_rigs.ts THPS4_MALE). Every skeleton whose file is that one byte for byte
+// is a person's too (ped_f.ske is: THPS4's women); any other is a creature of its own.
+export const PEOPLE_SKELETON = checksum("human");
+
+// The skeletons (names) of `files` (skeletonFiles) whose file is the people's skeleton's, read from THPS4's data.
+export function peopleSkeletons(
+    files: ReadonlyMap<number, string>,
+    read: (file: string) => Buffer | null,
+): Set<number> {
+    const people = new Set([PEOPLE_SKELETON]);
+    const humanFile = files.get(PEOPLE_SKELETON);
+    const human = humanFile === undefined ? null : read(humanFile);
+    if (human === null) return people;
+    for (const [name, file] of files) {
+        const bytes = read(file);
+        if (bytes?.equals(human)) people.add(name);
+    }
+    return people;
+}
 
 // What a THPS4 animal node becomes: the names its THUG2 node carries.
 export interface Animal {
@@ -177,6 +195,7 @@ export class Thps4Animals {
     readonly names = new Map<number, string>();
     private readonly sets: Map<number, AnimSet>; // allanims.qb's
     private readonly skeletons: Map<number, string>; // THPS4's skeleton name -> its file
+    private readonly people: ReadonlySet<number>; // the people's skeletons (peopleSkeletons)
     private readonly made = new Map<string, Animal | null>(); // (skeleton|set|model) -> the animal
     private readonly models = new Map<string, ConvertedModel>(); // our mesh -> its files
     private readonly skeletonData = new Map<string, Buffer>(); // our skeleton -> its .ske.xbx
@@ -194,6 +213,10 @@ export class Thps4Animals {
             return q;
         };
         this.skeletons = skeletonFiles(read("skeleton.qb"));
+        this.people = peopleSkeletons(this.skeletons, (file) => {
+            const found = findCaseless(this.data, ...file.split(/[\\/]/));
+            return found === null ? null : fs.readFileSync(found);
+        });
         this.sets = animSets(read("allanims.qb"));
     }
 
@@ -207,7 +230,7 @@ export class Thps4Animals {
         const cls = node.get("Class");
         if (!(cls instanceof Name && cls.value === checksum("Pedestrian"))) return false;
         const skeleton = node.get("SkeletonName") ?? node.get("skeletonName");
-        return skeleton instanceof Name && this.skeletons.has(skeleton.value) && !PEOPLE_SKELETONS.has(skeleton.value);
+        return skeleton instanceof Name && this.skeletons.has(skeleton.value) && !this.people.has(skeleton.value);
     }
 
     // THPS4's node as its own animal (see the top), or null: not an animal, or its model / skeleton / set doesn't
