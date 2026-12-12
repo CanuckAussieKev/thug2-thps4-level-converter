@@ -1464,10 +1464,11 @@ export function cmdConvert(args: Args): void {
                 }
                 // (round C4LUGE: a goal's ride - THPS4's luge / slalom / cart - plays THPS4's retargeted animations,
                 // loaded by the level's load_level_anims: thps4_rides.ts rideAnims)
-                if (careerResult.rides) {
+                // (round SPECIALTRICK: and the THPS4 skater animations of the tricks its goals give - thps4_goal_tricks.ts)
+                if (careerResult.rides || careerResult.skaterAnims.length) {
                     text = thps4Rides.rideAnims(text);
                     writeQb(text);
-                    careerResult.report.push("ride animations loaded by load_level_anims");
+                    careerResult.report.push("THPS4 skater animations loaded by load_level_anims");
                 }
                 // (round C4GOALS2: every prefix the scripts pass against the nodes: the table, and the broken ones reported)
                 if (args.audit) {

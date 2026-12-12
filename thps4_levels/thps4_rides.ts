@@ -254,7 +254,7 @@ export function skaterTriggers(
 }
 
 // A copy of `source` with its scripts' names (and the names naming them) changed by `map`.
-function renamed(source: scriptPort.Source, map: ReadonlyMap<number, number>): scriptPort.Source {
+export function renamed(source: scriptPort.Source, map: ReadonlyMap<number, number>): scriptPort.Source {
     const copy = Object.create(scriptPort.Source.prototype) as scriptPort.Source;
     const scripts = new Map<number, scriptPort.Tok[]>();
     for (const [name, body] of source.scripts) {

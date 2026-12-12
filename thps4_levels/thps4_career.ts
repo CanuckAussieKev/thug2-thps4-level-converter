@@ -31,6 +31,7 @@ import type { Thps4Animals } from "./thps4_animals.ts";
 import * as thps4CareerModels from "./thps4_career_models.ts";
 import * as thps4Cash from "./thps4_cash.ts";
 import { fixGlyphs } from "./thps4_glyphs.ts";
+import * as goalTricks from "./thps4_goal_tricks.ts";
 import * as thps4Pause from "./thps4_pause.ts";
 import * as thps4Points from "./thps4_points.ts";
 import * as thps4Prefixes from "./thps4_prefixes.ts";
@@ -1038,6 +1039,9 @@ export interface CareerLevel {
     pauseText: string;
     // whether a goal puts the skater on a ride (thps4_rides.ts): the level loads the ride animations
     rides: boolean;
+    // (round SPECIALTRICK) THPS4's skater animations the brought tricks play that THUG2's skater hasn't (their names):
+    // the content pipeline's thps4_skater retargets them (careerJson skater_anims), the level loads them as the rides'
+    skaterAnims: string[];
     // the prefixes the career passes that THUG2's prefix rule misses for some node of the level or the career
     // (thps4_prefixes.ts): the level's <node array>_string_prefixes
     stringPrefixes: string[];
@@ -1063,6 +1067,10 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     ];
     for (const s of sources) for (const [k, v] of s.names) if (!names.has(k)) names.set(k, v);
     const map = renames(sources, names, goalsValue.value, goalsScript, input.taken);
+    // (round SPECIALTRICK: THPS4's trick structures THUG2 hasn't as the same trick, under PREFIX - thps4_goal_tricks.ts)
+    const thps4Tricks = goalTricks.trickStructures(sources);
+    const trickMap = goalTricks.trickRenames(thps4Tricks, port.thug2, names, PREFIX, input.taken, TAKEN_SUFFIX);
+    for (const [k, v] of trickMap) if (!map.has(k)) map.set(k, v);
     for (const s of sources) renamedSource(s, map);
     // (round C4PEDANIM: THPS4's RunScriptOnObject spawns the script on the object - thps4_run_on_object.ts)
     const onObjects = spawnOnObjects(sources);
@@ -1765,6 +1773,81 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         );
     }
     tr.usedGlobals = globals;
+    // (round SPECIALTRICK: the trick structures the career brings - THPS4's, renamed above -, a grind's scripts where
+    // THUG2 hasn't them, the skater animations and streams they need: thps4_goal_tricks.ts)
+    const broughtTricks = new Map<number, Struct>();
+    for (const g of globals) {
+        const value = tr.globals.get(g);
+        if (goalTricks.isTrickStructure(value)) broughtTricks.set(g, value);
+    }
+    const grindScripts = goalTricks.prefixScripts(broughtTricks, tr.globals, bodies, thug2.scripts, PREFIX, names);
+    for (const [g, text] of grindScripts.prefixes) {
+        const changed = goalTricks.withPrefix(broughtTricks.get(g)!, text);
+        tr.globals.set(g, changed);
+        broughtTricks.set(g, changed);
+    }
+    const trickCode: Buffer[] = [];
+    if (grindScripts.scripts.size) {
+        const source = translator!.where.get([...grindScripts.scripts.keys()][0]!)!;
+        const copy = thps4Rides.renamed(source, grindScripts.scripts);
+        // (the THUG2 scripts they call - Grind, BackwardsGrind - run on the skater as THUG2's own grinds call them: given,
+        // the component check would see Grind's ped branch - `if ObjType = OBJECT_TYPE_PED` - as the skater's)
+        const called = new Set<number>();
+        for (const n of grindScripts.scripts.values())
+            for (const t of copy.scripts.get(n) ?? [])
+                if (t.t === 0x16 && thug2.scripts.has(t.name()!)) called.add(t.name()!);
+        const trickTranslator = new scriptPort.Translator([copy], thug2, () => true, [], [], names, {
+            objects: new Map([[checksum("Skater"), [scriptPort.SKATER, true]]]),
+            full: true,
+            keptIn: [...KEPT_IN, ...thps4Rides.RIDE_KEPT_IN],
+            provided: called,
+        });
+        const roots = [...grindScripts.scripts.values()].map((n): [number, scriptPort.Context] => [
+            n,
+            scriptPort.SKATER,
+        ]);
+        for (const [k, v] of trickTranslator.run(roots)) {
+            out.set(k, v);
+            trickCode.push(v);
+        }
+        if (trickTranslator.leftOut.size)
+            report.push(
+                `trick scripts: left out ${[...trickTranslator.leftOut].map(([k, v]) => `${k} x${v}`).join(", ")}`,
+            );
+    }
+    const thps4SkaterAnims = goalTricks.skaterAnimSet(sources);
+    const skaterAnims = new Set<number>();
+    const trickNamesUsed = [
+        ...[...broughtTricks.values()].flatMap((v) => goalTricks.valueNames(v)),
+        ...trickCode.flatMap((c) => goalTricks.codeNames(c)),
+    ];
+    for (const n of trickNamesUsed) if (thps4SkaterAnims.has(n) && !thug2.anims.has(n)) skaterAnims.add(n);
+    for (const v of broughtTricks.values()) for (const s of goalTricks.streamNames(v)) streams.add(s);
+    for (const c of trickCode) for (const s of goalTricks.codeStreams(c)) streams.add(s);
+    // (the audit: every THPS4 trick the career's scripts and globals name - THUG2's, brought, or missing)
+    const trickAudit = goalTricks.auditTricks(
+        thps4Tricks.keys(),
+        trickMap,
+        [
+            ...[...out.values()].flatMap((c) => goalTricks.codeNames(c)),
+            ...[...globals].flatMap((g) => goalTricks.valueNames(tr.globals.get(g)!)),
+        ],
+        broughtTricks,
+        thug2.globals,
+    );
+    report.push(
+        `goal tricks: ${trickAudit.thug2.length} THUG2's (the same trick), ${trickAudit.brought.length} brought, ${trickAudit.missing.length} missing${
+            trickAudit.missing.length ? `: ${trickAudit.missing.map(nameText).join(", ")}` : ""
+        }`,
+    );
+    if (broughtTricks.size)
+        report.push(
+            `tricks brought (THPS4's, not THUG2's): ${[...broughtTricks.keys()].map(nameText).join(", ")}; grind scripts THUG2's: ${
+                grindScripts.thug2s.map(nameText).join(", ") || "none"
+            }, THPS4's: ${[...grindScripts.scripts.values()].map(nameText).join(", ") || "none"}; skater animations to retarget: ${
+                [...skaterAnims].map(nameText).join(", ") || "none"
+            }`,
+        );
     // every name the career's scripts and globals name: the level loads those that are its THPS4 people's animations
     const animNames = new Set<number>();
     for (const code of out.values()) for (const n of namesIn(code)) animNames.add(n);
@@ -1788,7 +1871,8 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     names.set(checksum(thps4Cash.ADD_CASH), thps4Cash.ADD_CASH); // (round C4CASH: the cash commands, LOCAL_COMMANDS')
     names.set(checksum(thps4Cash.GET_CASH), thps4Cash.GET_CASH);
     names.set(checksum("reward_cash"), "reward_cash");
-    let text = tr.globalsNs() + rideScripts.ns;
+    // (round SPECIALTRICK: and the globals holding a local string - THPS4's trick structures -, which globalsNs leaves out)
+    let text = tr.globalsNs() + goalTricks.localGlobalsNs(globals, tr.globals, names) + rideScripts.ns;
     text += `${nodesName} = [\n${careerNodes.map((n) => `    ${qb.toNs(n, names, 1)}`).join("\n")}\n]\n`;
     let bytes = 0;
     for (const code of out.values()) bytes += code.length;
@@ -1848,6 +1932,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         models,
         pauseText: thps4Pause.pauseItemsScript(new Set(thps4Pause.PAUSE_SCRIPTS.filter((t) => out.has(checksum(t))))),
         rides: rideStarted,
+        skaterAnims: [...skaterAnims].map(nameText).sort(),
         stringPrefixes: [...listed].sort(),
         prefixAudit,
         report,
@@ -2015,6 +2100,9 @@ export function careerJson(
         // (round C4RACE: the goal scripts the engine starts by name - the race's next waypoint, the horse's spots, the ped
         // arrow... - THPS4's, under PREFIX, while the career runs)
         script_prefix: PREFIX,
+        // (round SPECIALTRICK: THPS4's skater animations the career's tricks play that THUG2's skater hasn't - the
+        // content pipeline's thps4_skater retargets them onto THUG2's skeleton: thps4_goal_tricks.ts)
+        skater_anims: [...new Set(levels.flatMap((l) => l.result.skaterAnims))].sort(),
         levels: careerLevels,
         left_out: leftOut,
     };
