@@ -43,8 +43,17 @@ export function thug2Camera(data: Buffer, what = "camera"): Buffer {
 export interface LevelCamera {
     asset: string; // the asset's name (the scripts' PlaySkaterCamAnim name=)
     stem: string; // its name in LoadCameras' path ("levels\\sch\\CAM_INTRO.ska": CAM_INTRO), the file's we write
-    file: string; // its file in THPS4's level folder (CAM_INTROska.dat; some names cut short there)
+    file: string; // its file in THPS4's level folder (CAM_INTROska.dat, or <name>.ska - cameraFile; some cut short)
     data: Buffer; // THUG2's
+}
+
+// A camera's file in THPS4's level folder. THPS4's install names its level files <name><ext>.dat (CAM_INTROska.dat),
+// but a few long-named cameras keep <name>.ska, cut to 30 characters - College's, Hoffman's and the Zoo's
+// G_COUNTERCOMBO_CameraSuccess.s, London's Lon_Cam_Stompy_BehindTruck.ska, the Zoo's G_HighCombo2_CameraSuccess.ska:
+// they are the files its LoadCameras names, so both forms are looked for (round C4SPINE: without them those goals'
+// success_cam_anim found no camera, and the success showed the skater's camera with the skater hidden).
+export function cameraFile(levelFolder: string, stem: string): string | null {
+    return findModelFile(levelFolder, `${stem}ska.dat`) ?? findModelFile(levelFolder, `${stem}.ska`);
 }
 
 // The cameras THPS4's LoadCameras of the level (`LoadAsset "levels\\<lvl>\\<x>.ska" <asset>`, in `file` - the level's
@@ -64,7 +73,7 @@ export function levelCameras(file: qb.QbFile, levelFolder: string): LevelCamera[
             .split(/[\\/]/)
             .at(-1)!
             .replace(/\.ska$/i, "");
-        const found = findModelFile(levelFolder, `${stem}ska.dat`);
+        const found = cameraFile(levelFolder, stem);
         if (found === null) continue;
         const asset = file.names.get(nameTok[1].readUInt32LE(0)) ?? stem;
         out.push({ asset, stem, file: path.basename(found), data: thug2Camera(fs.readFileSync(found), found) });

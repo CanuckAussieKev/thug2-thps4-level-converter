@@ -27,6 +27,7 @@ import { checksum, Name, Struct } from "thug2-level-converter-core/level_port/qb
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 import { resolveInstall } from "thug2-level-converter-core/lib/install.ts";
 import { decodeLatin1, valueText } from "thug2-level-converter-core/lib/text.ts";
+import type { Thps4Animals } from "./thps4_animals.ts";
 import * as thps4CareerModels from "./thps4_career_models.ts";
 import * as thps4Cash from "./thps4_cash.ts";
 import { fixGlyphs } from "./thps4_glyphs.ts";
@@ -62,7 +63,7 @@ export const LEFT_OUT_GOALS: readonly { pattern: RegExp; reason: string }[] = [
     { pattern: /^AddGoal_Tour/i, reason: "the tour: THUG2 has no tour goal" },
 ];
 // The ped animation commands the career keeps where the animations are the running object's (animRewrites).
-export const ANIM_COMMANDS = ["Obj_PlayAnim", "Obj_CycleAnim", "Obj_WaitAnimFinished"] as const;
+export const ANIM_COMMANDS = thps4Scripts.ANIM_COMMANDS;
 
 // THPS4 commands script_port leaves out of level scripts that the career's goal scripts keep (THUG2 has them; in the
 // career they are the goals' own: freezing the skater for a goal's intro, the goal panels).
@@ -791,17 +792,26 @@ export function animRewrites(
 
 // The goal types THPS4's pro scripts ask animation lists for: the `type="<x>"` of the statements that run a pro's
 // script or ask for its lists (goal_utilities' RunScriptOnObject ... params={type="midgoal"}, GenericProSuccess's
-// GoalManager_GetGoalAnimations type="success") - lower case.
+// GoalManager_GetGoalAnimations type="success") - lower case. A statement on an object (`<object>:<command>`) counts
+// by its command: THPS4's RunScriptOnObject is the port's `<trigger_obj_id>:Obj_SpawnScript` by the time the lists are
+// found (thps4_run_on_object.ts, round C4PEDANIM) - round C4SPINE: without it only GenericProSuccess's "success" was
+// found, and the waiting, talking and mid-goal pros asked THUG2's lists (generic_pro_anims_wait: calls on 4 of its 10
+// entries, THPS4's on 1) - College's pros called out over each other.
 const LIST_ASKERS: ReadonlySet<number> = new Set(
-    ["RunScriptOnObject", "GoalManager_GetGoalAnimations", "SpawnScript"].map(checksum),
+    ["RunScriptOnObject", "GoalManager_GetGoalAnimations", "SpawnScript", "Obj_SpawnScript"].map(checksum),
 );
+const MEMBER = 0x42; // `object:command`
 export function proAnimTypes(bodies: Iterable<readonly scriptPort.Tok[]>): string[] {
     const out = new Set<string>();
     const type = checksum("type");
     for (const body of bodies) {
         let command = 0;
+        let start = 0;
         body.forEach((t, k) => {
-            if (k === 0 || scriptPort.EOL.includes(body[k - 1]!.t)) command = t.name() ?? 0;
+            if (k === 0 || scriptPort.EOL.includes(body[k - 1]!.t)) {
+                command = t.name() ?? 0;
+                start = k;
+            } else if (body[k - 1]!.t === MEMBER && k - start <= 3) command = t.name() ?? 0;
             const v = body[k + 2];
             if (!LIST_ASKERS.has(command) || t.name() !== type || body[k + 1]?.t !== 0x07) return;
             if (v === undefined || (v.t !== 0x1b && v.t !== 0x1c)) return;
@@ -938,7 +948,9 @@ export function levelHandOffs(
 // again for the career (its goal commands, streams and speech boxes - the free-skate translation leaves those out):
 // College's tennis players, basketball players, jocks, its intro photographer. Before, free skate made these peds
 // standing THUG2 peds (thps4_ped_stand) and the career took the ones whose script called a script the career brings
-// (runsOwn); College's intro photographer was the career's by name (CAREER_ONLY_PEDS). Animals are left as they are.
+// (runsOwn); College's intro photographer was the career's by name (CAREER_ONLY_PEDS). THPS4's animals are peds like
+// any other here (merge onto v1.34.0: they ran their own scripts in free skate since round C4ANIMALS, but were left out
+// of the career's copies by their names' "anl_" prefix - Zoo's elephants kept the free-skate translation in the career).
 // `genericAi`: the scripts handing their ped to THPS4's generic ped AI (thps4_walkers.genericAiScripts) - a walker
 // thps4_walkers made runs THUG2's ped AI under THPS4's trigger script's name.
 export function ownScriptPeds(
@@ -960,7 +972,7 @@ export function ownScriptPeds(
         const name = n.get("Name");
         const trigger = n.get("TriggerScript");
         if (!(name instanceof Name) || !(trigger instanceof Name) || runs.get(name.value) !== trigger.value) continue;
-        if (genericAi.has(trigger.value) || nodes.typeOf(n, names).startsWith("anl_")) continue;
+        if (genericAi.has(trigger.value)) continue;
         out.add(name.value);
     }
     return out;
@@ -996,6 +1008,8 @@ export interface CareerInput {
     levelNames?: ReadonlyMap<string, string> | undefined;
     // the names a rename must not take: every level's people's globals (thps4_levels allPeopleNames - their profiles...)
     taken?: ReadonlySet<number> | undefined;
+    // (round C4ANIMALS) THPS4's animals as themselves (thps4_animals.ts): the career's made as the level's are
+    animals?: Thps4Animals | null | undefined;
 }
 
 export interface CareerLevel {
@@ -1102,6 +1116,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         input.vehicleModels ?? new Map(),
     );
     made.career = true;
+    thps4Scripts.useAnimals(made, input.animals); // (round C4ANIMALS)
     const gameObjects = new Set<number>();
     for (const n of array) {
         if (n instanceof Struct && nodes.classOf(n, names) === "gameobject" && n.get("Name") instanceof Name)

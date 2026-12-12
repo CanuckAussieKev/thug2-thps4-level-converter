@@ -2,8 +2,11 @@
 // start where THUG2's loader looks for them (aligned to 4 after the counts).
 
 import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { test } from "node:test";
-import { FLOAT_KEYS, thug2Camera, WIDE_COUNTS } from "./thps4_cameras.ts";
+import { cameraFile, FLOAT_KEYS, thug2Camera, WIDE_COUNTS } from "./thps4_cameras.ts";
 
 // A float-key camera of `bones` bones with byte counts: one rotation key on bone 0, then a custom key.
 function thps4Camera(bones: number): Buffer {
@@ -47,4 +50,22 @@ test("thug2Camera: i16 counts already, or not float keys: as it is", () => {
     const compressed = thps4Camera(2);
     compressed.writeUInt32LE(0x0e000000, 4);
     assert.equal(thug2Camera(compressed), compressed);
+});
+
+test("cameraFile: <name>ska.dat, or <name>.ska cut to 30 characters", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "thps4-cameras-"));
+    try {
+        for (const f of ["G_GAP_CameraStartska.dat", "G_COLLECT_CameraSuccessska.da", "G_COUNTERCOMBO_CameraSuccess.s"])
+            fs.writeFileSync(path.join(dir, f), "");
+        const name = (stem: string) => {
+            const found = cameraFile(dir, stem);
+            return found === null ? null : path.basename(found);
+        };
+        assert.equal(name("G_GAP_CameraStart"), "G_GAP_CameraStartska.dat");
+        assert.equal(name("G_COLLECT_CameraSuccess"), "G_COLLECT_CameraSuccessska.da");
+        assert.equal(name("G_COUNTERCOMBO_CameraSuccess"), "G_COUNTERCOMBO_CameraSuccess.s");
+        assert.equal(name("G_COUNTERCOMBO_CameraStart"), null);
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
 });

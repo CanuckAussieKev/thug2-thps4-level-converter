@@ -27,7 +27,8 @@ export function skinMaterial(m: thps4.Material): thug2Scene.Material {
     return { ...thps4.toThug2Material(m), singleSided: 0, noBackfaceCulling: m.singleSided ? 1 : 0 };
 }
 
-export function toThug2Skin(scene: thps4.Scene, name: string): thug2Scene.Scene {
+// `bones`: the skeleton's bone count (THPS4's human skeleton's; an animal's or the BMX bike's own - thps4_animals.ts).
+export function toThug2Skin(scene: thps4.Scene, name: string, bones = BONES): thug2Scene.Scene {
     const materials = scene.materials.map(skinMaterial);
     const byChecksum = new Map(materials.map((m) => [m.checksum, m]));
     const sectors: thug2Scene.Sector[] = [];
@@ -44,8 +45,8 @@ export function toThug2Skin(scene: thps4.Scene, name: string): thug2Scene.Scene 
             const used = [...new Set(mesh.strip)].sort((a, b) => a - b);
             const local = new Map(used.map((v, i) => [v, i]));
             const vertices = used.map((v): thug2Scene.SkinVertex => {
-                const bones = s.bones![v]!;
-                for (const b of bones) if (b >= BONES) throw new FormatError(`${name}: bone ${b} past ${BONES}`);
+                const boneIds = s.bones![v]!;
+                for (const b of boneIds) if (b >= bones) throw new FormatError(`${name}: bone ${b} past ${bones}`);
                 const w = s.weights![v]!;
                 if (w[3]) throw new FormatError(`${name}: a vertex with four weights`);
                 const uvs = s.uvs?.[v] ?? [];
@@ -58,7 +59,7 @@ export function toThug2Skin(scene: thps4.Scene, name: string): thug2Scene.Scene 
                 return {
                     position: s.positions[v]!,
                     weights: [w[0]!, w[1]!, w[2]!],
-                    bones,
+                    bones: boneIds,
                     normal: s.normals?.[v] ?? [0, 1, 0],
                     color: c
                         ? [colorChannel(c[0]!), colorChannel(c[1]!), colorChannel(c[2]!), c[3]!]

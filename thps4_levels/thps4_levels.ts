@@ -43,9 +43,11 @@ import * as thugproGoals from "thug2-thugpro-compat/thugpro_goals.ts";
 import * as thugproKills from "thug2-thugpro-compat/thugpro_kills.ts";
 import { nodeArray } from "thug2-thugpro-compat/thugpro_nodes.ts";
 import * as thps4 from "./thps4.ts";
+import { Thps4Animals } from "./thps4_animals.ts";
 import * as thps4Cameras from "./thps4_cameras.ts";
 import * as thps4Career from "./thps4_career.ts";
 import { fixGlyphs } from "./thps4_glyphs.ts";
+import * as thps4Music from "./thps4_music.ts";
 import * as thps4Peds from "./thps4_peds.ts";
 import * as thps4Prefixes from "./thps4_prefixes.ts";
 import * as thps4Rides from "./thps4_rides.ts";
@@ -416,42 +418,27 @@ export function redirectMadeAgain(
     return added;
 }
 
-// (round C4RULES2) The ped animation commands of the level's scripts as the career keeps them (thps4_career.ts
-// animRewrites): kept where every object known to run the script is THPS4's own person (or an animal THUG2 has) with the
-// animations it names; run by objects not known, kept when what it names is THPS4's people's animations. The level
-// loads the animations they name (animScripts' `more`: levelAnimNames). Free skate left them all out (script_port
-// LEFT_OUT) when its peds stood as THUG2's ped AI; running their own scripts, they would stand in their idle.
-export function freeSkateAnims(
-    peds: thps4Peds.Thps4Peds,
-    array: readonly qb.QbValue[],
-    names: ReadonlyMap<number, string>,
-    level: string,
-    thug2Dir: string,
-): NonNullable<thps4Scripts.ConvertOptions["anims"]> {
-    const sourceNodes = new Map<number, Struct>();
-    for (const n of array) {
-        const v = n instanceof Struct ? n.get("Name") : undefined;
-        if (v instanceof Name && !sourceNodes.has(v.value)) sourceNodes.set(v.value, n as Struct);
-    }
-    const anims = (node: number): ReadonlySet<number> | null | undefined => {
-        const source = sourceNodes.get(node);
-        if (source === undefined) return undefined;
-        const animal = thps4Scripts.animalAnims(thug2Dir, source, names);
-        return animal ?? thps4Peds.nodeAnims(peds, source, level);
-    };
-    const personAnim = (anim: number): boolean => peds.catalogueOf(false).has(anim) || peds.catalogueOf(true).has(anim);
-    const text = (n: number): string => names.get(n) ?? `#${n.toString(16).padStart(8, "0")}`;
+// (rounds C4ANIMALS, C4RULES2) The animations a THPS4 node's object can play, for the ped animation commands kept by the
+// career's rule (thps4_career.ts animRewrites) in free skate and the career alike: an animal's, its THPS4 set's
+// (thps4_animals.ts); a person's, his reference's in THPS4's allanims (thps4_peds.ts nodeAnims); null for any other
+// object, or for people when THPS4's own people aren't usable. personAnim: whether an animation is one of THPS4's
+// people's (kept for scripts whose runners aren't known - animRewrites), null without THPS4's people.
+export interface NodeAnims {
+    anims: (source: Struct) => ReadonlySet<number> | null;
+    personAnim: ((anim: number) => boolean) | null;
+}
+export function nodeAnims(animals: Thps4Animals, peds: thps4Peds.Thps4Peds | null, level: string): NodeAnims {
+    const people = peds !== null && peds.unusable === null ? peds : null;
     return {
-        commands: thps4Career.ANIM_COMMANDS,
-        rewrites: (current, bodies, globals, triggers, nodeNames) =>
-            thps4Career.animRewrites(
-                current,
-                thps4Career.scriptRunners(bodies, globals, triggers, new Map(), new Set(), nodeNames),
-                anims,
-                text,
-                new Map(),
-                personAnim,
-            ),
+        anims: (source) => {
+            const animal = animals.animal(source);
+            if (animal !== null) return animals.anims(animal);
+            return people === null ? null : thps4Peds.nodeAnims(people, source, level);
+        },
+        personAnim:
+            people === null
+                ? null
+                : (anim) => people.catalogueOf(false).has(anim) || people.catalogueOf(true).has(anim),
     };
 }
 
@@ -545,6 +532,79 @@ export const dropInName = (level: string): string => `${level}_net_dropin`;
 // TP-21 (thug2-thugpro-compat/thugpro/thps4_levels.json net_nodes): the profile's crowns and multiplayer spawns added to the
 // converted nodes (in place: their order is the order online - a crown is picked by its index), THPS4's restarts it
 // names made multiplayer ones. Returns the NeverScript to add (the drop-in script) or "".
+// Rounds C4ANIMALS, C4RULES2 - the ped animation commands of the level's scripts (thps4_scripts.ts AnimCommands) kept
+// by the career's rule (thps4_career.ts animRewrites): where the objects running the script - its runners
+// (scriptRunners: the made nodes' trigger scripts and what they hand on) - have the animations it names (`objects`:
+// nodeAnims - THPS4's animals and THPS4's own people, every ped running his own script in every mode); run by objects
+// not known, kept when what it names is THPS4's people's animations (the level loads the animations its brought
+// scripts name: animScripts' `more`, levelAnimNames). Free skate left them all out (script_port LEFT_OUT) while its
+// peds stood as THUG2's ped AI; running their own scripts, they would stand in their idle.
+const NODE_ARRAY = qb.checksum("NodeArray");
+export function levelAnimCommands(
+    array: readonly qb.QbValue[],
+    names: ReadonlyMap<number, string>,
+    objects: NodeAnims,
+    current: () => number | null,
+    triggers: readonly (readonly [number, number])[],
+    sources: readonly scriptPort.Source[],
+    leftOut: Map<number, Set<string>>,
+): Map<number, (toks: scriptPort.Tok[]) => scriptPort.Tok[] | null> {
+    const bodies = new Map<number, scriptPort.Tok[]>();
+    const globals = new Map<number, qb.QbValue>();
+    for (const s of sources) {
+        for (const [k, v] of s.scripts) bodies.set(k, v);
+        for (const [k, v] of s.globals) if (k !== NODE_ARRAY) globals.set(k, v);
+    }
+    const byName = new Map<number, Struct>();
+    for (const n of array) {
+        const v = n instanceof Struct ? n.get("Name") : undefined;
+        if (v instanceof Name && !byName.has(v.value)) byName.set(v.value, n as Struct);
+    }
+    // (the node array's scripts are run by its nodes: the trigger scripts by their node, a waypoint's SpawnObjScript by
+    // the objects walking a path through it - Zoo's penguins waddle by Zoo_Penguin_Waddle so; named in the array as a
+    // global it read as run by objects not known)
+    const runs = [...triggers, ...pathSpawnRunners(array, names)];
+    const runners = thps4Career.scriptRunners(bodies, globals, runs, new Map(), new Set(), new Set(byName.keys()));
+    const anims = (node: number): ReadonlySet<number> | null | undefined => {
+        const source = byName.get(node);
+        if (source === undefined) return undefined;
+        return objects.anims(source);
+    };
+    const text = (n: number): string => names.get(n) ?? `#${n.toString(16).padStart(8, "0")}`;
+    return thps4Career.animRewrites(current, runners, anims, text, leftOut, objects.personAnim);
+}
+
+// [object, script]: each waypoint's SpawnObjScript with the objects (not waypoints) whose Links lead along a path
+// through it.
+export function pathSpawnRunners(array: readonly qb.QbValue[], names: ReadonlyMap<number, string>): [number, number][] {
+    const out: [number, number][] = [];
+    const linksOf = (n: Struct): number[] => {
+        const links = n.get("Links");
+        return Array.isArray(links) ? links.filter((v): v is number => typeof v === "number") : [];
+    };
+    const isWaypoint = (i: number): boolean => {
+        const n = array[i];
+        return n instanceof Struct && nodes.classOf(n, names) === "waypoint";
+    };
+    for (const n of array) {
+        if (!(n instanceof Struct) || nodes.classOf(n, names) === "waypoint") continue;
+        const object = n.get("Name");
+        if (!(object instanceof Name)) continue;
+        const seen = new Set<number>();
+        const todo = linksOf(n).filter(isWaypoint);
+        while (todo.length) {
+            const i = todo.pop()!;
+            if (seen.has(i)) continue;
+            seen.add(i);
+            const waypoint = array[i] as Struct;
+            const script = waypoint.get("SpawnObjScript");
+            if (script instanceof Name) out.push([object.value, script.value]);
+            todo.push(...linksOf(waypoint).filter(isWaypoint));
+        }
+    }
+    return out;
+}
+
 export function addNetNodes(
     base: string,
     level: string,
@@ -873,6 +933,8 @@ export function cmdConvert(args: Args): void {
     // THUG2's Ped_F; the peds whose models don't convert, and all without it, keep THUG2's (peds_cars / profile())
     const peds =
         port === null ? null : new thps4Peds.Thps4Peds(args.thps4, { thug2: args.thug2, thug2Anims: port.thug2.anims });
+    // (round C4ANIMALS: THPS4's animals - its peds on skeletons of their own - as themselves: thps4_animals.ts)
+    const animals = new Thps4Animals(args.thps4);
     const report0 = peds?.unusable ? [`THPS4's own people left out: ${peds.unusable}`] : [];
     // (the careers' renames keep off every level's people's names - allPeopleNames; round C4PEDCRASH)
     const peopleNames =
@@ -919,15 +981,18 @@ export function cmdConvert(args: Args): void {
         let kills = nodes.killScripts(q, levelScripts);
         const names = new Map(q.names);
         if (levelScripts) for (const [k, v] of levelScripts.names) if (!names.has(k)) names.set(k, v);
+        // (the animations each node's object can play - free skate's and the career's ped animation commands)
+        const objectAnims = nodeAnims(animals, peds, base);
         // The peds and cars (THUG2's own ped AI and cars, thug2-level-converter-core/level_port/peds_cars.ts), after the converted nodes.
         let moving: Struct[] = [];
         let movingScripts = new Map<string, string>();
         if (pedsCarsWanted(base)) {
-            // (THPS4's animals - Zoo's penguins, Carnival's pigs... - walk their paths too: not as people. Round C4RULES2:
-            // nor any ped whose trigger script isn't THPS4's generic ped AI - he runs his own script, his walk and his
-            // vert runs too (thps4_scripts.ts Nodes): THUG2's ped AI stands in only for THPS4's generic ped. peds_cars
-            // made THUG2 walkers of the peds whose script follows a path - the skate shop's passers-by, College's
-            // intro photographer (who was then left out of free skate by name, CAREER_ONLY_PEDS) - and THUG2 skaters /
+            // (THPS4's animals - Zoo's penguins, Carnival's pigs... - walk their paths too: not as people - their own
+            // trigger scripts walk them, thps4_animals.ts, round C4ANIMALS. Round C4RULES2: nor any ped whose trigger
+            // script isn't THPS4's generic ped AI - he runs his own script, his walk and his vert runs too
+            // (thps4_scripts.ts Nodes): THUG2's ped AI stands in only for THPS4's generic ped. peds_cars made THUG2
+            // walkers of the peds whose script follows a path - the skate shop's passers-by, College's intro
+            // photographer (who was then left out of free skate by name, CAREER_ONLY_PEDS) - and THUG2 skaters /
             // standing skateboarders of the skate shop's pros, whose THPS4 script (sK4_PedSkaterAI.qb
             // Skateshop_PedProTest) and path spawn scripts then never ran)
             const genericAi = thps4Walkers.genericAiScripts(
@@ -940,7 +1005,7 @@ export function cmdConvert(args: Args): void {
                 if (nodes.classOf(n, names) !== "pedestrian") return n;
                 const trigger = n.get("TriggerScript");
                 const handed = trigger instanceof Name && genericAi.has(trigger.value);
-                return !handed || nodes.typeOf(n, names).startsWith("anl_") ? new Struct([]) : n;
+                return !handed || animals.isAnimal(n) ? new Struct([]) : n;
             });
             let movingStats: pedsCars.PedsCarsStats;
             [moving, movingScripts, movingStats] = pedsCars.convert(
@@ -1023,11 +1088,11 @@ export function cmdConvert(args: Args): void {
                     // (TP-73: the pick-ups THUGPRO's goal scripts name)
                     ...(tpGoalNodes !== null ? { goalObjects: tpGoalNodes } : {}),
                     killKey: load, // (TP-76)
-                    // (round C4RULES2: the ped animation commands kept as the career keeps them - the peds run their
-                    // own scripts in free skate too)
-                    ...(peds !== null && peds.unusable === null
-                        ? { anims: freeSkateAnims(peds, array, names, base, args.thug2) }
-                        : {}),
+                    animals, // (round C4ANIMALS)
+                    // (rounds C4ANIMALS, C4RULES2: the animals' and the peds' animation commands, by the career's rule -
+                    // thps4_career.ts animRewrites; the peds run their own scripts in free skate too)
+                    animCommands: (current, triggers, sources, leftOut) =>
+                        levelAnimCommands(array, names, objectAnims, current, triggers, sources, leftOut),
                 },
             );
             ({ converted, kills, scripts: brought, text: extraText, hasSetup } = result);
@@ -1194,29 +1259,32 @@ export function cmdConvert(args: Args): void {
         );
         if (rigs.changed.length) report.push(`  peds given their profile's skeleton: ${rigs.changed.join(", ")}`);
         if (/^script load_level_anims\b/im.test(extraText)) throw new FormatError(`${name}: load_level_anims defined`);
-        // (and the animals' - the pigeons': nothing else loads them, pedRigs.otherAnims)
-        const animals = pedRigs.otherAnims([...converted, ...moving], names);
+        // (and the animals' - THPS4's own sets, thps4_animals.ts: nothing else loads them, pedRigs.otherAnims)
+        const animals_ = pedRigs.otherAnims([...converted, ...moving], names);
         // (the career's animals' too - Kona's career pigeons: the career's .qb comes after this one, whose
         // load_level_anims is the only one run - round THPS4PEDS)
-        if (port !== null && !args.noCareer) {
-            for (const n of array) {
-                const animal = n instanceof Struct ? thps4Scripts.ANIMALS[nodes.typeOf(n, names)] : undefined;
-                if (animal !== undefined && !animals.includes(animal.anims)) animals.push(animal.anims);
-            }
-            animals.sort();
+        const animalSets = new Map<string, string>(); // set script -> its NeverScript
+        for (const n of array) {
+            const animal = n instanceof Struct && port !== null ? animals.animal(n) : null;
+            if (animal === null) continue;
+            animalSets.set(animal.anims.toLowerCase(), animals.script(animal));
+            if (!args.noCareer && !animals_.some((a) => a.toLowerCase() === animal.anims.toLowerCase()))
+                animals_.push(animal.anims);
         }
         // (round C4RULES2: and every animation the level's scripts name - its peds run their own scripts)
+        animals_.sort();
+        const animalsText = animals_.map((a) => animalSets.get(a.toLowerCase()) ?? "").join("");
         const [ownText, ownLoads] =
             own === null ? ["", []] : thps4Peds.animScripts(peds!, own, levelAnimNames(brought));
         const animsText =
-            rigs.human || animals.length
-                ? ownText + pedRigs.loadLevelAnimsNs(rigs.female > 0, [...animals, ...ownLoads])
+            rigs.human || animals_.length
+                ? ownText + animalsText + pedRigs.loadLevelAnimsNs(rigs.female > 0, [...animals_, ...ownLoads])
                 : "";
         // (and the sets the peds a network game may make need there: <level>_net_anims, the level structure's
         // extranetanimsscript - netAnimSets)
         const netSets = netAnimSets(
             [...converted, ...moving],
-            [...(rigs.female > 0 ? [pedRigs.FEMALE.anims] : []), ...animals, ...ownLoads],
+            [...(rigs.female > 0 ? [pedRigs.FEMALE.anims] : []), ...animals_, ...ownLoads],
         );
         const netAnims = netSets.length ? `${name}_net_anims` : null;
         if (netAnims !== null) report.push(`  animation sets loaded in network games too: ${netSets.join(", ")}`);
@@ -1326,6 +1394,7 @@ export function cmdConvert(args: Args): void {
                 levelFiles: [files.qb, ...globSuffix(folder, "_scripts.qb")],
                 array,
                 taken: peopleNames,
+                animals, // (round C4ANIMALS: the career's animals as themselves)
                 // (round C4PROPTS: the levels of the run by THPS4's load script, for the career's level table)
                 levelNames: new Map(wanted.map((w) => [`load_${w.toLowerCase()}`, levelName(w, args.legacyNames)])),
                 names: new Map(names),
@@ -1356,18 +1425,13 @@ export function cmdConvert(args: Args): void {
                           }
                         : undefined,
                 // (their animations, for the ped animation commands the career keeps - round THPS4INTRO)
-                // (round C4VEH: and an animal THUG2 has, its own set's - thps4_scripts.ts animalAnims)
+                // (round C4ANIMALS: and an animal, its THPS4 set's - thps4_animals.ts)
+                // (rounds C4ANIMALS, C4RULES2: the same as the level's - nodeAnims)
                 anims: (node) => {
                     const source = sourceNodes.get(node);
-                    if (source === undefined) return undefined;
-                    const animal = thps4Scripts.animalAnims(args.thug2, source, names);
-                    if (animal !== null) return animal;
-                    return peds !== null && peds.unusable === null ? thps4Peds.nodeAnims(peds, source, base) : null;
+                    return source === undefined ? undefined : objectAnims.anims(source);
                 },
-                personAnim:
-                    peds !== null && peds.unusable === null
-                        ? (anim) => peds.catalogueOf(false).has(anim) || peds.catalogueOf(true).has(anim)
-                        : undefined,
+                personAnim: objectAnims.personAnim ?? undefined,
             });
             if (careerResult !== null) {
                 // (round C4ANIM: the level's THPS4 animation sets load the animations the career names too - its pros'
@@ -1511,6 +1575,8 @@ export function cmdConvert(args: Args): void {
         report.push(peds.write(out));
         for (const [what, why] of peds.failures) report.push(`  THPS4's person left THUG2's: ${what} - ${why}`);
     }
+    // (THPS4's animals the levels use: skeletons\THPS4_*, models\THPS4_Peds\animals, anims\THPS4 - thps4_animals.ts)
+    if (port !== null) report.push(animals.write(out));
     // THPS4's streams the career plays on its objects (College's intro: photoguy_sch_goal_intro) THUG2's pcm.wad
     // hasn't: <out>/streams/thps4/pcm.wad + pcm.dat (core stream_pack.ts), installed with the levels; the engine adds
     // the pack to the game's stream index. A partial convert keeps the pack's other streams.
@@ -1526,6 +1592,8 @@ export function cmdConvert(args: Args): void {
         );
         // (round C4GOALS: the career owns its stats - THPS4's custom skater's: thps4_stats.ts)
         if (careerFiles) career.stats = thps4Stats.careerStats(careerFiles);
+        // (round C4MUSIC) THPS4's soundtrack: its songs into streams\music, the career's playlist (thps4_music.ts)
+        career.music = thps4Music.writeMusic(args.thps4, out, report);
         fs.mkdirSync(path.join(out, "careers"), { recursive: true });
         fs.writeFileSync(path.join(out, "careers", "thps4.json"), `${JSON.stringify(career, null, 2)}\n`);
         print(`career: careers/thps4.json - ${(career.levels as unknown[]).length} levels`);
@@ -1533,6 +1601,20 @@ export function cmdConvert(args: Args): void {
     print(report.join("\n"));
     print(`wrote ${out} (${manifest.levels.length} levels)`);
     print(staging.installHint(out));
+}
+
+// (round C4MUSIC) `music`: only the soundtrack - the songs into an existing staging folder's streams\music and its
+// careers/thps4.json's playlist (a full convert does the same).
+export function cmdMusic(args: Args): number {
+    const out = args.out || path.join(args.thug2, STAGING);
+    const careerFile = path.join(out, "careers", "thps4.json");
+    if (!fs.existsSync(careerFile)) exitWith(`${careerFile} not found: convert the career first`);
+    const report: string[] = [];
+    const career = JSON.parse(fs.readFileSync(careerFile, "utf-8")) as Record<string, unknown>;
+    career.music = thps4Music.writeMusic(args.thps4, out, report);
+    fs.writeFileSync(careerFile, `${JSON.stringify(career, null, 2)}\n`);
+    print(report.join("\n"));
+    return 0;
 }
 
 // --- self-check -------------------------------------------------------------------------------------------------
@@ -1589,7 +1671,7 @@ export function cmdSelfcheck(args: Args): number {
 export function main(argv: readonly string[] = process.argv.slice(2)): number {
     const parsed = parseConverterArgs(
         "thps4_levels.ts",
-        ["convert", "selfcheck"],
+        ["convert", "selfcheck", "music"],
         {
             thug2: { kind: "string", default: "C:\\Games\\THUG2\\Game" },
             thps4: { kind: "string", default: "C:\\Games\\THPS4" },
@@ -1644,6 +1726,7 @@ export function main(argv: readonly string[] = process.argv.slice(2)): number {
     // (the install root or the game folder itself: C:\Games\THUG2 -> C:\Games\THUG2\Game - thug2-level-converter-core/lib/install.ts)
     args.thug2 = resolveInstall(args.thug2, "thug2");
     if (args.command === "selfcheck") return cmdSelfcheck(args);
+    if (args.command === "music") return cmdMusic(args);
     cmdConvert(args);
     return 0;
 }
