@@ -16,6 +16,7 @@ import {
     namedAnims,
     PREFIX,
     proAnimLists,
+    proAnimTypes,
     renames,
     runnerContexts,
     SCREEN_ELEMENT,
@@ -502,4 +503,32 @@ test("isCareerMode: THPS4's IsCareerMode as the ported career's flag", () => {
         made.map((t) => t.name()),
         [checksum("GameModeEquals"), checksum("is_ported_career")],
     );
+});
+
+test("proAnimTypes: the type= a pro's script is run with, on an object (`<obj>:Obj_SpawnScript`) too", () => {
+    const name = (n: string) => new Tok(0x16, Buffer.from(Uint32Array.of(checksum(n)).buffer), 0);
+    const text = (v: string) => new Tok(0x1b, Buffer.from(`${v}\0`, "latin1"), 0);
+    const op = (t: number) => new Tok(t, Buffer.alloc(0), 0);
+    const eol = op(0x01);
+    // <trigger_obj_id>:Obj_SpawnScript GenericProWaiting params={type="wait"}
+    const spawned = [
+        op(0x2d),
+        name("trigger_obj_id"),
+        op(0x42),
+        name("Obj_SpawnScript"),
+        name("GenericProWaiting"),
+        name("params"),
+        op(0x07),
+        op(0x03),
+        name("type"),
+        op(0x07),
+        text("wait"),
+        op(0x04),
+        eol,
+    ];
+    // GoalManager_GetGoalAnimations type="success"
+    const asked = [name("GoalManager_GetGoalAnimations"), name("type"), op(0x07), text("Success"), eol];
+    // printf type="nope" (not a list asker)
+    const other = [name("printf"), name("type"), op(0x07), text("nope"), eol];
+    assert.deepEqual(proAnimTypes([spawned, asked, other]), ["success", "wait"]);
 });
