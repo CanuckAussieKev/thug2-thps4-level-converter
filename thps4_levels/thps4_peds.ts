@@ -100,6 +100,89 @@ export function pathVelocity(file: qb.QbFile, script: number): number {
     throw new FormatError(`THPS4's ${file.name}: no Obj_SetPathVelocity <n> fps in its ped_initialize_movement`);
 }
 
+// --- THPS4's skinned models and animations, for its people and its animals (thps4_animals.ts) ------------------------
+
+export interface ModelFiles {
+    skin: string;
+    tex: string;
+    cas: string | null;
+}
+
+// THPS4's file of a model path (under data\models: "models/ped_m/head01.skin" or "peds\ped_x\ped_x.skin"), its
+// <stem>skin.dat / tex.dat / cas.dat - THPS4's install cuts some long names short (vehicle_models.findModelFile).
+// `data`: THPS4's Game\data.
+export function modelFilesIn(data: string, rel: string): ModelFiles | null {
+    const parts = rel
+        .replace(/\.skin$/i, "")
+        .split(/[\\/]/)
+        .filter((p) => p);
+    const stem = parts.at(-1)!;
+    // (a bare name - San Francisco's model="testped" - is its own folder's: models\testped\testpedskin.dat; round
+    // C4TPOSE: the husbands and the seal watcher were left THUG2's people, none of their THPS4 animations played)
+    if (parts.length === 1) parts.unshift(stem);
+    const dir = findCaseless(data, "models", ...parts.slice(0, -1));
+    if (dir === null) return null;
+    const skin = findModelFile(dir, `${stem}skin.dat`);
+    const texture = findModelFile(dir, `${stem}tex.dat`);
+    if (skin === null || texture === null) return null;
+    return { skin, tex: texture, cas: findModelFile(dir, `${stem}cas.dat`) };
+}
+
+export interface ConvertedModel {
+    skin: Buffer;
+    tex: Buffer;
+    cas: Buffer | null;
+}
+
+// A THPS4 skin's files in THUG2's form (thps4_skin.ts; its textures THUG2's, checked loadable). `bones`: its skeleton's
+// bone count. Throws FormatError when it doesn't convert.
+export function convertModel(files: ModelFiles, mesh: string, bones = BONES): ConvertedModel {
+    const scene = thps4.readScene(fs.readFileSync(files.skin), files.skin);
+    const skin = thug2Scene.writeScene(toThug2Skin(scene, mesh, bones));
+    thug2Scene.readScene(skin, mesh);
+    const textures = tex.readTex(fs.readFileSync(files.tex), files.tex);
+    tex.depalettise(textures);
+    tex.checkLoadable(textures, mesh);
+    return { skin, tex: tex.writeTex(textures), cas: files.cas === null ? null : fs.readFileSync(files.cas) };
+}
+
+// A converted model into the staging folder under its mesh name ("models/.../x.skin": its files x.skin.xbx,
+// x.tex.xbx, an empty x.col.xbx, x.cas.xbx). Returns the bytes written.
+export function writeModel(staging: string, mesh: string, files: ConvertedModel): number {
+    const base = path.join(staging, ...mesh.replace(/\.skin$/i, "").split("/"));
+    fs.mkdirSync(path.dirname(base), { recursive: true });
+    const col = thug2Col.writeCol({ objects: [], pad: 0 });
+    let bytes = 0;
+    for (const [ext, data] of [
+        [".skin.xbx", files.skin],
+        [".tex.xbx", files.tex],
+        [".col.xbx", col],
+        [".cas.xbx", files.cas ?? Buffer.from([2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])],
+    ] as const) {
+        fs.writeFileSync(`${base}${ext}`, data);
+        bytes += data.length;
+    }
+    return bytes;
+}
+
+// THPS4's file of an animation it loads as "anims\\Ped_M\\x.ska": anims\Ped_M\xska.dat (cut short in places) - or,
+// for 19 long names, anims\Ped_M\x.ska as it is (THPS4's install: anims\Ped_BP\Ped_BP_DribbleJukeFromIdle.ska,
+// the same format - College's basketball players' and jocks' animations; round C4GOALS).
+export function animFileIn(data: string, name: string): string | null {
+    const parts = name.replaceAll("/", "\\").split("\\");
+    const stem = parts.at(-1)!.replace(/\.ska$/i, "");
+    const dir = findCaseless(data, ...parts.slice(0, -1));
+    return dir === null ? null : (findModelFile(dir, `${stem}ska.dat`) ?? findCaseless(dir, `${stem}.ska`));
+}
+
+// THPS4's standard key tables (anims\standardkeyQ.bin / standardkeyT.bin) of `data`.
+export function keyTablesIn(data: string): { q: Buffer; t: Buffer } {
+    const q = findCaseless(data, "anims", "standardkeyQ.bin");
+    const t = findCaseless(data, "anims", "standardkeyT.bin");
+    if (q === null || t === null) throw new FormatError("THPS4's standard key tables not found");
+    return { q: fs.readFileSync(q), t: fs.readFileSync(t) };
+}
+
 export interface AnimSet {
     name: string;
     ref: number; // THPS4's SetReferenceChecksum
@@ -196,7 +279,7 @@ export class Thps4Peds {
     readonly outProfiles = new Map<string, string>(); // our profile / global -> NeverScript global
     readonly outParts = new Map<string, Map<string, string>>(); // THUG2 list -> our desc name -> NeverScript entry
     private readonly models = new Map<string, string | null>(); // THPS4 mesh (lower) -> our mesh, null when unusable
-    private readonly pending = new Map<string, { skin: Buffer; tex: Buffer; cas: Buffer | null }>();
+    private readonly pending = new Map<string, ConvertedModel>();
     readonly animFiles = new Map<string, string>(); // our file (lower) -> THPS4's file name
     readonly failures = new Map<string, string>(); // what isn't converted -> why
     private readonly resolved = new Map<string, OwnPed | null>();
@@ -343,23 +426,8 @@ export class Thps4Peds {
 
     // --- models -----------------------------------------------------------------------------------------------------
 
-    // THPS4's file of a model path (under data\models: "models/ped_m/head01.skin" or "peds\ped_x\ped_x.skin"), its
-    // <stem>skin.dat / tex.dat / cas.dat - THPS4's install cuts some long names short (vehicle_models.findModelFile).
-    private modelFiles(rel: string): { skin: string; tex: string; cas: string | null } | null {
-        const parts = rel
-            .replace(/\.skin$/i, "")
-            .split(/[\\/]/)
-            .filter((p) => p);
-        const stem = parts.at(-1)!;
-        // (a bare name - San Francisco's model="testped" - is its own folder's: models\testped\testpedskin.dat; round
-        // C4TPOSE: the husbands and the seal watcher were left THUG2's people, none of their THPS4 animations played)
-        if (parts.length === 1) parts.unshift(stem);
-        const dir = findCaseless(this.data, "models", ...parts.slice(0, -1));
-        if (dir === null) return null;
-        const skin = findModelFile(dir, `${stem}skin.dat`);
-        const texture = findModelFile(dir, `${stem}tex.dat`);
-        if (skin === null || texture === null) return null;
-        return { skin, tex: texture, cas: findModelFile(dir, `${stem}cas.dat`) };
+    private modelFiles(rel: string): ModelFiles | null {
+        return modelFilesIn(this.data, rel);
     }
 
     // THPS4's mesh ("models/ped_m/head01.skin" - a part's; or a node's Model, without "models/") converted: our mesh
@@ -376,21 +444,12 @@ export class Thps4Peds {
             this.failures.set(mesh, "its files aren't in THPS4's models folder");
         } else {
             try {
-                const scene = thps4.readScene(fs.readFileSync(files.skin), files.skin);
-                const skin = thug2Scene.writeScene(toThug2Skin(scene, mesh));
-                thug2Scene.readScene(skin, mesh);
-                const textures = tex.readTex(fs.readFileSync(files.tex), files.tex);
-                tex.depalettise(textures);
-                tex.checkLoadable(textures, mesh);
+                const converted = convertModel(files, mesh);
                 // (round C4SCHCRASH: always named with its .skin - the engine picks a file's loader by its extension,
                 // and San Francisco's bare model="testped" made "models/THPS4_Peds/testped": no loader, a null asset,
                 // the level crashed in PreloadPedestrians. Its files are <mesh without .skin>.skin.xbx either way.)
                 out = `models/${MODELS}/${rel.replace(/\.skin$/, "")}.skin`;
-                this.pending.set(out, {
-                    skin,
-                    tex: tex.writeTex(textures),
-                    cas: files.cas === null ? null : fs.readFileSync(files.cas),
-                });
+                this.pending.set(out, converted);
             } catch (e) {
                 if (!(e instanceof Error)) throw e;
                 this.failures.set(mesh, e.message);
@@ -536,14 +595,9 @@ export class Thps4Peds {
         return out;
     }
 
-    // THPS4's file of an animation it loads as "anims\\Ped_M\\x.ska": anims\Ped_M\xska.dat (cut short in places) - or,
-    // for 19 long names, anims\Ped_M\x.ska as it is (THPS4's install: anims\Ped_BP\Ped_BP_DribbleJukeFromIdle.ska,
-    // the same format - College's basketball players' and jocks' animations; round C4GOALS).
+    // THPS4's file of an animation it loads (animFileIn).
     animFile(name: string): string | null {
-        const parts = name.replaceAll("/", "\\").split("\\");
-        const stem = parts.at(-1)!.replace(/\.ska$/i, "");
-        const dir = findCaseless(this.data, ...parts.slice(0, -1));
-        return dir === null ? null : (findModelFile(dir, `${stem}ska.dat`) ?? findCaseless(dir, `${stem}.ska`));
+        return animFileIn(this.data, name);
     }
 
     private ourFile(file: string): string {
@@ -622,12 +676,9 @@ export class Thps4Peds {
         return [name, `script ${name} {\n${this.loads(rig.reference ?? rig.skeleton, anims)}\n}\n`];
     }
 
-    // THPS4's standard key tables (anims\standardkeyQ.bin / standardkeyT.bin).
+    // THPS4's standard key tables (keyTablesIn).
     keyTables(): { q: Buffer; t: Buffer } {
-        const q = findCaseless(this.data, "anims", "standardkeyQ.bin");
-        const t = findCaseless(this.data, "anims", "standardkeyT.bin");
-        if (q === null || t === null) throw new FormatError("THPS4's standard key tables not found");
-        return { q: fs.readFileSync(q), t: fs.readFileSync(t) };
+        return keyTablesIn(this.data);
     }
 
     // --- output -----------------------------------------------------------------------------------------------------
@@ -635,21 +686,7 @@ export class Thps4Peds {
     // The models and animations used so far into the staging folder, and its peds.json. Returns a report line.
     write(staging: string): string {
         let bytes = 0;
-        for (const [mesh, files] of this.pending) {
-            // (the mesh name "models/.../x.skin": its files x.skin.xbx, x.tex.xbx...)
-            const base = path.join(staging, ...mesh.replace(/\.skin$/i, "").split("/"));
-            fs.mkdirSync(path.dirname(base), { recursive: true });
-            const col = thug2Col.writeCol({ objects: [], pad: 0 });
-            for (const [ext, data] of [
-                [".skin.xbx", files.skin],
-                [".tex.xbx", files.tex],
-                [".col.xbx", col],
-                [".cas.xbx", files.cas ?? Buffer.from([2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])],
-            ] as const) {
-                fs.writeFileSync(`${base}${ext}`, data);
-                bytes += data.length;
-            }
-        }
+        for (const [mesh, files] of this.pending) bytes += writeModel(staging, mesh, files);
         let anims = 0;
         const tables = this.animFiles.size ? this.keyTables() : null;
         for (const [ours, theirs] of [...this.animFiles].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {

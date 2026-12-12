@@ -63,8 +63,12 @@ back - they must come out byte-identical - and parses every THPS4 level file.
   (`vehicle_models.ts`: `<staging>\models\thps4\<THPS4's path>` - the model's scene with its bones and hierarchy,
   textures, collision and the rails / skitch hooks of its node array, as THUG2's own models of THPS4's vehicles are
   made; the car skeleton where THPS4's node names it), copied into the overlay by make_menu_level; peds that don't
-  walk stand as THUG2 peds; pigeons as THUG2's own; goals, goal objects, the other animals, particles and proximity
-  nodes left out.
+  walk stand as THUG2 peds; goals, goal objects, particles and proximity nodes left out. THPS4's animals (every ped
+  on a THPS4 skeleton other than its people's - the zoo's, the farm's, the pigeons and seagulls, the seals and shark,
+  Kona's BMX bike) are themselves in free skate and the career (`thps4_animals.ts`): THPS4's model, its skeleton
+  (`<staging>\skeletons\THPS4_<name>.ske.xbx`, the rest pose its `default` animation's first frame) and its animation
+  set (`animload_THPS4_<set>`, loaded by the level's load_level_anims), with THPS4's trigger script - its animation
+  commands kept where the objects running it have the animations (the career's rule).
 - Peds and cars (every level: `PEDS_CARS` in thps4_levels.ts; `thug2-level-converter-core/level_port/peds_cars.ts`): made again
   as THUG2's own, run by THUG2's scripts, added after the converted nodes. The cars (Car_Generic01 in THPS4) keep
   their model when THUG2 has it (`Data\models\veh\...`, else a sedan) and drive the same waypoints with THUG2's
