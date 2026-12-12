@@ -48,10 +48,15 @@ export const OWN_TABLE = "thps4_level_select_menu_level_info";
 export const GET_FLAG = "PortedCareer_GetFlag";
 export const SET_FLAG = "PortedCareer_SetFlag";
 export const NEW_LEVEL_ACCEPT = "ported_career_new_level_accept";
+export const GET_GOAL_TOTAL = "PortedCareer_GetGoalTotal";
 // The engine's and the overlay's names the translated scripts now call (the translator takes them as provided).
-export const PROVIDED: readonly number[] = [GET_FLAG, SET_FLAG, NEW_LEVEL_ACCEPT, "update_goal_points_display"].map(
-    checksum,
-);
+export const PROVIDED: readonly number[] = [
+    GET_FLAG,
+    SET_FLAG,
+    NEW_LEVEL_ACCEPT,
+    GET_GOAL_TOTAL,
+    "update_goal_points_display",
+].map(checksum);
 
 // A name token replaced (never a parameter's key: `name = ...`).
 export const NAME_EDITS: ReadonlyMap<number, string> = new Map([
@@ -164,6 +169,7 @@ export function editGoalUtilities(
         const guards = proGuardEdits(body);
         if (guards) names.set(checksum(scriptPort.NEVER), scriptPort.NEVER);
         changed += guards;
+        changed += goalTotalEdits(source, body, names);
         const unpaired = pairingEdits(body);
         if (unpaired !== null) {
             body.length = 0;
@@ -206,5 +212,92 @@ export function editGoalUtilities(
         }
     }
     if (table !== null) source.globals.set(checksum(OWN_TABLE), table);
+    return changed;
+}
+
+// (round GOALFLOW) THPS4's "got all goals" is a goal count written into goal_utilities.qb: goal_give_rewards'
+// `if (<goal_points> = 190)` after GoalManager_GetNumberOfGoalPoints - every goal THPS4 had, its minigames' too - and
+// the number again in the text of the script that guard runs (goal_got_all_goals: "You beat all 190 goals"). A ported
+// career has the goals its levels register (the minigames aren't ported): the count compared is the career's
+// (the engine's PortedCareer_GetGoalTotal, into <goal_total>), and the text says that number (FormatText). Each
+// comparison of the points GoalManager_GetNumberOfGoalPoints returns with a whole number, and each string naming that
+// number in a script its guarded block calls, edited. Returns how many were changed.
+const GOAL_POINTS_COMMAND = checksum("GoalManager_GetNumberOfGoalPoints");
+const GOAL_POINTS = checksum("goal_points");
+const GOAL_TOTAL = checksum("goal_total");
+const FORMAT_TEXT = checksum("FormatText");
+const TEXT_NAME = checksum("TextName");
+const COUNT_KEY = checksum("n");
+const IFS: readonly number[] = [0x25, 0x47];
+const ENDIF = 0x28;
+const localTok = (i: number): scriptPort.Tok => new scriptPort.Tok(0x2d, Buffer.alloc(0), i);
+const eolTok = (i: number): scriptPort.Tok => new scriptPort.Tok(0x01, Buffer.alloc(0), i);
+const intOf = (t: scriptPort.Tok | undefined): number | null => (t?.t === 0x17 ? t.p.readInt32LE(0) : null);
+export function goalTotalEdits(source: scriptPort.Source, body: scriptPort.Tok[], names: Map<number, string>): number {
+    if (!body.some((t) => t.name() === GOAL_POINTS_COMMAND)) return 0;
+    let changed = 0;
+    let counted = false;
+    for (let k = 0; k < body.length; k++) {
+        const t = body[k]!;
+        if (t.name() === GOAL_POINTS_COMMAND) counted = true;
+        const count = intOf(body[k + 3]);
+        if (
+            !counted ||
+            t.t !== 0x2d ||
+            body[k + 1]?.name() !== GOAL_POINTS ||
+            body[k + 2]?.t !== 0x07 ||
+            count === null
+        )
+            continue;
+        // the guarded block's script calls (to the guard's endif): the count named in their strings
+        let depth = 1;
+        for (let j = k; j < body.length; j++) {
+            if (IFS.includes(body[j]!.t)) depth += 1;
+            if (body[j]!.t === ENDIF && --depth <= 0) break;
+            const called = body[j]!.name();
+            const callee = called === null ? undefined : source.scripts.get(called);
+            if (callee !== undefined && callee !== body) changed += countTextEdits(callee, count);
+        }
+        body.splice(k + 3, 1, localTok(t.i), scriptPort.nameTok(GOAL_TOTAL, t.i));
+        // (the total fetched where the count is: at the start of the guard's statement)
+        let start = k;
+        while (start > 0 && !scriptPort.EOL.includes(body[start - 1]!.t)) start -= 1;
+        body.splice(start, 0, scriptPort.nameTok(checksum(GET_GOAL_TOTAL), t.i), eolTok(t.i));
+        k += 3;
+        changed += 1;
+    }
+    if (changed)
+        for (const n of [GET_GOAL_TOTAL, "goal_total", "FormatText", "TextName", "n"]) names.set(checksum(n), n);
+    return changed;
+}
+
+// `<x> = "... N ..."` -> `PortedCareer_GetGoalTotal` / `FormatText TextName=x "... %n ..." n=<goal_total>`.
+function countTextEdits(body: scriptPort.Tok[], count: number): number {
+    const number = new RegExp(`(?<![0-9])${String(count)}(?![0-9])`, "g");
+    const naming = new RegExp(number.source);
+    let changed = 0;
+    for (let k = 0; k + 3 < body.length; k++) {
+        const [local, key, equals, text] = [body[k]!, body[k + 1]!, body[k + 2]!, body[k + 3]!];
+        if (local.t !== 0x2d || key.t !== 0x16 || equals.t !== 0x07 || text.t !== 0x1b) continue;
+        const old = text.p.toString("latin1");
+        if (!naming.test(old)) continue;
+        const formatted = Buffer.from(old.replace(number, "%n"), "latin1");
+        body.splice(
+            k,
+            4,
+            scriptPort.nameTok(checksum(GET_GOAL_TOTAL), key.i),
+            eolTok(key.i),
+            scriptPort.nameTok(FORMAT_TEXT, key.i),
+            scriptPort.nameTok(TEXT_NAME, key.i),
+            new scriptPort.Tok(0x07, Buffer.alloc(0), key.i),
+            key,
+            new scriptPort.Tok(0x1b, formatted, key.i),
+            scriptPort.nameTok(COUNT_KEY, key.i),
+            new scriptPort.Tok(0x07, Buffer.alloc(0), key.i),
+            localTok(key.i),
+            scriptPort.nameTok(GOAL_TOTAL, key.i),
+        );
+        changed += 1;
+    }
     return changed;
 }

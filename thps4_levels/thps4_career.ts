@@ -32,6 +32,7 @@ import type { Thps4Animals } from "./thps4_animals.ts";
 import * as thps4CareerModels from "./thps4_career_models.ts";
 import * as thps4Cash from "./thps4_cash.ts";
 import { fixGlyphs } from "./thps4_glyphs.ts";
+import * as thps4GoalCast from "./thps4_goal_cast.ts";
 import * as goalTricks from "./thps4_goal_tricks.ts";
 import * as thps4Pause from "./thps4_pause.ts";
 import * as thps4Points from "./thps4_points.ts";
@@ -1582,6 +1583,21 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
                 roots[i] = [root, settledContext];
         }
     };
+    // (round GOALFLOW: each goal's cast - the objects its scripts name, who may speak while it runs: thps4_goal_cast.ts)
+    const objectNodes = new Map<number, string>();
+    for (const [node, cls] of nodeClass)
+        if (thps4GoalCast.OBJECT_CLASSES.has(cls) && names.has(node)) objectNodes.set(node, names.get(node)!);
+    const cast = thps4GoalCast.addGoalCasts(
+        {
+            root: checksum(goalsScript),
+            bodies: runnerBodies,
+            globals: runnerGlobals,
+            wrappers: new Set(wrapperTypes.keys()),
+            objectNodes,
+        },
+        names,
+    );
+    report.push(`goal casts: ${cast.goals} goals, ${cast.names} objects`);
     const globals = new Set<number>();
     const rounds = (): void => {
         runnersSettled();
