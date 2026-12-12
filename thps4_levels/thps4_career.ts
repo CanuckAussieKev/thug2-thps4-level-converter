@@ -1445,7 +1445,13 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
                 full: true,
                 rewrites,
                 keptIn: KEPT_IN,
-                components: { [scriptPort.NONE]: anyRunner(thug2) },
+                // (round GOALOUTRO: an object's scripts too - a script handed to an object a parameter names
+                // (`<trigger_obj_id>:Obj_SpawnScript GenericProTalking`, the port of THPS4's RunScriptOnObject) is checked
+                // as a game object's, and the pros' own scripts (pro_anims.qb, run on the goals' pros) with it lost every
+                // Obj_PlayAnim / Obj_WaitAnimFinished in every level - the goal givers stood frozen in their last pose
+                // through their speech and success. The object a parameter names isn't known here, as C4HIT's: THPS4's
+                // command is kept, and on an object without the component the game reports it and goes on)
+                components: { [scriptPort.NONE]: anyRunner(thug2), [scriptPort.OBJECT]: anyRunner(thug2) },
             });
             out = translator.run(roots);
             let grew = false;

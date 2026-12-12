@@ -20,6 +20,13 @@
 //   - `IsDemo` false (a command THUG2 hasn't: it left `if ! IsDemo` - the whole level check - as never true);
 //   - GoalManager_ProSpecificChallengesUnlocked true (the pro challenges aren't ported: the dialog that sends the player to
 //     a pro challenge never shows - what it checks is the pro challenges THUG2 has none of);
+//   - (round GOALOUTRO) the pro challenge's win that turns the skater pro passed: THPS4 turns pro (GoalManager_TurnPro
+//     0x004F0440 - is_pro, every pro_goal goal unlocked: the Master goals, `pro_goal`, locked by the goal's constructor
+//     0x004E5C10 until then) when the goal won with the 90 goal points (points_to_pro_challenge) behind it is the
+//     skater's pro challenge (`if GotParam pro_specific_challenge { GoalManager_TurnPro }`). The pro challenges being
+//     left out, that test was never true: the career never turned pro and its Master goals stayed locked for ever. The
+//     statement's guard - the GotParam of pro_specific_challenge that holds the TurnPro - is ALWAYS: the career turns
+//     pro on the goal that brings its 90th goal point, its "Your challenge is complete" screen then (proGuardEdits);
 //   - the dialog's Change Level the career's own level list with its Back handing the goal flow back
 //     (ported_career_new_level_accept) - THUG2's launch_level_select_menu there ends in the career's menu, which would
 //     leave the goal waiting for the dialog to finish for ever;
@@ -108,6 +115,29 @@ export function levelTable(
 
 // The edits to goal_utilities.qb's source (after the career's renames - THPS4's own names then carry the career's
 // prefix): the names above, the HUD scripts' bodies, and the level table global. Returns how many names were replaced.
+// The guard of each GoalManager_TurnPro (the nearest `GotParam pro_specific_challenge` before it in its script) made
+// ALWAYS - the pro challenge it waits for isn't ported (above). Returns how many guards were changed.
+const TURN_PRO = checksum("GoalManager_TurnPro");
+const GOT_PARAM = checksum("GotParam");
+const PRO_CHALLENGE = checksum("pro_specific_challenge");
+export function proGuardEdits(body: scriptPort.Tok[]): number {
+    let changed = 0;
+    for (let k = 0; k < body.length; k++) {
+        if (body[k]!.t !== 0x16 || body[k]!.name() !== TURN_PRO) continue;
+        for (let j = k - 1; j > 0; j--) {
+            const arg = body[j]!;
+            const command = body[j - 1]!;
+            if (arg.t !== 0x16 || arg.name() !== PRO_CHALLENGE) continue;
+            if (command.t !== 0x16 || command.name() !== GOT_PARAM) continue;
+            body.splice(j - 1, 2, scriptPort.nameTok(checksum(scriptPort.ALWAYS), command.i));
+            k -= 1;
+            changed += 1;
+            break;
+        }
+    }
+    return changed;
+}
+
 export function editGoalUtilities(
     source: scriptPort.Source,
     names: Map<number, string>,
@@ -116,6 +146,9 @@ export function editGoalUtilities(
     let changed = 0;
     const text = (n: number): string => names.get(n) ?? source.names.get(n) ?? "";
     for (const [script, body] of source.scripts) {
+        const guards = proGuardEdits(body);
+        if (guards) names.set(checksum(scriptPort.ALWAYS), scriptPort.ALWAYS);
+        changed += guards;
         for (let k = 0; k < body.length; k++) {
             const tok = body[k]!;
             const value = tok.name();

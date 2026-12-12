@@ -15,6 +15,7 @@ import { hex8 } from "thug2-level-converter-core/lib/text.ts";
 import { KEEP, main as migrate, renames } from "./migrate_layouts.ts";
 import {
     addNetNodes,
+    boned,
     COMPAT,
     collisionFlags,
     createdInPlay,
@@ -399,4 +400,13 @@ test("netAnimSets: the sets of the peds a network game may make, in load_level_a
     const sets = ["animload_anl_pigeon", "animload_THPS4_human", "animload_THPS4_Ped_F", "animload_THPS4_Ped_ET"];
     assert.deepEqual(netAnimSets(nodes, sets), ["animload_THPS4_human", "animload_THPS4_Ped_ET"]);
     assert.deepEqual(netAnimSets(nodes.slice(1), sets), []);
+});
+
+test("boned: a node with a skeleton or an animation set has an animated model; a plain GameObject has none (round GOALOUTRO)", () => {
+    const n = (v: string) => new qb.Name(qb.checksum(v));
+    const node = (...entries: [string, qb.QbValue][]) =>
+        new qb.Struct(entries.map(([k, v]) => [new qb.Name(qb.checksum(k)), v] as [qb.Name, qb.QbValue]));
+    assert.equal(boned(node(["Class", n("Pedestrian")], ["SkeletonName", n("human")])), true);
+    assert.equal(boned(node(["Class", n("GameObject")], ["AnimName", n("animload_anl_pigeon")])), true);
+    assert.equal(boned(node(["Class", n("GameObject")], ["Model", "stat_point"])), false);
 });
