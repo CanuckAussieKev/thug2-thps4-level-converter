@@ -22,6 +22,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as common from "thug2-level-converter-core/level_port/common.ts";
+import { recordDrop } from "thug2-level-converter-core/level_port/drop_audit.ts";
 import * as geometry from "thug2-level-converter-core/level_port/geometry.ts";
 import * as nodes from "thug2-level-converter-core/level_port/nodes.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
@@ -453,6 +454,10 @@ export function writeModel(
         fs.writeFileSync(qbPath, scriptPort.appendScripts(fs.readFileSync(qbPath), scripts.bodies, allNames));
     }
     const left = [...m.leftOut].map(([k, v]) => `${v} ${k}`).join(", ");
+    // (round NODROP: the drop audit - a model's TriggerScripts and its nodes of other classes than the geometry the
+    // model itself is: LevelGeometry entries carry nothing else)
+    if (m.scriptsLeftOut) recordDrop("models", "model TriggerScript", m.scriptsLeftOut);
+    for (const [cls, n] of m.leftOut) if (cls !== "levelgeometry") recordDrop("models", `model node: ${cls}`, n);
     return (
         `${thug2ModelName(file)}: ${scene.sectors.length} sector(s)${model.boned ? " on the car skeleton's bones" : ""}, ` +
         `${model.textures.textures.length} texture(s), ${model.col === null ? "no collision" : `${faces} collision face(s)`}, ` +

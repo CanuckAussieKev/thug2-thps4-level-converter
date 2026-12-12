@@ -18,6 +18,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { FormatError } from "thug2-level-converter-core/level_port/binio.ts";
 import * as common from "thug2-level-converter-core/level_port/common.ts";
+import { setDropScope } from "thug2-level-converter-core/level_port/drop_audit.ts";
 import * as geometry from "thug2-level-converter-core/level_port/geometry.ts";
 import * as nodes from "thug2-level-converter-core/level_port/nodes.ts";
 import * as overlayBias from "thug2-level-converter-core/level_port/overlay_bias.ts";
@@ -135,17 +136,6 @@ export function thps4Stream(thps4Dir: string, stream: number): string | null {
     return folder === null ? null : findCaseless(folder, `Snd${hex}.dee`);
 }
 
-// The checksums of THUG2's own streams (its pcm.dat), none when it isn't there.
-function thug2Streams(thug2Dir: string): Set<number> {
-    const file = findCaseless(thug2Dir, "Data", "streams", "pcm", "pcm.dat");
-    const out = new Set<number>();
-    if (file === null) return out;
-    const index = fs.readFileSync(file);
-    const count = index.readUInt32LE(0);
-    for (let k = 0; k < count && 16 + k * 12 <= index.length; k++) out.add(index.readUInt32LE(4 + k * 12));
-    return out;
-}
-
 // The stream pack written (the career's streams THUG2 hasn't, with the pack's earlier ones); its report line.
 // (`renamed`: entries stored under another name than THPS4's stream's - the goals' voice-overs, thps4_voice.ts)
 function writeStreams(
@@ -155,7 +145,7 @@ function writeStreams(
     wanted: ReadonlySet<number>,
     renamed: ReadonlyMap<number, number> = new Map(),
 ): string {
-    const have = thug2Streams(thug2Dir);
+    const have = streamPack.thug2Streams(thug2Dir);
     const streams = new Map<number, Buffer>();
     const folder = path.join(out, "streams", "thps4");
     const oldIndex = path.join(folder, streamPack.INDEX);
@@ -979,6 +969,7 @@ export function cmdConvert(args: Args): void {
             return;
         }
         const base = folderName;
+        setDropScope(`thps4/${base.toLowerCase()}`); // (round NODROP: the drop audit's level)
         const struct = structs.get(base.toLowerCase());
         const name = levelName(base, args.legacyNames);
         const load = loadName(base, args.legacyNames);
@@ -1362,6 +1353,9 @@ export function cmdConvert(args: Args): void {
             : [text, 0];
         text = lightText;
         if (lit) report.push(`  ${lit} object(s) given model lights (UseModelLights: their scripts set them)`);
+        // (round NODROP: the streams free skate's scripts play - their stream commands are kept now - go into the stream
+        // pack with the career's)
+        for (const c of streamPack.streamsPlayed(brought.values())) careerStreams.add(c);
         // (and a stream component where their scripts play streams - the trams' Car_Generic01: nodes.supportStreams)
         // (PC-THPS4-13)
         const [streamText, streams] = portChange("support_streams", base)
@@ -1461,6 +1455,8 @@ export function cmdConvert(args: Args): void {
                 // (round FLOATGOAL: their models' scripts - a Source of the career's own)
                 modelScripts: careerModelScripts,
                 levelScripts: new Set(levelDefined.scripts.keys()),
+                // (round NODROP: the objects the level's own scripts create - they run in the career's world too)
+                levelCreated: scriptPort.objectsCreated(brought.values()),
                 freeSkateContexts, // (round TETRIS)
                 freeSkateLeftOut,
                 // (round C4GOALS: the THPS4 scripts the level's scripts name that only the career brings)

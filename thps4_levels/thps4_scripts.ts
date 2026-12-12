@@ -31,6 +31,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { recordDrops } from "thug2-level-converter-core/level_port/drop_audit.ts";
 import * as nodes from "thug2-level-converter-core/level_port/nodes.ts";
 import * as pathSpawns from "thug2-level-converter-core/level_port/path_spawns.ts";
 import * as pedsCars from "thug2-level-converter-core/level_port/peds_cars.ts";
@@ -365,12 +366,18 @@ export class Nodes {
         this.vehicleModels = vehicleModels;
     }
 
+    // (round NODROP) the nodes left out, by why - the drop audit's
+    readonly dropped = new Map<string, number>();
+
     count(what: string): void {
         this.counts.set(what, (this.counts.get(what) ?? 0) + 1);
     }
 
     leftOut(what: string | null): Struct {
-        if (what) this.count(what);
+        if (what) {
+            this.count(what);
+            this.dropped.set(what, (this.dropped.get(what) ?? 0) + 1);
+        }
         return new Struct([[key(this.names, "Class"), key(this.names, "LeftOut")]]);
     }
 
@@ -1006,11 +1013,14 @@ export function convert(
                 provided,
                 undrawn,
                 leftOut: options.leftOut ?? [],
+                auditPart: "free skate",
                 objects,
                 full: true,
                 rewrites,
                 keptIn,
-                components: { [scriptPort.NONE]: anyRunner(port.thug2) },
+                // (round NODROP: a game object's stream commands kept - nodes.supportStreams gives the objects that run them
+                // the component, PC-THPS4-13)
+                components: { [scriptPort.NONE]: anyRunner(port.thug2), [scriptPort.OBJECT]: ["stream"] },
             },
         );
         tr = translator;
@@ -1171,6 +1181,17 @@ export function convert(
     if (run.length) {
         text += `script ${setupName(level)} {\n${run.map((s) => `    SpawnScript ${qb.nameText(s, names)} \n`).join("")}}\n`;
     }
+    // (round NODROP: the drop audit - drop_audit.ts)
+    recordDrops(
+        "free skate nodes",
+        new Map([
+            ...made.dropped,
+            ["objects nothing creates", made.counts.get("not created (left out)") ?? 0],
+            ["waypoints nothing uses", made.counts.get("waypoints no path or script uses (left out)") ?? 0],
+            ["trigger scripts not brought", dropped],
+            ["ped animation commands", [...animLeftOut.values()].reduce((n, v) => n + v.size, 0)],
+        ]),
+    );
     const worst = [...translator.leftOut].sort((a, b) => b[1] - a[1]);
     let bytes = 0;
     for (const code of out.values()) bytes += code.length;

@@ -20,6 +20,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { recordDrop } from "thug2-level-converter-core/level_port/drop_audit.ts";
 import * as nodes from "thug2-level-converter-core/level_port/nodes.ts";
 import * as pathSpawns from "thug2-level-converter-core/level_port/path_spawns.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
@@ -94,10 +95,8 @@ export const KEPT_IN = [
     // (the intro's speech box hands the pause key back - THUG2's restore_start_key_binding, the kill_start_key_binding
     // it pairs with is brought already)
     "restore_start_key_binding",
-    // (the career's object streams: THPS4's own, the converter's stream pack - core stream_pack.ts; THUG2's peds have
-    // a stream component always)
-    "Obj_PlayStream",
-    "Obj_StopStream",
+    // (the career's object streams - THPS4's own, the converter's stream pack, core stream_pack.ts - are kept by core
+    // script_port itself since round NODROP)
     // (the career's ped animations: kept only where every object running the script has every animation it names -
     // animRewrites; the others left out and listed)
     ...ANIM_COMMANDS,
@@ -1094,6 +1093,8 @@ export interface CareerInput {
     // (vehicle_models.ts modelScripts): brought for each kept Vehicle, run on the skater
     modelScripts?: ReadonlyMap<number, vehicleModels.ModelScripts> | undefined;
     levelScripts: ReadonlySet<number>; // the scripts the level's .qb defines (used as they are)
+    // (round NODROP) the objects those scripts create (script_port objectsCreated): `name:` statements on them are kept
+    levelCreated?: { names: Iterable<number>; prefixes: Iterable<string> } | undefined;
     // (round TETRIS) the free-skate translation's scripts with their contexts, and the THPS4 commands it left out
     // besides script_port's (PC-THPS4-8's goal commands): goalCommandScripts
     freeSkateContexts?: ReadonlyMap<number, ReadonlySet<scriptPort.Context>> | undefined;
@@ -1588,7 +1589,9 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
             translator = new scriptPort.Translator(sources, thug2, translatable, nodeNames, allNames, names, {
                 provided,
                 leftOut: [...leftOutWrappers.keys()].map((k) => names.get(k) ?? ""),
+                auditPart: "career",
                 objects,
+                created: input.levelCreated,
                 full: true,
                 rewrites,
                 keptIn: KEPT_IN,
@@ -1966,6 +1969,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
             full: true,
             keptIn: [...KEPT_IN, ...thps4Rides.RIDE_KEPT_IN],
             provided: called,
+            auditPart: "career tricks",
         });
         const roots = [...grindScripts.scripts.values()].map((n): [number, scriptPort.Context] => [
             n,
@@ -2251,6 +2255,17 @@ export function careerJson(
         for (const g of level.result.leftOutGoals) leftOut.push(g);
         Object.assign(goalCash, level.result.goalCash);
     });
+    // (round NODROP: the drop audit - each goal / level the career leaves out, under its level)
+    for (const l of leftOut) {
+        const at = /^(\w+): /.exec(l.what);
+        const level = at ? at[1]! : "career";
+        recordDrop(
+            "career goals",
+            `${l.reason.split(":")[0]}: ${at ? l.what.slice(at[0].length) : l.what}`,
+            1,
+            `thps4/${level}`,
+        );
+    }
     return {
         format: 1,
         id: "thps4",

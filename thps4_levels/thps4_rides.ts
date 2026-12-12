@@ -189,6 +189,7 @@ export class Rides {
                 objects: new Map([[checksum("Skater"), [scriptPort.SKATER, true]]]),
                 full: true,
                 keptIn,
+                auditPart: "rides",
             });
             for (const [k, v] of translator.run([...map.values()].map((n) => [n, scriptPort.SKATER] as const)))
                 scripts.set(k, v);
