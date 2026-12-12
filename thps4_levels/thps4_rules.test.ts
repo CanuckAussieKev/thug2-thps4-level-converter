@@ -61,7 +61,10 @@ test("the proximity watchers: in on ObjectInRadius, out on ObjectOutofRadius, TH
     assert.equal(proximWatcher("TRG_HatterRide_ProximNode"), "thps4_proxim_TRG_HatterRide_ProximNode");
     assert.match(
         PROXIM_SCRIPTS,
-        new RegExp(`script ${PROXIM_OUTSIDE} \\{[^}]*ex=ObjectInRadius scr=thps4_proxim_inside`),
+        // (round CULL2: the one-player branches before it have braces of their own - within the script: no line of only `}`)
+        new RegExp(
+            `script ${PROXIM_OUTSIDE} \\{\\n(?:(?!\\}\\n)[^\\n]*\\n)*?    Obj_SetException ex=ObjectInRadius scr=thps4_proxim_inside`,
+        ),
     );
     assert.match(PROXIM_SCRIPTS, /script thps4_proxim_inside \{[\s\S]*ex=ObjectOutofRadius[\s\S]*params=\{ Inside \}/);
     assert.match(PROXIM_SCRIPTS, /script thps4_proxim_left \{\s*SpawnScript <proxim_script>\s*\n/);
