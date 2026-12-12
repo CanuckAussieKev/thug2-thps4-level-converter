@@ -18,8 +18,9 @@
 //                      cars on their own paths: moved by their scripts) THUG2 Vehicles of their THPS4 model
 //                      (vehicle_models.ts: the model in THUG2's files, its rails and skitch hooks; the car skeleton
 //                      where THPS4's has it) - THPS4's own class, as THUGPRO keeps them (round VEH).
-//   Pedestrian         walkers (Obj_FollowPathLinked): THUG2's ped AI walking (peds_cars.ts); the others standing
-//                      THUG2 peds at their place (THUG2's ped AI, a profile like THPS4's model); animals left out.
+//   Pedestrian         THPS4's own person running its own trigger script with its Links (round C4RULES2: every
+//                      mode); one handed to THPS4's generic ped AI (CPF_PedGeneric / Ped_InitAI) THUG2's ped AI -
+//                      standing here, walking its path when it moves (thps4_walkers.ts); animals left out.
 //   Waypoint           kept (the objects' paths), ped paths as peds_cars.ts makes them.
 //   ProximNode         left out (THUG2's proximity nodes are boxes of the scene - BoundingBox - not THPS4's radius
 //                      spheres); their trigger scripts run once at the start (they swap objects in and out).
@@ -42,6 +43,7 @@ import { valueText } from "thug2-level-converter-core/lib/text.ts";
 import * as thugproKills from "thug2-thugpro-compat/thugpro_kills.ts";
 import { fixGlyphs } from "./thps4_glyphs.ts";
 import { spawnOnObjects } from "./thps4_run_on_object.ts";
+import * as thps4Walkers from "./thps4_walkers.ts";
 import { VehicleModels } from "./vehicle_models.ts";
 
 // THPS4's script files whose scripts may be brought along (the level's own files: "level"; the designers' shared
@@ -85,16 +87,59 @@ export function nodeScriptFiles(sources: readonly scriptPort.Source[], array: re
 // the translation of THPS4's TRIGGER_* types to THUG2's TriggerType arrays are script_port's (shared with THPS3, THUG1
 // and THAW: SKATER_COMPONENTS, the member table, triggerType).
 
-// MakeSkaterGoto (script_port's LEFT_OUT: goals and cutscenes send the skater into their own scripts) kept for the
-// skater scripts THUG2 has under THPS4's names - DropIn (a restart on a ramp's lip: THPS4's restarts' trigger scripts
-// drop the skater in, as THUG2's own skater script does) and StartSkating1 -, any other target left out.
+// MakeSkaterGoto (script_port's LEFT_OUT: goals and cutscenes send the skater into their own scripts) kept by one rule
+// in free skate and the career (round C4RULES2 - free skate kept it by a list of two names, DropIn and StartSkating1,
+// the career for every state THUG2 has): kept where THUG2's skater has the state, except in a restart's trigger script a
+// state that holds the skater (skaterGotoRewrite).
+// THPS4's holding states (holdingStates): its skater state script takes the pad away and never moves on - no
+// EnablePlayerInput, no goto (tricks.qb FreezeSkater, EndOfRun, goal_utilities' Skater_GoalInit, alc_LongFall's
+// FlailingFall). THPS4 lets something else send the skater on: a goal's next state, the game's restart. A restart's own
+// trigger script runs after the restart has reset the skater, so a hold there outlasts it - THPS4's skate shop's
+// restart (TRG_SS_Skater01Script) froze the skater under the shop's menu camera and its front end's menu sent him on
+// (startup.qb, MakeSkaterGoto StartSkating1 on leaving the menu), which the port hasn't: kept, the skater stayed frozen
+// at every restart of the playable shop. Every other restart script's state moves on by itself (DropIn).
 export const KEPT_IN = ["MakeSkaterGoto"];
-export const SKATER_GOTO: ReadonlySet<number> = new Set(["DropIn", "StartSkating1"].map(checksum));
-
-export function makeSkaterGoto(toks: scriptPort.Tok[]): scriptPort.Tok[] | null {
-    const target = toks[1];
-    if (toks.length !== 2 || target === undefined || target.t !== 0x16 || !SKATER_GOTO.has(target.name()!)) return null;
-    return toks;
+// (THPS4's skater commands that give the pad back or move the skater on to another state)
+export const MOVES_ON: ReadonlySet<number> = new Set(
+    ["EnablePlayerInput", "Goto", "GotoPreserveParams", "GotoRandomScript", "MakeSkaterGoto"].map(checksum),
+);
+export function holdingStates(sources: readonly scriptPort.Source[]): Set<number> {
+    const disable = checksum("DisablePlayerInput");
+    const out = new Set<number>();
+    for (const s of sources)
+        for (const [name, body] of s.scripts) {
+            const named = body.filter((t) => t.t === 0x16).map((t) => t.name()!);
+            if (named.includes(disable) && !named.some((n) => MOVES_ON.has(n))) out.add(name);
+        }
+    return out;
+}
+// The trigger scripts of `array`'s restarts.
+export function restartScripts(array: readonly qb.QbValue[], names: ReadonlyMap<number, string>): Set<number> {
+    const out = new Set<number>();
+    for (const n of array) {
+        const script = n instanceof Struct ? n.get("TriggerScript") : undefined;
+        if (script instanceof Name && nodes.classOf(n as Struct, names) === "restart") out.add(script.value);
+    }
+    return out;
+}
+// The rewrite: `thug2Scripts` THUG2's scripts, `holds` holdingStates, `restarts` restartScripts, `current` the script
+// being translated; `target` maps a state to the one it goes to (the career's renamed ones), else itself.
+export function skaterGotoRewrite(
+    thug2Scripts: ReadonlySet<number>,
+    holds: ReadonlySet<number>,
+    restarts: ReadonlySet<number>,
+    current: () => number | null,
+    target: (state: number) => number = (state) => state,
+): (toks: scriptPort.Tok[]) => scriptPort.Tok[] | null {
+    return (toks) => {
+        const state = toks[1];
+        if (state === undefined || state.t !== 0x16) return null;
+        const to = target(state.name()!);
+        if (!thug2Scripts.has(to)) return null;
+        const script = current();
+        if (holds.has(state.name()!) && script !== null && restarts.has(script)) return null;
+        return to === state.name() ? toks : [toks[0]!, scriptPort.nameTok(to, state.i), ...toks.slice(2)];
+    };
 }
 
 // What a script whose object isn't known (context none) may run on its object: everything THUG2's objects have (every
@@ -159,19 +204,13 @@ export function isCareerMode(toks: scriptPort.Tok[]): scriptPort.Tok[] | null {
     return [name("GameModeEquals"), name(IS_PORTED_CAREER)];
 }
 
-export const REWRITES = new Map([
-    [checksum("MakeSkaterGoto"), makeSkaterGoto],
-    [checksum("IsCareerMode"), isCareerMode],
-]);
+export const REWRITES = new Map([[checksum("IsCareerMode"), isCareerMode]]);
 // The made peds' trigger script (THUG2's ped AI, standing).
 export const PED_STAND = "thps4_ped_stand";
-// THPS4's peds that exist only for its career (round THPS4INTRO): College's TRG_IntroPed, the photographer who walks up
-// and explains the goals at a new career's start (THPS4 Sch.qb: TriggerScript TRG_IntroPedScript ->
-// Sch_Scripts.qb SCH_Ped_ExplainsGoals, which kills him - `Die` - outside the career, and in it once goals are won).
-// Free skate follows THPS4: he is gone - his node stays (a standing ped, so the node array's numbering, which network
-// games share, is as before) but is not created at start, and nothing creates him; the career makes him with his
-// trigger script and path (Nodes.career: a scripted ped - thps4_career.ts keeps him always, in his node's place).
-export const CAREER_ONLY_PEDS: ReadonlySet<number> = new Set(["TRG_IntroPed"].map(checksum));
+// (round C4RULES2: no ped is the career's alone any more - College's intro photographer, TRG_IntroPed, was made only in
+// the career (CAREER_ONLY_PEDS); he is made in every mode and runs his own trigger script, as every THPS4 ped with one
+// (Nodes.convert): THPS4's Sch_Scripts.qb SCH_Ped_ExplainsGoals kills him - `Die` - outside the career, IsCareerMode
+// being the ported career's flag there (isCareerMode).)
 
 // The level's own setup script (runs THPS4's setup / startup scripts): not <level>_setup - with THPS4's level names
 // (alc) that is THPS4's own setup script's name (its Levels.qb: setup_script=alc_setup), which it spawns.
@@ -316,8 +355,11 @@ export class Nodes {
     readonly gameModeObjects = new Set<number>(); // the game-mode flags (created by THUG2's game modes, not at start)
     // TP-73: the goal pick-ups THUGPRO's goal scripts name (its goals make them by name: S-K-A-T-E, C-O-M-B-O letters)
     goalObjects: ReadonlySet<number> = new Set();
-    // the career's nodes (thps4_career.ts): CAREER_ONLY_PEDS made as scripted peds
+    // the career's nodes (thps4_career.ts)
     career = false;
+    // (round C4RULES2) the scripts that hand their object to THPS4's generic ped AI (thps4_walkers.genericAiScripts): a
+    // ped whose trigger script is one is THUG2's ped AI, every other ped runs its own trigger script
+    genericAi: ReadonlySet<number> = new Set();
     // (round C4RACE) the nodes the career's race goals name as their waypoints (thps4_races.ts): objects, not path points
     raceWaypoints: ReadonlySet<number> = new Set();
     readonly counts = new Map<string, number>();
@@ -622,13 +664,20 @@ export class Nodes {
             // ped's thps4_ped_stand in its place left the officer still and the friends deaf to the skater - round
             // C4COMBO)
             // (round C4VEH: an animal THUG2 has stays THUG2's animal in the career too - its own skeleton, not a man's)
+            // (round C4RULES2: in every mode, not only the career - every THPS4 ped runs its own trigger script with its
+            // Links, except one handed to THPS4's generic ped AI (genericAi), which THUG2's ped AI is. Free skate made
+            // them standing THUG2 peds without their Links: Alcatraz's dock workers and guards stood instead of walking
+            // their beat, London's cops, College's jocks, the skate shop's pros...)
             const kind = nodes.typeOf(node, n);
             const animal = ANIMALS[kind];
             const model = node.get("model");
+            const trigger = node.get("TriggerScript");
             if (
-                this.career &&
                 !(animal && typeof model === "string" && this.assets.modelExists(model)) &&
-                (CAREER_ONLY_PEDS.has(name.value) || node.get("TriggerScript") instanceof Name)
+                // (THPS4's own animals: left out of free skate as before - round C4ANIMALS' topic)
+                (this.career || !kind.startsWith("anl_")) &&
+                trigger instanceof Name &&
+                !this.genericAi.has(trigger.value)
             )
                 return this.scriptedPed(node);
             if (animal && typeof model === "string" && this.assets.modelExists(model)) {
@@ -669,14 +718,10 @@ export class Nodes {
                 [key(n, "lod_dist2"), 201],
                 [key(n, "TriggerScript"), key(n, PED_STAND)],
             ];
+            // (THPS4's generic ped AI with NoMove ignores the node's Links - SK4_PedScript's is_moving_ped 0 -, and the
+            // walking ones are thps4_walkers' copies: THUG2's standing ped AI is given none)
             const links = checksum("Links");
             entries = entries.filter(([k]) => !(k !== null && k.value === links));
-            if (CAREER_ONLY_PEDS.has(name.value)) {
-                // (free skate: not created - CAREER_ONLY_PEDS)
-                const created = checksum("CreatedAtStart");
-                entries = entries.filter(([k, v]) => !(k === null && v instanceof Name && v.value === created));
-                this.count("career-only peds (not created)");
-            }
             return this.made(node, entries, scriptPort.NONE, false);
         }
         if (cls === "proximnode") {
@@ -710,16 +755,15 @@ export class Nodes {
         return this.leftOut(`${cls || "unknown"} nodes`);
     }
 
-    // A career-only ped (CAREER_ONLY_PEDS) as THPS4 has him: his own trigger script run on him (PED context - the path,
-    // animation and stream members), his Links to his path; no ped logic (his script moves him: NoPedLogic, as the
-    // animals). His profile / rig as a standing ped's; thps4_peds.ts then makes him THPS4's own person.
+    // A ped as THPS4 has him: his own trigger script run on him (PED context - the path, animation and stream members),
+    // his Links to his path; no ped logic (his script moves him: NoPedLogic, as the animals). His profile / rig as a standing ped's; thps4_peds.ts then makes him THPS4's own person.
     private scriptedPed(node: Struct): Struct {
         const n = this.names;
         const type = node.get("Type");
         if (!(type instanceof Name)) throw new TypeError("a pedestrian's Type is not a name");
         const chosen = profile(n.get(type.value) ?? "", this.assets);
         const rig = this.assets.rig(chosen);
-        this.count("career-only peds (scripted)");
+        this.count("peds running their own script");
         const entries: qb.Entry[] = [
             ...this.base(node, "Pedestrian"),
             [key(n, "Type"), key(n, rig.type)],
@@ -814,6 +858,22 @@ export interface ConvertOptions {
     emptyRestartScripts?: boolean;
     goalObjects?: ReadonlySet<number>; // (TP-73) goal pick-ups kept for THUGPRO's goal scripts
     killKey?: string; // (TP-76) THUGPRO's load key of the level: its kill zones (thugpro_kills.ts)
+    // (round C4RULES2) THPS4's ped animation commands kept where the objects running the script have the animations, as
+    // the career keeps them (thps4_career.ts animRewrites; thps4_levels.ts passes it): `commands` kept in,
+    // `rewrites(current, bodies, globals, triggers, nodes)` their rewrites - `current` the script being translated,
+    // `bodies` / `globals` the scripts that may be brought, `triggers` THPS4's nodes' [node, trigger script], `nodes`
+    // the level's node names. Without it they are left out (script_port LEFT_OUT) and every ped running its own script
+    // stood in its idle.
+    anims?: {
+        commands: readonly string[];
+        rewrites: (
+            current: () => number | null,
+            bodies: ReadonlyMap<number, readonly scriptPort.Tok[]>,
+            globals: ReadonlyMap<number, qb.QbValue>,
+            triggers: readonly (readonly [number, number])[],
+            nodes: ReadonlySet<number>,
+        ) => Map<number, (toks: scriptPort.Tok[]) => scriptPort.Tok[] | null>;
+    };
 }
 
 export function convert(
@@ -847,6 +907,8 @@ export function convert(
         collides,
     );
     made.goalObjects = options.goalObjects ?? new Set();
+    // (round C4RULES2: a ped runs its own trigger script unless it hands him to THPS4's generic ped AI)
+    made.genericAi = thps4Walkers.genericAiScripts([...port.sources, ...levelSources]);
     const madeKept: Struct[] = [];
     for (const node of array) {
         const replaced = node instanceof Struct ? made.convert(node) : made.leftOut(null);
@@ -869,6 +931,38 @@ export function convert(
     const allowed = new Set([...SOURCES, "level", ...nodeScriptFiles(port.sources, array)]);
     const allNames = new Set<number>();
     for (const n of array) if (n instanceof Struct && nameOf(n) !== null) allNames.add(nameOf(n)!);
+    // (round C4RULES2: the ped animation commands' rewrites - options.anims - over the scripts that may be brought)
+    let animRewrites = new Map<number, (toks: scriptPort.Tok[]) => scriptPort.Tok[] | null>();
+    if (options.anims !== undefined) {
+        const bodies = new Map<number, scriptPort.Tok[]>();
+        const globals = new Map<number, qb.QbValue>();
+        for (const s of sources) {
+            if (!allowed.has(s.label)) continue;
+            for (const [k, v] of s.scripts) bodies.set(k, v);
+            for (const [k, v] of s.globals) globals.set(k, v);
+        }
+        const triggers: [number, number][] = [];
+        for (const n of array) {
+            const name = n instanceof Struct ? nameOf(n) : null;
+            const trigger = n instanceof Struct ? n.get("TriggerScript") : undefined;
+            if (name !== null && trigger instanceof Name) triggers.push([name, trigger.value]);
+        }
+        animRewrites = options.anims.rewrites(() => tr?.translating ?? null, bodies, globals, triggers, allNames);
+    }
+    const rewrites = new Map([
+        ...REWRITES,
+        [
+            checksum("MakeSkaterGoto"),
+            skaterGotoRewrite(
+                port.thug2.scripts,
+                holdingStates(port.sources),
+                restartScripts(array, names),
+                () => tr?.translating ?? null,
+            ),
+        ],
+        ...animRewrites,
+    ]);
+    const keptIn = [...KEPT_IN, ...(options.anims?.commands ?? [])];
     // geometry nodes the converted scene has no sector for (script_port's undrawn: Visible / Kill... of them crash)
     const undrawn = new Set<number>();
     for (const n of array) {
@@ -934,8 +1028,8 @@ export function convert(
                 leftOut: options.leftOut ?? [],
                 objects,
                 full: true,
-                rewrites: REWRITES,
-                keptIn: KEPT_IN,
+                rewrites,
+                keptIn,
                 components: { [scriptPort.NONE]: anyRunner(port.thug2) },
             },
         );

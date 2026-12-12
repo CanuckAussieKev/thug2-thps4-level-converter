@@ -416,6 +416,53 @@ export function redirectMadeAgain(
     return added;
 }
 
+// (round C4RULES2) The ped animation commands of the level's scripts as the career keeps them (thps4_career.ts
+// animRewrites): kept where every object known to run the script is THPS4's own person (or an animal THUG2 has) with the
+// animations it names; run by objects not known, kept when what it names is THPS4's people's animations. The level
+// loads the animations they name (animScripts' `more`: levelAnimNames). Free skate left them all out (script_port
+// LEFT_OUT) when its peds stood as THUG2's ped AI; running their own scripts, they would stand in their idle.
+export function freeSkateAnims(
+    peds: thps4Peds.Thps4Peds,
+    array: readonly qb.QbValue[],
+    names: ReadonlyMap<number, string>,
+    level: string,
+    thug2Dir: string,
+): NonNullable<thps4Scripts.ConvertOptions["anims"]> {
+    const sourceNodes = new Map<number, Struct>();
+    for (const n of array) {
+        const v = n instanceof Struct ? n.get("Name") : undefined;
+        if (v instanceof Name && !sourceNodes.has(v.value)) sourceNodes.set(v.value, n as Struct);
+    }
+    const anims = (node: number): ReadonlySet<number> | null | undefined => {
+        const source = sourceNodes.get(node);
+        if (source === undefined) return undefined;
+        const animal = thps4Scripts.animalAnims(thug2Dir, source, names);
+        return animal ?? thps4Peds.nodeAnims(peds, source, level);
+    };
+    const personAnim = (anim: number): boolean => peds.catalogueOf(false).has(anim) || peds.catalogueOf(true).has(anim);
+    const text = (n: number): string => names.get(n) ?? `#${n.toString(16).padStart(8, "0")}`;
+    return {
+        commands: thps4Career.ANIM_COMMANDS,
+        rewrites: (current, bodies, globals, triggers, nodeNames) =>
+            thps4Career.animRewrites(
+                current,
+                thps4Career.scriptRunners(bodies, globals, triggers, new Map(), new Set(), nodeNames),
+                anims,
+                text,
+                new Map(),
+                personAnim,
+            ),
+    };
+}
+
+// The names the brought scripts name (THUG2 code): for the animations the level loads (animScripts' `more`).
+export function levelAnimNames(scripts: ReadonlyMap<number, Uint8Array>): number[] {
+    const out = new Set<number>();
+    for (const code of scripts.values())
+        for (const [t, p] of scriptPort.plainTokens(code)) if (t === 0x16) out.add(scriptPort.u32(p));
+    return [...out].sort((a, b) => a - b);
+}
+
 // The animation sets (load_level_anims' scripts, `sets`, in their order) a network game needs for the level's peds: those
 // the peds a network game may make name (AnimName, Extra_Anims) - every ped is THPS4's own person, network games
 // included (the user's decision, round NETPEDS). THUG2 loads none of a level's sets in a network game: load_level runs
@@ -876,15 +923,24 @@ export function cmdConvert(args: Args): void {
         let moving: Struct[] = [];
         let movingScripts = new Map<string, string>();
         if (pedsCarsWanted(base)) {
-            // (THPS4's animals - Zoo's penguins, Carnival's pigs... - walk their paths too: not as people. Nor the
-            // career-only peds: College's intro photographer walks his path by his own trigger script, which kills
-            // him outside the career - made a walker, he walked in free skate and his ped-AI script, under his
-            // trigger script's name, took the place of THPS4's in the career - round C4TPOSE)
+            // (THPS4's animals - Zoo's penguins, Carnival's pigs... - walk their paths too: not as people. Round C4RULES2:
+            // nor any ped whose trigger script isn't THPS4's generic ped AI - he runs his own script, his walk and his
+            // vert runs too (thps4_scripts.ts Nodes): THUG2's ped AI stands in only for THPS4's generic ped. peds_cars
+            // made THUG2 walkers of the peds whose script follows a path - the skate shop's passers-by, College's
+            // intro photographer (who was then left out of free skate by name, CAREER_ONLY_PEDS) - and THUG2 skaters /
+            // standing skateboarders of the skate shop's pros, whose THPS4 script (sK4_PedSkaterAI.qb
+            // Skateshop_PedProTest) and path spawn scripts then never ran)
+            const genericAi = thps4Walkers.genericAiScripts(
+                [files.qb, ...globSuffix(folder, "_scripts.qb")].map(
+                    (p) => new scriptPort.Source(fixGlyphs(fs.readFileSync(p)), "level"),
+                ),
+            );
             const people = array.map((n) => {
                 if (!(n instanceof Struct)) return n;
-                const name = n.get("Name");
-                const careerOnly = name instanceof Name && thps4Scripts.CAREER_ONLY_PEDS.has(name.value);
-                return careerOnly || nodes.typeOf(n, names).startsWith("anl_") ? new Struct([]) : n;
+                if (nodes.classOf(n, names) !== "pedestrian") return n;
+                const trigger = n.get("TriggerScript");
+                const handed = trigger instanceof Name && genericAi.has(trigger.value);
+                return !handed || nodes.typeOf(n, names).startsWith("anl_") ? new Struct([]) : n;
             });
             let movingStats: pedsCars.PedsCarsStats;
             [moving, movingScripts, movingStats] = pedsCars.convert(
@@ -967,6 +1023,11 @@ export function cmdConvert(args: Args): void {
                     // (TP-73: the pick-ups THUGPRO's goal scripts name)
                     ...(tpGoalNodes !== null ? { goalObjects: tpGoalNodes } : {}),
                     killKey: load, // (TP-76)
+                    // (round C4RULES2: the ped animation commands kept as the career keeps them - the peds run their
+                    // own scripts in free skate too)
+                    ...(peds !== null && peds.unusable === null
+                        ? { anims: freeSkateAnims(peds, array, names, base, args.thug2) }
+                        : {}),
                 },
             );
             ({ converted, kills, scripts: brought, text: extraText, hasSetup } = result);
@@ -1144,7 +1205,9 @@ export function cmdConvert(args: Args): void {
             }
             animals.sort();
         }
-        const [ownText, ownLoads] = own === null ? ["", []] : thps4Peds.animScripts(peds!, own);
+        // (round C4RULES2: and every animation the level's scripts name - its peds run their own scripts)
+        const [ownText, ownLoads] =
+            own === null ? ["", []] : thps4Peds.animScripts(peds!, own, levelAnimNames(brought));
         const animsText =
             rigs.human || animals.length
                 ? ownText + pedRigs.loadLevelAnimsNs(rigs.female > 0, [...animals, ...ownLoads])
@@ -1311,7 +1374,10 @@ export function cmdConvert(args: Args): void {
                 // lists, its goal peds' scripts: one a set hasn't plays THPS4's `default`, its bind pose - and the
                 // level's .qb is written again with them)
                 if (own !== null && careerResult.animNames.length) {
-                    const [careerOwnText] = thps4Peds.animScripts(peds!, own, careerResult.animNames);
+                    const [careerOwnText] = thps4Peds.animScripts(peds!, own, [
+                        ...levelAnimNames(brought),
+                        ...careerResult.animNames,
+                    ]);
                     if (careerOwnText !== ownText) {
                         if (!text.includes(ownText)) throw new FormatError(`${name}: the animation scripts not found`);
                         text = text.replace(ownText, () => careerOwnText);

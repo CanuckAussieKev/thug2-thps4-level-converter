@@ -27,7 +27,7 @@ import {
     setPortChanges,
     skyName,
 } from "./thps4_levels.ts";
-import { GAME_MODE_NAMES, isEmptyScript, makeSkaterGoto, Nodes, setupName } from "./thps4_scripts.ts";
+import { GAME_MODE_NAMES, isEmptyScript, Nodes, setupName, skaterGotoRewrite } from "./thps4_scripts.ts";
 import { findModelFile, thug2ModelName } from "./vehicle_models.ts";
 
 test("levels take THPS4's own names; the skate shop stays prefixed, its load script the profile's", () => {
@@ -59,12 +59,25 @@ test("only THUG2's game-mode flag names are kept", () => {
 
 const name = (text: string): Tok => new Tok(0x16, pack("<I", qb.checksum(text)), 0);
 
-test("MakeSkaterGoto keeps DropIn / StartSkating1 only", () => {
+test("MakeSkaterGoto: kept where THUG2 has the state, a holding state not in a restart's script (round C4RULES2)", () => {
+    const c = qb.checksum;
+    const thug2 = new Set(["DropIn", "FreezeSkater", "OnGroundAi"].map(c));
+    let current: number | null = c("TRG_Restart01Script");
+    const goto = skaterGotoRewrite(
+        thug2,
+        new Set([c("FreezeSkater")]),
+        new Set([c("TRG_Restart01Script")]),
+        () => current,
+    );
     const dropIn = [name("MakeSkaterGoto"), name("DropIn")];
-    assert.equal(makeSkaterGoto(dropIn), dropIn);
-    assert.ok(makeSkaterGoto([name("MakeSkaterGoto"), name("StartSkating1")]));
-    assert.equal(makeSkaterGoto([name("MakeSkaterGoto"), name("FreezeSkater")]), null);
-    assert.equal(makeSkaterGoto([name("MakeSkaterGoto"), name("DropIn"), name("x")]), null);
+    assert.equal(goto(dropIn), dropIn);
+    assert.equal(goto([name("MakeSkaterGoto"), name("FreezeSkater")]), null);
+    assert.equal(goto([name("MakeSkaterGoto"), name("Spasmodic")]), null);
+    current = c("TRG_ElevatorScript");
+    const freeze = [name("MakeSkaterGoto"), name("FreezeSkater")];
+    assert.equal(goto(freeze), freeze);
+    const params = [name("MakeSkaterGoto"), name("DropIn"), name("x")];
+    assert.equal(goto(params), params);
 });
 
 test("isEmptyScript: a script with only its name", () => {

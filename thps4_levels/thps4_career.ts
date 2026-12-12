@@ -39,6 +39,7 @@ import { spawnOnObjects } from "./thps4_run_on_object.ts";
 import * as thps4Scripts from "./thps4_scripts.ts";
 import * as thps4Stats from "./thps4_stats.ts";
 import * as thps4Voice from "./thps4_voice.ts";
+import * as thps4Walkers from "./thps4_walkers.ts";
 import * as vehicleModels from "./vehicle_models.ts";
 
 export const PREFIX = "thps4_";
@@ -128,10 +129,15 @@ export const careerMode: Rewrite = (toks) =>
 // A MakeSkaterGoto to a THPS4 skater script the career brings under its prefix (`renamed`: THPS4's name -> the career's)
 // whose name THUG2's skater has goes to THUG2's: the same state of the same skater (round C4RULES: a rule - it was a
 // list of one name, Skater_GoalInit).
+// (round C4RULES2: the free-skate port's rule - thps4_scripts.ts skaterGotoRewrite: a holding state left out of a
+// restart's trigger script; `holds` / `restarts` / `current` as there)
 export function careerRewrites(
     thug2Scripts: ReadonlySet<number>,
     wrappers: Iterable<number>,
     renamed: ReadonlyMap<number, number> = new Map(),
+    holds: ReadonlySet<number> = new Set(),
+    restarts: ReadonlySet<number> = new Set(),
+    current: () => number | null = () => null,
 ): Map<number, Rewrite> {
     // (round C4GOALUI: THPS4's pro_anims.qb brings its own Skater_GoalInit - the skater's hold while a goal's intro plays -
     // under the career's prefix, so `MakeSkaterGoto Skater_GoalInit` named a script THUG2 hasn't under that name and was
@@ -139,15 +145,10 @@ export function careerRewrites(
     // state - it plays the same idle, with the pad off - so the goto goes to it)
     const own = new Map<number, number>();
     for (const [from, to] of renamed) if (from !== to && thug2Scripts.has(from)) own.set(to, from);
-    const goto: Rewrite = (toks) => {
-        const target = toks[1];
-        if (target === undefined || target.t !== 0x16) return null;
-        const mine = own.get(target.name()!);
-        if (mine !== undefined && thug2Scripts.has(mine)) {
-            return [toks[0]!, scriptPort.nameTok(mine, target.i), ...toks.slice(2)];
-        }
-        return thug2Scripts.has(target.name()!) ? toks : null;
-    };
+    const goto = thps4Scripts.skaterGotoRewrite(thug2Scripts, holds, restarts, current, (state) => {
+        const mine = own.get(state);
+        return mine !== undefined && thug2Scripts.has(mine) ? mine : state;
+    });
     // (the goal's clock: THPS4's engine shows the time left of the first active goal with a time limit - every goal
     // without unlimited_time -, THUG2's only of one with show_goal_timer (GoalManager::update_time_display, the
     // Objective's shows_clock); THPS4's goals have none, so the clock never showed in the ported career. Given here,
@@ -930,34 +931,36 @@ export function levelHandOffs(
     return [...out].sort((a, b) => a - b);
 }
 
-// The level's peds the free-skate port made standing (TriggerScript thps4_ped_stand) whose THPS4 node has a trigger
-// script of its own - College's tennis players (TRG_Ped_Playa05Script -> Sch_TP_Player1: THPS4's idle animation, the
-// runs to the ball), its basketball players, its jocks (round C4GOALS). In the career they are made as the career's
-// scripted peds (thps4_scripts.ts scriptedPed: THPS4's trigger script run on them, no ped AI) under their own names, so
-// the career's copy replaces the level's standing one (PortedCareer_AddNodes: a career node of a level node's name
-// takes its place) - as THPS3's goal peds' (round CAREER3c). Animals are left as they are (no THPS4 animation set).
-// `runsOwn`: whether a trigger script calls a script the career brings.
-export function standingPeds(
+// The level's peds running their own THPS4 trigger script (the free-skate level's node carries THPS4's TriggerScript:
+// thps4_scripts.ts Nodes, every ped not handed to THPS4's generic ped AI - round C4RULES2, every mode). In the career
+// they are made as the career's scripted peds under their own names, so the career's copy replaces the level's
+// (PortedCareer_AddNodes: a career node of a level node's name takes its place), and their scripts are translated
+// again for the career (its goal commands, streams and speech boxes - the free-skate translation leaves those out):
+// College's tennis players, basketball players, jocks, its intro photographer. Before, free skate made these peds
+// standing THUG2 peds (thps4_ped_stand) and the career took the ones whose script called a script the career brings
+// (runsOwn); College's intro photographer was the career's by name (CAREER_ONLY_PEDS). Animals are left as they are.
+// `genericAi`: the scripts handing their ped to THPS4's generic ped AI (thps4_walkers.genericAiScripts) - a walker
+// thps4_walkers made runs THUG2's ped AI under THPS4's trigger script's name.
+export function ownScriptPeds(
     converted: readonly Struct[],
     array: readonly qb.QbValue[],
     names: ReadonlyMap<number, string>,
-    runsOwn: (trigger: number) => boolean,
+    genericAi: ReadonlySet<number> = new Set(),
 ): Set<number> {
-    const stand = checksum(thps4Scripts.PED_STAND);
-    const standing = new Set<number>();
+    const runs = new Map<number, number>();
     for (const n of converted) {
         const name = n.get("Name");
         const script = n.get("TriggerScript");
-        if (name instanceof Name && script instanceof Name && script.value === stand) standing.add(name.value);
+        if (name instanceof Name && script instanceof Name && nodes.classOf(n, names) === "pedestrian")
+            runs.set(name.value, script.value);
     }
     const out = new Set<number>();
     for (const n of array) {
         if (!(n instanceof Struct) || nodes.classOf(n, names) !== "pedestrian") continue;
         const name = n.get("Name");
         const trigger = n.get("TriggerScript");
-        if (!(name instanceof Name) || !standing.has(name.value) || !(trigger instanceof Name)) continue;
-        if (!runsOwn(trigger.value)) continue;
-        if (nodes.typeOf(n, names).startsWith("anl_")) continue;
+        if (!(name instanceof Name) || !(trigger instanceof Name) || runs.get(name.value) !== trigger.value) continue;
+        if (genericAi.has(trigger.value) || nodes.typeOf(n, names).startsWith("anl_")) continue;
         out.add(name.value);
     }
     return out;
@@ -1098,7 +1101,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         port.assets,
         input.vehicleModels ?? new Map(),
     );
-    made.career = true; // (CAREER_ONLY_PEDS: College's intro photographer)
+    made.career = true;
     const gameObjects = new Set<number>();
     for (const n of array) {
         if (n instanceof Struct && nodes.classOf(n, names) === "gameobject" && n.get("Name") instanceof Name)
@@ -1108,29 +1111,15 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     made.raceWaypoints = thps4Races.raceWaypointIds(sources); // (round C4RACE)
     const candidates = new Map<number, Struct>(); // name -> made node
     const sourceIndex = new Map<number, number>(); // name -> index in THPS4's array
-    // (the scripts the career may bring, for standingPeds: a trigger script that only calls THPS4's generic ped AI -
-    // sk4_pedscripts.qb CPF_PedGeneric, not brought - leaves the ped standing as the level has him)
     // (round C4RULES: and the files defining a script the level's nodes name - thps4_scripts.nodeScriptFiles)
     const nodeFiles = thps4Scripts.nodeScriptFiles(sources, array);
-    const careerBodies = new Map<number, scriptPort.Tok[]>();
-    for (const s of sources)
-        if (
-            s.label === "level" ||
-            CAREER_FILE.test(s.label) ||
-            thps4Scripts.SOURCES.includes(s.label) ||
-            nodeFiles.has(s.label)
-        )
-            for (const [k, v] of s.scripts) careerBodies.set(k, v);
-    const runsOwn = (trigger: number): boolean =>
-        (careerBodies.get(trigger) ?? []).some(
-            (t) => t.t === 0x16 && t.name() !== trigger && careerBodies.has(t.name()!),
-        );
-    const ambient = standingPeds(input.converted, array, names, runsOwn);
-    if (ambient.size) report.push(`the level's standing peds run THPS4's own scripts: ${ambient.size}`);
+    // (round C4RULES2: a ped runs his own trigger script unless it hands him to THPS4's generic ped AI)
+    made.genericAi = thps4Walkers.genericAiScripts(sources);
+    const ambient = ownScriptPeds(input.converted, array, names, made.genericAi);
+    if (ambient.size) report.push(`the level's peds running THPS4's own scripts, the career's copies: ${ambient.size}`);
     for (const [name, i] of byName) {
-        // (the intro ped: in his node's place; and the level's standing peds with THPS4 scripts of their own -
-        // standingPeds)
-        if (levelNames.has(name) && !thps4Scripts.CAREER_ONLY_PEDS.has(name) && !ambient.has(name)) continue;
+        // (the level's peds running THPS4 scripts of their own: the career's copies in their place - ownScriptPeds)
+        if (levelNames.has(name) && !ambient.has(name)) continue;
         const node = array[i] as Struct;
         if (!NODE_CLASSES_KEPT.has(nodes.classOf(node, names))) continue;
         const c = made.convert(node);
@@ -1165,7 +1154,14 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
             if (type !== null && /^thps4_AddGoal_/i.test(names.get(name) ?? "")) wrapperTypes.set(name, type);
         }
     }
-    const rewrites = careerRewrites(port.thug2.scripts, wrapperTypes.keys(), map);
+    const rewrites = careerRewrites(
+        port.thug2.scripts,
+        wrapperTypes.keys(),
+        map,
+        thps4Scripts.holdingStates(port.sources),
+        thps4Scripts.restartScripts(array, names),
+        () => translator?.translating ?? null,
+    );
     // (round C4GOALS: the win line - THPS4's endgoal line, else a random Success line: thps4_voice.ts)
     const [winStream, winRewrite] = thps4Voice.winStreamRewrite(level);
     rewrites.set(winStream, winRewrite);
@@ -1343,7 +1339,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         return true;
     };
     for (const [node, script, context] of made.triggers) {
-        if (thps4Scripts.CAREER_ONLY_PEDS.has(node) && candidates.has(node)) addRoot(script, context);
+        if (ambient.has(node) && candidates.has(node)) addRoot(script, context);
     }
     // (round C4GOALS: THPS4's pause menu items' scripts - thps4_pause.ts)
     for (const text of thps4Pause.PAUSE_SCRIPTS) {
@@ -1498,6 +1494,14 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     // cart's stops, alc_Race2_Arrived*) and every level script those reach are the career's own - the career's copy
     // replaces the level's in the career only (loaded after it).
     const retranslated = new Set<number>();
+    // (round C4RULES2: the level's peds the career makes again - ownScriptPeds - run the career's translation of their
+    // scripts, not the free-skate level's: their trigger scripts and every level script those reach)
+    for (const name of ambient) {
+        const trigger = (array[byName.get(name)!] as Struct).get("TriggerScript");
+        if (!(trigger instanceof Name) || !candidates.has(name)) continue;
+        for (const s of [trigger.value, ...reachOf(trigger.value)])
+            if (input.levelScripts.has(s) && bodies.has(s) && provided.delete(s)) retranslated.add(s);
+    }
     const worldNodes = new Set<number>();
     const levelAtStart = (name: number): boolean => {
         const o = objects.get(name);
@@ -1575,9 +1579,9 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
             const text = (names.get(name) ?? "").toLowerCase();
             const created = [...translator!.createdPrefixes, ...geoPrefixes.goal, ...passed, ...iconPrefix];
             if (named.has(name) || created.some((p) => text.startsWith(p))) todo.push(name);
-            // (the career's own peds - College's intro photographer: run by his trigger script, named by no goal - and
-            // the level's standing peds with scripts of their own)
-            else if (thps4Scripts.CAREER_ONLY_PEDS.has(name) || ambient.has(name)) todo.push(name);
+            // (the level's peds running scripts of their own - College's intro photographer: run by his trigger
+            // script, named by no goal - ownScriptPeds)
+            else if (ambient.has(name)) todo.push(name);
             // (round C4VEH: and the nodes THPS4 creates at the start whose own script talks to the career's nodes - its
             // trigger script, or what it calls or hands on, names a kept one: Alcatraz's three seagulls, scared off the
             // awning, set the tour's counter's flags - tpo_Race2_SeagullCounter. No goal names or creates them, so they

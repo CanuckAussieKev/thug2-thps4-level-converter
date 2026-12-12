@@ -18,6 +18,7 @@
 import * as pedsCars from "thug2-level-converter-core/level_port/peds_cars.ts";
 import type * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { checksum, type Entry, Name, Struct } from "thug2-level-converter-core/level_port/qb.ts";
+import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 import { Float } from "thug2-level-converter-core/lib/numbers.ts";
 
 // THPS4's generic ped AI's entry scripts (sk4_PedScripts.qb), lower case.
@@ -29,6 +30,25 @@ export const GENERIC_AI: ReadonlySet<string> = new Set([
 ]);
 // The flag that keeps a generic ped standing (SetTags is_moving_ped=0).
 export const NO_MOVE = "nomove";
+
+// (round C4RULES2) The scripts of `sources` that hand their object to THPS4's generic ped AI: a statement of theirs
+// calls GENERIC_AI. A ped whose trigger script is one is THUG2's ped AI (Ped_InitAI - the engine's generic ped, standing
+// or, with a path, walking: addGenericWalkers); every other ped runs its own THPS4 trigger script (thps4_scripts.ts
+// Nodes, scriptedPed) in every mode.
+export function genericAiScripts(sources: readonly scriptPort.Source[]): Set<number> {
+    const generic = new Set([...GENERIC_AI].map(checksum));
+    const out = new Set<number>();
+    for (const s of sources)
+        for (const [name, body] of s.scripts)
+            if (
+                body.some(
+                    (t, k) =>
+                        t.t === 0x16 && generic.has(t.name()!) && (k === 0 || scriptPort.EOL.includes(body[k - 1]!.t)),
+                )
+            )
+                out.add(name);
+    return out;
+}
 
 // Whether THPS4's ped node walks by its generic ped AI: created at the start, a trigger script (in `scriptQbs`) one of
 // whose statements calls GENERIC_AI without NoMove, and Links.
