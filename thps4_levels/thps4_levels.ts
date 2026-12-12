@@ -1548,12 +1548,35 @@ export function cmdConvert(args: Args): void {
                 for (const [k, v] of voices.streams) voiceStreams.set(k, v);
                 careerResult.report.push(voices.report);
                 const winText = thps4Voice.winStreamScript(name, voices.randomWin);
+                // (round LONDONCRASH: the career's nodes get the components their scripts need as the level's do -
+                // PC-THPS4-12 / -13 above. A career node of a level node's name replaces that node in the career
+                // (PortedCareer_AddNodes), so the copy must carry them itself: London's garage peds lost the level's
+                // UseModelLights and Lon_GarageLighting read through the missing lights as the career loaded London.
+                // Their scripts as the career runs them: the career's own in place of the level's of the same name.)
+                let careerText = careerResult.text;
+                const careerScripts = new Map<number, Uint8Array>([...brought, ...careerResult.scripts]);
+                if (portChange("model_lights", base)) {
+                    const [litText, careerLit] = nodes.useModelLights(careerText, careerScripts, thug2Scripts);
+                    careerText = litText;
+                    if (careerLit)
+                        careerResult.report.push(
+                            `${careerLit} career node(s) given model lights (UseModelLights: their scripts set them)`,
+                        );
+                }
+                if (portChange("support_streams", base)) {
+                    const [streamedText, careerStreamed] = nodes.supportStreams(
+                        careerText,
+                        careerScripts,
+                        thug2Scripts,
+                    );
+                    careerText = streamedText;
+                    if (careerStreamed)
+                        careerResult.report.push(
+                            `${careerStreamed} career node(s) given a stream component (SupportStreams: their scripts play streams)`,
+                        );
+                }
                 // (and THPS4's pause menu items: thps4_pause.ts)
-                common.nsCompile(
-                    args.ns,
-                    careerResult.text + camerasText + winText + careerResult.pauseText,
-                    careerPath,
-                );
+                common.nsCompile(args.ns, careerText + camerasText + winText + careerResult.pauseText, careerPath);
                 for (const c of careerResult.streams) careerStreams.add(c);
                 fs.writeFileSync(
                     careerPath,
