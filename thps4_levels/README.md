@@ -62,8 +62,10 @@ back - they must come out byte-identical - and parses every THPS4 level file.
   by scripts (trams, rides, trains, cranes, cars on their own paths...) stay THUG2 Vehicles of their THPS4 models
   (`vehicle_models.ts`: `<staging>\models\thps4\<THPS4's path>` - the model's scene with its bones and hierarchy,
   textures, collision and the rails / skitch hooks of its node array, as THUG2's own models of THPS4's vehicles are
-  made; the car skeleton where THPS4's node names it), copied into the overlay by make_menu_level; peds that don't
-  walk stand as THUG2 peds; goals, goal objects, particles and proximity nodes left out. THPS4's animals (every ped
+  made; the car skeleton where THPS4's node names it), copied into the overlay by make_menu_level; every ped runs
+  his own THPS4 trigger script with his Links (THPS4's own person; the skate shop's pros their Skateshop_PedProTest)
+  except one THPS4 hands to its generic ped AI (CPF_PedGeneric / Ped_InitAI / SK4_PedScript), who is THUG2's ped AI -
+  standing, or walking his path (below); goals, goal objects and particles left out. THPS4's animals (every ped
   on a THPS4 skeleton other than its people's - the zoo's, the farm's, the pigeons and seagulls, the seals and shark,
   Kona's BMX bike) are themselves in free skate and the career (`thps4_animals.ts`): THPS4's model, its skeleton
   (`<staging>\skeletons\THPS4_<name>.ske.xbx`, the rest pose its `default` animation's first frame) and its animation
@@ -72,12 +74,8 @@ back - they must come out byte-identical - and parses every THPS4 level file.
 - Peds and cars (every level: `PEDS_CARS` in thps4_levels.ts; `thug2-level-converter-core/level_port/peds_cars.ts`): made again
   as THUG2's own, run by THUG2's scripts, added after the converted nodes. The cars (Car_Generic01 in THPS4) keep
   their model when THUG2 has it (`Data\models\veh\...`, else a sedan) and drive the same waypoints with THUG2's
-  Car_Generic01; the people walking by (THPS4's Obj_FollowPathLinked peds) walk their paths with THUG2's ped AI
-  (Ped_InitAI, PedAI walk waypoints, random_male_profile); the pros on the halfpipe (Skateshop_PedProTest's two lines)
-  that THUG2 has (Burnquist, Koston, Margera, Mullen, Hawk: PedPro_<name>) skate it with THUG2's ped AI (the two lines
-  one loop, each lip a Vert_Flip, as THUG2's LA vert skaters) from their places on the deck; the other pros' places
-  get random skateboarders standing there. `make_menu_level.ts` copies them into the front end too (seen after SKATE
-  NOW).
+  Car_Generic01; the generic-AI people walking by walk their paths with THUG2's ped AI (Ped_InitAI, PedAI walk
+  waypoints, `thps4_walkers.ts`). `make_menu_level.ts` copies them into the front end too (seen after SKATE NOW).
 - Level structure: THPS4's name, sky and lighting (from its Levels.qb); no music, no goals.
 - The career (`thps4_career.ts`, unless `--no-career`): each level's `<level>_career.qb`, loaded only in THUG2's ported
   career - THPS4's goals, the nodes they use, and THPS4's camera animations of the level (`thps4_cameras.ts`: the goals'
