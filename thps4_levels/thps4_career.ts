@@ -1183,8 +1183,11 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     // (round SPECIALTRICK: THPS4's trick structures THUG2 hasn't as the same trick, under PREFIX - thps4_goal_tricks.ts)
     const thps4Tricks = goalTricks.trickStructures(sources);
     const trickMap = goalTricks.trickRenames(thps4Tricks, port.thug2, names, PREFIX, input.taken, TAKEN_SUFFIX);
-    for (const [k, v] of trickMap) if (!map.has(k)) map.set(k, v);
     for (const s of sources) renamedSource(s, map);
+    // (round GOALTRICKS: each reference by its role - a trick the goal gives under its career name, a trick it looks up
+    // in the player's key map THUG2's of the name - thps4_goal_tricks.ts resolvedTrick)
+    const trickSet = new Set(thps4Tricks.keys());
+    for (const s of sources) goalTricks.resolveTrickRefs(s, trickSet, trickMap, port.thug2.globals);
     // (round C4PEDANIM: THPS4's RunScriptOnObject spawns the script on the object - thps4_run_on_object.ts)
     const onObjects = spawnOnObjects(sources);
     names.set(checksum("Obj_SpawnScript"), "Obj_SpawnScript");
@@ -1999,6 +2002,29 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         ],
         broughtTricks,
         thug2.globals,
+    );
+    // (round GOALTRICKS: and by role - every reference in the career's scripts and the globals it writes, trick
+    // structures' own values aside)
+    const careerTrickNames = new Map<number, number>([...trickSet].map((t) => [t, t]));
+    for (const [from, to] of trickMap) careerTrickNames.set(to, from);
+    const roleRefs: { trick: number; role: goalTricks.TrickRole; name: number }[] = [];
+    const refNames = new Set(careerTrickNames.keys());
+    for (const code of out.values())
+        for (const r of goalTricks.codeTrickRefs(goalTricks.codeToks(code), refNames))
+            roleRefs.push({ trick: careerTrickNames.get(r.trick)!, role: goalTricks.roleOf(r.key), name: r.trick });
+    for (const g of globals) {
+        const value = tr.globals.get(g)!;
+        if (goalTricks.isTrickStructure(value)) continue;
+        for (const r of goalTricks.valueTrickRefs(value, refNames))
+            roleRefs.push({ trick: careerTrickNames.get(r.trick)!, role: goalTricks.roleOf(r.key), name: r.trick });
+    }
+    const roleAudit = goalTricks.auditRoles(roleRefs, thug2.globals);
+    report.push(
+        `goal trick references: given ${roleAudit.awardThug2} THUG2's, ${roleAudit.awardBrought} brought; looked up in the key map ${roleAudit.keymapThug2} THUG2's, ${roleAudit.keymapBrought} brought, ${roleAudit.unmappable} unmappable${
+            roleAudit.keymapUnmappable.size
+                ? ` (THUG2 has no trick of the name: ${[...roleAudit.keymapUnmappable].map(nameText).join(", ")})`
+                : ""
+        }`,
     );
     report.push(
         `goal tricks: ${trickAudit.thug2.length} THUG2's (the same trick), ${trickAudit.brought.length} brought, ${trickAudit.missing.length} missing${

@@ -1,18 +1,24 @@
 import * as assert from "node:assert/strict";
 import { test } from "node:test";
 import { checksum, Local, Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
-import type * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
+import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 import {
+    auditRoles,
     auditTricks,
+    codeTrickRefs,
     isTrickStructure,
     localGlobalsNs,
     localNs,
     prefixScripts,
+    resolvedTrick,
+    resolveTrickRefs,
+    roleOf,
     sameTrick,
     streamNames,
     templateScripts,
     trickNames,
     trickRenames,
+    valueTrickRefs,
     withPrefix,
 } from "./thps4_goal_tricks.ts";
 
@@ -190,4 +196,147 @@ test("auditTricks: every trick named is THUG2's, brought or missing", () => {
         new Set([a]),
     );
     assert.deepEqual(audit, { thug2: [a], brought: [bRenamed], missing: [checksum("thps4_Trick_Nowhere")] });
+});
+
+// (round GOALTRICKS) Script code as tokens: a name, = (0x07), [ (0x05), ] (0x06), { (0x03), } (0x04), a line (0x01).
+const code = (...parts: (string | number)[]): scriptPort.Tok[] =>
+    parts.map((p, i) =>
+        typeof p === "string" ? scriptPort.nameTok(checksum(p), i) : new scriptPort.Tok(p, Buffer.alloc(0), i),
+    );
+
+test("codeTrickRefs: each trick reference with the key it is passed under", () => {
+    const tricks = new Set(["Trick_FSShoveIt", "Trick_Kickflip", "Trick_Darkslide"].map(checksum));
+    // AddGoal_Race2 { trick_name=Trick_Darkslide required_tricks=[Trick_FSShoveIt Trick_Kickflip] }
+    // GetKeyComboArrayFromTrickArray tricks=[Trick_FSShoveIt]   Trick_Kickflip=1 (a key: not a reference)
+    const body = code(
+        "AddGoal_Race2",
+        0x03,
+        "trick_name",
+        0x07,
+        "Trick_Darkslide",
+        "required_tricks",
+        0x07,
+        0x05,
+        0x01,
+        "Trick_FSShoveIt",
+        0x01,
+        "Trick_Kickflip",
+        0x06,
+        0x04,
+        0x01,
+        "GetKeyComboArrayFromTrickArray",
+        "tricks",
+        0x07,
+        0x05,
+        "Trick_FSShoveIt",
+        0x06,
+        "Trick_Kickflip",
+        0x07,
+        "one",
+    );
+    const refs = codeTrickRefs(body, tricks).map((r) => [r.index, r.trick, r.key]);
+    assert.deepEqual(refs, [
+        [4, checksum("Trick_Darkslide"), checksum("trick_name")],
+        [9, checksum("Trick_FSShoveIt"), checksum("required_tricks")],
+        [11, checksum("Trick_Kickflip"), checksum("required_tricks")],
+        [19, checksum("Trick_FSShoveIt"), checksum("tricks")],
+    ]);
+    assert.equal(roleOf(checksum("Trick_Name")), "award"); // (checksums ignore case)
+    assert.equal(roleOf(checksum("required_tricks")), "keymap");
+    assert.equal(roleOf(null), "keymap");
+});
+
+test("resolvedTrick: a given trick under its career name, a looked-up one THUG2's where THUG2 has one", () => {
+    const shove = checksum("Trick_FSShoveIt"); // (THUG2 has another FS Shove-It)
+    const dark = checksum("Trick_Darkslide"); // (THUG2 has none)
+    const map = new Map([
+        [shove, checksum("thps4_Trick_FSShoveIt")],
+        [dark, checksum("thps4_Trick_Darkslide")],
+    ]);
+    const thug2 = new Set([shove]);
+    assert.equal(resolvedTrick(shove, "keymap", map, thug2), shove);
+    assert.equal(resolvedTrick(shove, "award", map, thug2), checksum("thps4_Trick_FSShoveIt"));
+    assert.equal(resolvedTrick(dark, "award", map, thug2), checksum("thps4_Trick_Darkslide"));
+    assert.equal(resolvedTrick(dark, "keymap", map, thug2), checksum("thps4_Trick_Darkslide")); // (unmappable)
+    assert.equal(resolvedTrick(checksum("Trick_Kickflip"), "keymap", map, thug2), checksum("Trick_Kickflip"));
+});
+
+test("resolveTrickRefs: scripts and globals by role; trick structures under their career names, whole", () => {
+    const shove = checksum("Trick_FSShoveIt");
+    const nollie = checksum("NollieFSShoveIt");
+    const map = new Map([
+        [shove, checksum("thps4_Trick_FSShoveIt")],
+        [nollie, checksum("thps4_NollieFSShoveIt")],
+    ]);
+    const source = {
+        scripts: new Map([
+            [
+                checksum("goals"),
+                code(
+                    "AddGoal_Special",
+                    "trick_name",
+                    0x07,
+                    "Trick_FSShoveIt",
+                    "required_tricks",
+                    0x07,
+                    0x05,
+                    "Trick_FSShoveIt",
+                    0x06,
+                ),
+            ],
+        ]),
+        globals: new Map<number, QbValue>([
+            [
+                shove,
+                st([
+                    ["Scr", n("FlipTrick")],
+                    ["Params", st([["Nollie", n("NollieFSShoveIt")]])],
+                ]),
+            ],
+            [
+                checksum("goal_params"),
+                st([
+                    ["required_tricks", [n("Trick_FSShoveIt")]],
+                    ["trick_name", n("Trick_FSShoveIt")],
+                ]),
+            ],
+        ]),
+    } as unknown as scriptPort.Source;
+    resolveTrickRefs(source, new Set([shove, nollie]), map, new Set([shove, nollie]));
+    const body = source.scripts.get(checksum("goals"))!;
+    assert.equal(body[3]!.name(), checksum("thps4_Trick_FSShoveIt")); // (given)
+    assert.equal(body[7]!.name(), shove); // (looked up: THUG2's)
+    assert.equal(source.globals.has(shove), false);
+    const brought = source.globals.get(checksum("thps4_Trick_FSShoveIt")) as Struct;
+    assert.deepEqual(valueTrickRefs(brought, new Set([checksum("thps4_NollieFSShoveIt")])).length, 1);
+    const params = source.globals.get(checksum("goal_params")) as Struct;
+    assert.deepEqual(
+        valueTrickRefs(params, new Set([shove, checksum("thps4_Trick_FSShoveIt")])).map((r) => [r.trick, r.key]),
+        [
+            [shove, checksum("required_tricks")],
+            [checksum("thps4_Trick_FSShoveIt"), checksum("trick_name")],
+        ],
+    );
+});
+
+test("auditRoles: given / looked up, THUG2's, brought or unmappable", () => {
+    const shove = checksum("Trick_FSShoveIt");
+    const rowley = checksum("Trick_RowleyDarkSlide");
+    const audit = auditRoles(
+        [
+            { trick: shove, role: "keymap", name: shove },
+            { trick: shove, role: "keymap", name: checksum("thps4_Trick_FSShoveIt") },
+            { trick: shove, role: "award", name: checksum("thps4_Trick_FSShoveIt") },
+            { trick: rowley, role: "keymap", name: checksum("thps4_Trick_RowleyDarkSlide") },
+        ],
+        new Set([shove]),
+    );
+    assert.deepEqual(audit, {
+        awardThug2: 0,
+        awardBrought: 1,
+        keymapThug2: 1,
+        keymapBrought: 1,
+        keymapUnmappable: new Set([rowley]),
+        unmappable: 1,
+    });
 });
