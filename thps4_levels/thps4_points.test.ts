@@ -9,6 +9,8 @@ import type { Thps4LevelInfo } from "./thps4_career.ts";
 import {
     editGoalUtilities,
     GET_FLAG,
+    GET_GOAL_TOTAL,
+    goalTotalEdits,
     HUD_SCRIPTS,
     levelTable,
     MENU_LOCK_ONLY,
@@ -197,4 +199,56 @@ test("the pro pairing's lookups are left out, the rest of the script kept (round
     const named = kept.filter((t) => t.t === 0x16).map((t) => t.name());
     assert.deepEqual(named, ["FormatText", "pro_name_checksum", "GotParam", "last_name_test"].map(checksum));
     assert.equal(pairingEdits([nm("GotParam"), eol()]), null);
+});
+
+test("got all goals: the count THPS4 compares and says is the career's total (round GOALFLOW)", () => {
+    const source = new Source(Buffer.alloc(0), "goal_utilities.qb");
+    const op = (t: number): Tok => new Tok(t, Buffer.alloc(0), 0);
+    const int = (v: number): Tok => {
+        const b = Buffer.alloc(4);
+        b.writeInt32LE(v, 0);
+        return new Tok(0x17, b, 0);
+    };
+    const str = (text: string): Tok => new Tok(0x1b, Buffer.from(`${text}\0`, "latin1"), 0);
+    // goal_give_rewards: `GoalManager_GetNumberOfGoalPoints total` / `if (<goal_points> = 190)` / `goal_got_all_goals`
+    const rewards = [
+        nm("GoalManager_GetNumberOfGoalPoints"),
+        nm("total"),
+        eol(),
+        op(0x25),
+        op(0x0e),
+        op(0x2d),
+        nm("goal_points"),
+        op(0x07),
+        int(190),
+        op(0x0f),
+        eol(),
+        nm("thps4_goal_got_all_goals"),
+        eol(),
+        op(0x28),
+        eol(),
+    ];
+    const text = "Incredible! You beat all 190 goals in the game!";
+    const got = [op(0x2d), nm("text"), op(0x07), str(text), eol(), nm("create_dialog_box"), eol()];
+    source.scripts.set(checksum("thps4_goal_got_all_goals"), got);
+    const names = new Map<number, string>();
+    assert.equal(goalTotalEdits(source, rewards, names), 2);
+    // (the total fetched before the guard, compared in place of 190)
+    const ifAt = rewards.findIndex((t) => t.t === 0x25);
+    assert.equal(rewards[ifAt - 2]!.name(), checksum(GET_GOAL_TOTAL));
+    const compared = rewards.slice(ifAt + 1, ifAt + 8);
+    assert.deepEqual(
+        compared.map((t) => t.t),
+        [0x0e, 0x2d, 0x16, 0x07, 0x2d, 0x16, 0x0f],
+    );
+    assert.equal(compared[5]!.name(), checksum("goal_total"));
+    // (the text: FormatText with the total)
+    assert.equal(got[0]!.name(), checksum(GET_GOAL_TOTAL));
+    assert.equal(got[2]!.name(), checksum("FormatText"));
+    const formatted = got.find((t) => t.t === 0x1b)!.p.toString("latin1");
+    assert.equal(formatted, "Incredible! You beat all %n goals in the game!\0");
+    // (a script without the goal points command, and a number elsewhere, are left alone)
+    const other = [op(0x2d), nm("goal_points"), op(0x07), int(190)];
+    assert.equal(goalTotalEdits(source, other, names), 0);
+    assert.equal(other.length, 4);
 });
