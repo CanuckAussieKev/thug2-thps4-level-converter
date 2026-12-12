@@ -66,13 +66,21 @@ function withoutExtension(p: string): string {
 // A file of `dir` named `name` (case ignored), or else the one whose name `name` begins with, the longest: THPS4's
 // install has some long names cut short (Levels\Cnv\Veh_CnvBigCoaster_Body2\Veh_CnvBigCoaster_Body2mdl.da, ...Head2
 // and Levels\Lon\Veh_ElephantTruck_Wheel - 29 characters of 30), the files the game names in full.
+// (round C4RULES: cut anywhere past the install's limit - DISC_NAME_LIMIT characters -, not only the extension's last two:
+// anims\Ped_Ranger\Ped_Ranger_DriveEasyFromDriveM is Ped_Ranger_DriveEasyFromDriveManicska.dat, the tram drivers'
+// (Alcatraz's alc_TramDriver, Zoo's Zoo_TramDriver) Obj_CycleAnim of it was left out, the animation not found)
+export const DISC_NAME_LIMIT = 29;
 export function findModelFile(dir: string, name: string): string | null {
     const wanted = name.toLowerCase();
     let best: string | null = null;
     for (const e of fs.readdirSync(dir)) {
         const have = e.toLowerCase();
         if (have === wanted) return path.join(dir, e);
-        if (wanted.startsWith(have) && have.length >= wanted.length - 2 && (best === null || e.length > best.length))
+        if (
+            wanted.startsWith(have) &&
+            (have.length >= wanted.length - 2 || have.length >= DISC_NAME_LIMIT) &&
+            (best === null || e.length > best.length)
+        )
             best = e;
     }
     return best === null ? null : path.join(dir, best);

@@ -367,6 +367,55 @@ export function addThugproGoalNodes(
     return added;
 }
 
+// (round C4RULES) The links of the converted nodes (`converted`: Links as indices of the final array) to the waypoints
+// peds_cars / thps4_walkers made again after them (`moving`, its Links already offset by converted.length): THPS4's node
+// (`array`, by Name) links a node no longer in `converted` - left out there, made again in `moving` -, so the link goes to
+// the copy. One waypoint line THPS4's cars and walkers share is made again for the walker, and nodes.convertNodes then
+// dropped every other node's link to it: Hoffman's cars TRG_Car01-08 (whose script waits before calling
+// Car_Generic01, so peds_cars doesn't make them) and College's TRG_Car_Random_South01/03/04/05 (created later by the car
+// generator) stood without a path. Returns how many links were added.
+export function redirectMadeAgain(
+    converted: readonly Struct[],
+    moving: readonly Struct[],
+    array: readonly qb.QbValue[],
+): number {
+    const nameOf = (n: qb.QbValue | undefined): number | null => {
+        const v = n instanceof Struct ? n.get("Name") : undefined;
+        return v instanceof Name ? v.value : null;
+    };
+    const there = new Set<number>();
+    for (const n of converted) if (nameOf(n) !== null) there.add(nameOf(n)!);
+    const copies = new Map<number, number>();
+    moving.forEach((n, i) => {
+        const v = nameOf(n);
+        if (v !== null && !there.has(v) && !copies.has(v)) copies.set(v, converted.length + i);
+    });
+    const sources = new Map<number, Struct>();
+    for (const n of array) if (nameOf(n) !== null && !sources.has(nameOf(n)!)) sources.set(nameOf(n)!, n as Struct);
+    const linksKey = qb.checksum("Links");
+    let added = 0;
+    for (const node of converted) {
+        const name = nameOf(node);
+        const source = name === null ? undefined : sources.get(name);
+        const links = source?.get("Links");
+        if (!Array.isArray(links)) continue;
+        const wanted = links.flatMap((i) => {
+            const target = typeof i === "number" ? nameOf(array[i]) : null;
+            const copy = target === null ? undefined : copies.get(target);
+            return copy === undefined ? [] : [copy];
+        });
+        if (!wanted.length) continue;
+        const at = node.entries.findIndex(([k]) => k !== null && k.value === linksKey);
+        const have = at >= 0 && Array.isArray(node.entries[at]![1]) ? (node.entries[at]![1] as qb.QbValue[]) : [];
+        const fresh = wanted.filter((w) => !have.includes(w));
+        if (!fresh.length) continue;
+        if (at >= 0) node.entries[at] = [node.entries[at]![0], [...have, ...fresh]];
+        else node.entries.push([new Name(linksKey), fresh]);
+        added += fresh.length;
+    }
+    return added;
+}
+
 // The animation sets (load_level_anims' scripts, `sets`, in their order) a network game needs for the level's peds: those
 // the peds a network game may make name (AnimName, Extra_Anims) - every ped is THPS4's own person, network games
 // included (the user's decision, round NETPEDS). THUG2 loads none of a level's sets in a network game: load_level runs
@@ -1113,6 +1162,9 @@ export function cmdConvert(args: Args): void {
         const netAnimsText =
             netAnims === null ? "" : `script ${netAnims} {\n${netSets.map((a) => `    ${a} \n`).join("")}}\n`;
         pedsCars.offsetLinks(moving, converted.length);
+        const redirected = redirectMadeAgain(converted, moving, array);
+        if (redirected)
+            report.push(`  links to waypoints the peds and cars made again moved onto the copy: ${redirected}`);
         const asPos = positionAsPos([...converted, ...moving], names, base); // (TP-62)
         if (asPos) report.push(`  TP-62: ${asPos} nodes' Position written as Pos`);
         let text = nodes.nodeArrayNs(`${name}_NodeArray`, [...converted, ...moving], names, kills);

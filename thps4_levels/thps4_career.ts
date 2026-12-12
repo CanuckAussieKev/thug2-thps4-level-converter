@@ -125,15 +125,20 @@ export const careerMode: Rewrite = (toks) =>
 // The career's statement rewrites: MakeSkaterGoto kept for the skater scripts THUG2 has (SkaterInit - goal_start's reset
 // of the skater -, DropIn...), any other target left out; a goal wrapper's call with pro_specific_challenge left out,
 // one without unlimited_time given show_goal_timer.
-// THPS4 scripts (pro_anims.qb) that THUG2's skater has under the same name, as the same state: a MakeSkaterGoto to them
-// goes to THUG2's.
-export const GOTO_THUG2_OWN: readonly string[] = ["Skater_GoalInit"];
-export function careerRewrites(thug2Scripts: ReadonlySet<number>, wrappers: Iterable<number>): Map<number, Rewrite> {
+// A MakeSkaterGoto to a THPS4 skater script the career brings under its prefix (`renamed`: THPS4's name -> the career's)
+// whose name THUG2's skater has goes to THUG2's: the same state of the same skater (round C4RULES: a rule - it was a
+// list of one name, Skater_GoalInit).
+export function careerRewrites(
+    thug2Scripts: ReadonlySet<number>,
+    wrappers: Iterable<number>,
+    renamed: ReadonlyMap<number, number> = new Map(),
+): Map<number, Rewrite> {
     // (round C4GOALUI: THPS4's pro_anims.qb brings its own Skater_GoalInit - the skater's hold while a goal's intro plays -
     // under the career's prefix, so `MakeSkaterGoto Skater_GoalInit` named a script THUG2 hasn't under that name and was
     // left out: the skater stood free through every goal's dialog, walking about. THUG2's Skater_GoalInit is the same
     // state - it plays the same idle, with the pad off - so the goto goes to it)
-    const own = new Map(GOTO_THUG2_OWN.map((n) => [checksum(PREFIX + n), checksum(n)]));
+    const own = new Map<number, number>();
+    for (const [from, to] of renamed) if (from !== to && thug2Scripts.has(from)) own.set(to, from);
     const goto: Rewrite = (toks) => {
         const target = toks[1];
         if (target === undefined || target.t !== 0x16) return null;
@@ -235,11 +240,8 @@ export const SCREEN_ELEMENT = scriptPort.addContext(
 // object hasn't; the game now reports that and goes on (src/script_qb/cscript_exec.cpp invoke_method_by_name), and with
 // no object at all a member does nothing - so THPS4's own command is kept and runs on whatever runs the script, as in
 // THPS4. Scripts with a known object keep that object's rule.
-export function anyRunner(thug2: Pick<scriptPort.Thug2, "members">): Set<string> {
-    const out = new Set<string>(scriptPort.COMPONENT_NAMES);
-    for (const who of thug2.members.values()) for (const w of who) out.add(w);
-    return out;
-}
+// (round C4RULES: the free-skate port's rule too - thps4_scripts.ts, where it is defined now)
+export const anyRunner = thps4Scripts.anyRunner;
 
 // Who runs the scripts the statements of `bodies` hand to something else: a screen element - `style=<script>`,
 // `RunScriptOnScreenElement id=.. <script>` -, an object - `RunScriptOnObject id=.. <script>` (the goals' pros and
@@ -1108,9 +1110,16 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     const sourceIndex = new Map<number, number>(); // name -> index in THPS4's array
     // (the scripts the career may bring, for standingPeds: a trigger script that only calls THPS4's generic ped AI -
     // sk4_pedscripts.qb CPF_PedGeneric, not brought - leaves the ped standing as the level has him)
+    // (round C4RULES: and the files defining a script the level's nodes name - thps4_scripts.nodeScriptFiles)
+    const nodeFiles = thps4Scripts.nodeScriptFiles(sources, array);
     const careerBodies = new Map<number, scriptPort.Tok[]>();
     for (const s of sources)
-        if (s.label === "level" || CAREER_FILE.test(s.label) || thps4Scripts.SOURCES.includes(s.label))
+        if (
+            s.label === "level" ||
+            CAREER_FILE.test(s.label) ||
+            thps4Scripts.SOURCES.includes(s.label) ||
+            nodeFiles.has(s.label)
+        )
             for (const [k, v] of s.scripts) careerBodies.set(k, v);
     const runsOwn = (trigger: number): boolean =>
         (careerBodies.get(trigger) ?? []).some(
@@ -1145,7 +1154,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     for (const [k, v] of made.objects) if (candidates.has(k)) objects.set(k, v);
     objects.set(checksum("Skater"), [scriptPort.SKATER, true]);
     const translatable = (label: string): boolean =>
-        label === "level" || CAREER_FILE.test(label) || thps4Scripts.SOURCES.includes(label);
+        label === "level" || CAREER_FILE.test(label) || thps4Scripts.SOURCES.includes(label) || nodeFiles.has(label);
     const nodeNames = new Set([...levelNames, ...candidates.keys()]);
     // the goal wrappers (a goal file's thps4_AddGoal_* calling GoalManager_CreateGoalName) and their goal types
     const wrapperTypes = new Map<number, string>();
@@ -1156,7 +1165,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
             if (type !== null && /^thps4_AddGoal_/i.test(names.get(name) ?? "")) wrapperTypes.set(name, type);
         }
     }
-    const rewrites = careerRewrites(port.thug2.scripts, wrapperTypes.keys());
+    const rewrites = careerRewrites(port.thug2.scripts, wrapperTypes.keys(), map);
     // (round C4GOALS: the win line - THPS4's endgoal line, else a random Success line: thps4_voice.ts)
     const [winStream, winRewrite] = thps4Voice.winStreamRewrite(level);
     rewrites.set(winStream, winRewrite);
@@ -1499,15 +1508,11 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         const own = Array.isArray(o) ? o[0] : scriptPort.NONE;
         return own === scriptPort.NONE && nodeClass.get(name) === "pedestrian" ? scriptPort.PED : own;
     };
+    // (round C4RULES: a path goes through any linked node - Obj_FollowPathLinked follows every link -, not only waypoints)
     const waypointLinks = (node: Struct): number[] => {
         const links = node.get("Links");
         if (!Array.isArray(links)) return [];
-        return links.filter(
-            (v): v is number =>
-                typeof v === "number" &&
-                array[v] instanceof Struct &&
-                nodes.classOf(array[v] as Struct, names) === "waypoint",
-        );
+        return links.filter((v): v is number => typeof v === "number" && array[v] instanceof Struct);
     };
     const careerWorld = (named: ReadonlySet<number>): boolean => {
         const before = worldNodes.size;
@@ -1625,6 +1630,8 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     // the nodes written: Links as names
     const careerNodes: Struct[] = [];
     const linksKey = checksum("Links");
+    const available = (script: number): boolean =>
+        out.has(script) || thug2.scripts.has(script) || input.levelScripts.has(script);
     for (const name of [...kept].sort((a, b) => sourceIndex.get(a)! - sourceIndex.get(b)!)) {
         const node = candidates.get(name)!;
         const entries = node.entries.map(([k, v]): qb.Entry => {
@@ -1638,30 +1645,26 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         });
         const script = node.get("TriggerScript");
         // (a SpawnObjScript nothing brought or THUG2 has is taken off with its params, as the free-skate port does)
+        // (round C4RULES: one test for every script key - the career's own, THUG2's, or the level's: the free-skate
+        // level's translation, which the career loads with it. A waypoint's spawn script the level already had was
+        // taken off: College's TRG_Ped_Playa_Nav90 lost Car_HeightCheck)
         const spawn = node.get(pathSpawns.SPAWN_SCRIPT);
         const spawnGone =
-            spawn instanceof Name && !out.has(spawn.value) && !thug2.scripts.has(spawn.value)
+            spawn instanceof Name && !available(spawn.value)
                 ? new Set([pathSpawns.SPAWN_SCRIPT, pathSpawns.SPAWN_PARAMS].map(checksum))
                 : new Set<number>();
         const filtered = entries.filter(
             ([k, v]) =>
                 !(k !== null && spawnGone.has(k.value)) &&
                 !(k !== null && k.value === linksKey && Array.isArray(v) && v.length === 0) &&
-                !(
-                    k !== null &&
-                    k.value === checksum("TriggerScript") &&
-                    v instanceof Name &&
-                    !out.has(v.value) &&
-                    !thug2.scripts.has(v.value) &&
-                    !input.levelScripts.has(v.value)
-                ),
+                !(k !== null && k.value === checksum("TriggerScript") && v instanceof Name && !available(v.value)),
         );
         // (a node made with its script run on it - a Vehicle's, a level object's - carries it as THPS4's did: the made
         // node's entries name it only for the peds; College's Viper took off on its own script - round C4COMBO)
         const trigger = made.triggers.find(([node]) => node === name);
         // (round C4VEH: a bouncy object's CollideScript nothing brought is taken off with its params)
         const collide = node.get("CollideScript");
-        if (collide instanceof Name && !out.has(collide.value) && !thug2.scripts.has(collide.value)) {
+        if (collide instanceof Name && !available(collide.value)) {
             const gone = new Set(["CollideScript", "CallbackParams"].map(checksum));
             const rest = filtered.filter(([k]) => k === null || !gone.has(k.value));
             filtered.length = 0;

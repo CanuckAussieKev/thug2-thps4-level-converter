@@ -37,7 +37,7 @@ import { checksum, Name, Struct, Vector } from "thug2-level-converter-core/level
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 import { findCaseless, resolveInstall } from "thug2-level-converter-core/lib/install.ts";
 import { truthy } from "thug2-level-converter-core/lib/json.ts";
-import { parseIntStrict } from "thug2-level-converter-core/lib/numbers.ts";
+import { Float, parseIntStrict } from "thug2-level-converter-core/lib/numbers.ts";
 import { valueText } from "thug2-level-converter-core/lib/text.ts";
 import * as thugproKills from "thug2-thugpro-compat/thugpro_kills.ts";
 import { fixGlyphs } from "./thps4_glyphs.ts";
@@ -56,6 +56,28 @@ export const SOURCES = [
     "js_scripts.qb",
     "sk4_scripts.qb",
 ];
+// (round C4RULES) The node keys naming a script THPS4 runs on the node's object or on what arrives at it.
+export const NODE_SCRIPT_KEYS: readonly string[] = [
+    "TriggerScript",
+    "SpawnObjScript",
+    "CollideScript",
+    "SwitchObjScript",
+];
+// Besides SOURCES, the THPS4 script files that define a script the level's own nodes name (NODE_SCRIPT_KEYS): the
+// level's data hands that script to its objects, wherever THPS4 keeps it - the skate shop's pro path's waypoints spawn
+// Skateshop_PedProRotateUp, which is in sK4_PedSkaterAI.qb (the peds' files are otherwise THPS4's game, not the
+// level's), and it was taken off for lack of a script.
+export function nodeScriptFiles(sources: readonly scriptPort.Source[], array: readonly qb.QbValue[]): Set<string> {
+    const keys = new Set(NODE_SCRIPT_KEYS.map(checksum));
+    const named = new Set<number>();
+    for (const n of array) {
+        if (!(n instanceof Struct)) continue;
+        for (const [k, v] of n.entries) if (k !== null && keys.has(k.value) && v instanceof Name) named.add(v.value);
+    }
+    const out = new Set<string>();
+    for (const s of sources) for (const name of s.scripts.keys()) if (named.has(name)) out.add(s.label);
+    return out;
+}
 // THPS4's commands left out although THUG2 has them (besides script_port.LEFT_OUT) - goals, the skater's career,
 // cameras, THPS4's panels: a port change (PC-THPS4-8), its list in thug2-thugpro-compat/thugpro/thps4_levels.json port_changes, given
 // to convert() as options.leftOut by thps4_levels.ts.
@@ -74,6 +96,47 @@ export function makeSkaterGoto(toks: scriptPort.Tok[]): scriptPort.Tok[] | null 
     if (toks.length !== 2 || target === undefined || target.t !== 0x16 || !SKATER_GOTO.has(target.name()!)) return null;
     return toks;
 }
+
+// What a script whose object isn't known (context none) may run on its object: everything THUG2's objects have (every
+// component and object kind a member names) - thps4_career.ts's comment has the history (round C4HIT). THUG2 crashed on
+// a member whose component the object hasn't; the game now reports that and goes on (src/script_qb/cscript_exec.cpp
+// invoke_method_by_name), and with no object at all a member does nothing - so THPS4's own command is kept and runs on
+// whatever runs the script, as in THPS4. (Round C4RULES: free skate too - San Francisco's SF2_Wife_Checking /
+// SF2_Wife_Reacting lost their Obj_FlagSet / Obj_ClearFlag there.)
+export function anyRunner(thug2: Pick<scriptPort.Thug2, "members">): Set<string> {
+    const out = new Set<string>(scriptPort.COMPONENT_NAMES);
+    for (const who of thug2.members.values()) for (const w of who) out.add(w);
+    return out;
+}
+
+// (round C4RULES) THPS4's proximity nodes (Class=ProximNode, radius in inches; THPS4's engine runs the node's trigger script
+// with Inside when the camera comes within the radius, and without when it leaves) made a ghost object watching the
+// skater with THUG2's object proximity (Obj_SetInnerRadius / Obj_SetOuterRadius in feet, the ObjectInRadius /
+// ObjectOutofRadius exceptions - src/engine/objects/object_proximity.cpp: each fires every frame while it holds, so one
+// radius is armed at a time). THUG2's proximity is the skater's distance, THPS4's the camera's - the camera follows the
+// skater. Each node's watcher (proximWatcher) starts it outside; the level's setup script has run the script once
+// without Inside at the start, as before.
+export const PROXIM_OUTSIDE = "thps4_proxim_outside";
+export const PROXIM_SCRIPTS = `script ${PROXIM_OUTSIDE} {
+    Obj_ClearExceptions
+    Obj_SetOuterRadius 0
+    Obj_SetInnerRadius <radius>
+    Obj_SetException ex=ObjectInRadius scr=thps4_proxim_inside params={ radius=<radius> proxim_script=<proxim_script> }
+}
+script thps4_proxim_inside {
+    Obj_ClearExceptions
+    Obj_SetInnerRadius 0
+    Obj_SetOuterRadius <radius>
+    Obj_SetException ex=ObjectOutofRadius scr=thps4_proxim_left params={ radius=<radius> proxim_script=<proxim_script> }
+    SpawnScript <proxim_script> params={ Inside }
+}
+script thps4_proxim_left {
+    SpawnScript <proxim_script>
+    ${PROXIM_OUTSIDE} radius=<radius> proxim_script=<proxim_script>
+}
+`;
+export const proximWatcher = (node: string): string => `thps4_proxim_${node}`;
+const fmtFeet = (feet: number): string => (Number.isInteger(feet) ? `${feet}.0` : `${feet}`);
 
 // A translated script (THUG2 code: script header, statements, end) with no statement left.
 export function isEmptyScript(code: Uint8Array): boolean {
@@ -248,6 +311,8 @@ export class Nodes {
     readonly collideScripts: [number, number][] = [];
     readonly objects = new Map<number, [scriptPort.Context, boolean]>(); // node name -> (context, created at start)
     readonly proximScripts: number[] = [];
+    // (round C4RULES) the proximity nodes' watchers: [node name, the watcher script's name, THPS4's script, radius in feet]
+    readonly proximWatchers: [number, string, number, number][] = [];
     readonly gameModeObjects = new Set<number>(); // the game-mode flags (created by THUG2's game modes, not at start)
     // TP-73: the goal pick-ups THUGPRO's goal scripts name (its goals make them by name: S-K-A-T-E, C-O-M-B-O letters)
     goalObjects: ReadonlySet<number> = new Set();
@@ -287,16 +352,16 @@ export class Nodes {
         return new Struct([[key(this.names, "Class"), key(this.names, "LeftOut")]]);
     }
 
+    // (round C4RULES: every link THPS4's node has - to any node; nodes.convertNodes then drops the ones to nodes the
+    // port doesn't make, and thps4_levels.ts moves the ones to waypoints peds_cars made again onto the new copy
+    // (redirectMadeAgain). Only links to waypoints were kept: an object's path through another object's node broke -
+    // Carnival's Mad Hatter teacups follow a ring of waypoint, teacup, waypoint, teacup... (Obj_FollowPathLinked goes
+    // through any linked node), and each cup stopped at its first waypoint)
     private links(node: Struct): number[] {
         const links = node.get("Links");
         if (!Array.isArray(links)) return [];
         const out = links.filter(
-            (v): v is number =>
-                isInt(v) &&
-                0 <= v &&
-                v < this.array.length &&
-                this.array[v] instanceof Struct &&
-                nodes.classOf(this.array[v] as Struct, this.names) === "waypoint",
+            (v): v is number => isInt(v) && 0 <= v && v < this.array.length && this.array[v] instanceof Struct,
         );
         return [...new Set(out)];
     }
@@ -345,12 +410,13 @@ export class Nodes {
     // skater knocks it: Alcatraz's tour counts its three kegs so (alc_Race2_HitBottle) - with its params, the last
     // non-empty CollideScriptParams (THPS4's nodes repeat the key), as THUG2's CallbackParams: THUG2's rigid body runs
     // CollideScript with them (rigidbody_component.cpp, as THUG2's Australia's tables, AU_Table_Knock). The career takes
-    // it off again when the script isn't brought (thps4_career.ts). Free skate: left out, as before.
+    // it off again when the script isn't brought (thps4_career.ts). Round C4RULES: free skate the same (convert() takes it
+    // off when not brought) - it was left out there, the level's own knock scripts lost.
     private collideEntries(node: Struct): qb.Entry[] {
         const n = this.names;
         const script = node.get("CollideScript");
         const name = node.get("Name");
-        if (!this.career || !(script instanceof Name) || !(name instanceof Name)) return [];
+        if (!(script instanceof Name) || !(name instanceof Name)) return [];
         this.collideScripts.push([name.value, script.value]);
         const params = node.entries
             .filter(([k, v]) => k !== null && k.value === checksum("CollideScriptParams") && v instanceof Struct)
@@ -616,7 +682,30 @@ export class Nodes {
         if (cls === "proximnode") {
             const script = node.get("TriggerScript");
             if (script instanceof Name) this.proximScripts.push(script.value);
-            return this.leftOut("proximity nodes");
+            // (round C4RULES: a watcher at the node - PROXIM_SCRIPTS - runs THPS4's script when the skater comes within
+            // the node's radius, with Inside, and when he leaves it again, without: THPS4's proximity nodes create the
+            // objects near them - Carnival's Mad Hatter teacups, the Zoo's penguins, San Francisco's ocean sounds -,
+            // stop the cranes, hide the geometry out of sight. Run only once at the start, outside, they never did)
+            const radius = node.get("radius");
+            const feet = typeof radius === "number" ? radius / 12 : radius instanceof Float ? radius.value / 12 : 0;
+            if (!(script instanceof Name) || !(feet > 0)) return this.leftOut("proximity nodes");
+            this.count("proximity nodes (watchers)");
+            const watcher = proximWatcher(qb.nameText(name.value, n));
+            this.proximWatchers.push([name.value, watcher, script.value, feet]);
+            return this.made(
+                node,
+                [
+                    ...this.base(node, "GameObject"),
+                    [key(n, "Type"), key(n, "Ghost")],
+                    [null, key(n, "NeverSuspend")],
+                    [key(n, "model"), "none"],
+                    [key(n, "lod_dist1"), 400],
+                    [key(n, "lod_dist2"), 401],
+                    [key(n, "TriggerScript"), key(n, watcher)],
+                ],
+                scriptPort.OBJECT,
+                false,
+            );
         }
         return this.leftOut(`${cls || "unknown"} nodes`);
     }
@@ -777,7 +866,7 @@ export function convert(
     spawnOnObjects(sources);
     names.set(checksum("Obj_SpawnScript"), "Obj_SpawnScript");
     for (const n of ["GameModeEquals", IS_PORTED_CAREER]) names.set(checksum(n), n); // (isCareerMode's)
-    const allowed = new Set([...SOURCES, "level"]);
+    const allowed = new Set([...SOURCES, "level", ...nodeScriptFiles(port.sources, array)]);
     const allNames = new Set<number>();
     for (const n of array) if (n instanceof Struct && nameOf(n) !== null) allNames.add(nameOf(n)!);
     // geometry nodes the converted scene has no sector for (script_port's undrawn: Visible / Kill... of them crash)
@@ -828,7 +917,10 @@ export function convert(
             }
         }
         objects.set(checksum("Skater"), [scriptPort.SKATER, true]);
-        provided = new Set([...kills.keys(), ...["LoadTerrain", PED_STAND].map(checksum)]);
+        provided = new Set([
+            ...kills.keys(),
+            ...["LoadTerrain", PED_STAND, ...made.proximWatchers.map(([, w]) => w)].map(checksum),
+        ]);
         const translator = new scriptPort.Translator(
             sources,
             port.thug2,
@@ -844,6 +936,7 @@ export function convert(
                 full: true,
                 rewrites: REWRITES,
                 keptIn: KEPT_IN,
+                components: { [scriptPort.NONE]: anyRunner(port.thug2) },
             },
         );
         tr = translator;
@@ -857,6 +950,9 @@ export function convert(
         for (const plan of spawnPlans) roots.push(...plan.roots);
         for (const [nodeName, script, context] of made.triggers)
             if (!never.has(nodeName)) roots.push([script, context]);
+        // (round C4RULES: the bouncy objects' CollideScript in free skate too - collideEntries)
+        for (const [nodeName, script] of made.collideScripts)
+            if (!never.has(nodeName)) roots.push([script, scriptPort.BOUNCY]);
         starts = [];
         for (const k of ["setup_script", "startup_script"]) {
             const value = struct?.get(k);
@@ -969,6 +1065,14 @@ export function convert(
             dropped += 1;
         }
     }
+    // (a CollideScript nothing brought is taken off with its params, as the career does)
+    for (const node of converted) {
+        const script = node.get("CollideScript");
+        if (script instanceof Name && !available(script.value)) {
+            node.remove("CollideScript");
+            node.remove("CallbackParams");
+        }
+    }
     const byName = new Map<number, Struct>();
     for (const n of converted) if (nameOf(n) !== null) byName.set(nameOf(n)!, n);
     const trigger = checksum("TriggerScript");
@@ -980,6 +1084,13 @@ export function convert(
     }
     const run = [...new Set(starts)].filter((s) => out.has(s));
     let text = translator.globalsNs() + PED_SCRIPTS;
+    const watchers = made.proximWatchers.filter(([node, , script]) => out.has(script) && byName.has(node));
+    if (watchers.length) text += PROXIM_SCRIPTS;
+    for (const [, watcher, script, feet] of watchers)
+        text += `script ${watcher} {\n    ${PROXIM_OUTSIDE} radius=${fmtFeet(feet)} proxim_script=${qb.nameText(script, names)} \n}\n`;
+    // (THPS4's script not brought: the watcher goes)
+    for (const [node] of made.proximWatchers)
+        if (!watchers.some(([n]) => n === node)) byName.get(node)?.remove("TriggerScript");
     if (run.length) {
         text += `script ${setupName(level)} {\n${run.map((s) => `    SpawnScript ${qb.nameText(s, names)} \n`).join("")}}\n`;
     }
