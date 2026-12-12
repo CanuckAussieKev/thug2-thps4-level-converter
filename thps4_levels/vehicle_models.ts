@@ -26,10 +26,12 @@ import * as geometry from "thug2-level-converter-core/level_port/geometry.ts";
 import * as nodes from "thug2-level-converter-core/level_port/nodes.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { checksum, Name, Struct } from "thug2-level-converter-core/level_port/qb.ts";
+import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 import * as tex from "thug2-level-converter-core/level_port/tex.ts";
 import * as thug2Col from "thug2-level-converter-core/level_port/thug2_col.ts";
 import * as thug2Scene from "thug2-level-converter-core/level_port/thug2_scene.ts";
 import { findPath, resolveInstall } from "thug2-level-converter-core/lib/install.ts";
+import { hex8 } from "thug2-level-converter-core/lib/text.ts";
 import * as thps4 from "./thps4.ts";
 
 // The folder under the overlay's models (and the node's model path's first part).
@@ -40,6 +42,7 @@ export interface Model {
     textures: tex.TexFile;
     col: thps4.ColFile | null;
     nodeArray: qb.QbFile | null; // the model's .qb (its node array: rails, object hooks...)
+    qbData?: Buffer; // that file's bytes (its scripts: modelScripts)
     boned: boolean; // sectors on bones (THPS4's cars and trams: the car skeleton's shadow, body and wheels)
 }
 
@@ -91,6 +94,13 @@ export class VehicleModels {
     readonly modelsDir: string;
     private readonly cache = new Map<string, Model | null>();
 
+    // (round FLOATGOAL) The model's scripts its nodes hand the skater (modelScripts) - a new Source each time: a
+    // translation edits its sources (thps4_run_on_object.ts, the career's renames); null: none.
+    scripts(file: string, fix: (data: Buffer) => Buffer): ModelScripts | null {
+        const model = this.model(file);
+        return model === null ? null : modelScripts(model, file, fix);
+    }
+
     constructor(thps4Dir: string) {
         this.modelsDir = path.join(resolveInstall(thps4Dir, "thps4"), "data", "models");
     }
@@ -108,11 +118,13 @@ export class VehicleModels {
                 const scene = thps4.readScene(fs.readFileSync(mdl), mdl);
                 const colFile = findModelFile(dir, `${stem}col.dat`);
                 const qbFile = findModelFile(dir, `${stem}.qb`);
+                const qbData = qbFile === null ? undefined : fs.readFileSync(qbFile);
                 found = {
                     scene,
                     textures: tex.readTex(fs.readFileSync(texFile), texFile),
                     col: colFile === null ? null : thps4.readCol(fs.readFileSync(colFile), colFile),
-                    nodeArray: qbFile === null ? null : new qb.QbFile(fs.readFileSync(qbFile), qbFile),
+                    nodeArray: qbFile === null ? null : new qb.QbFile(qbData!, qbFile),
+                    ...(qbData === undefined ? {} : { qbData }),
                     boned: scene.sectors.some((s) => s.bone >= 0),
                 };
             }
@@ -193,37 +205,172 @@ const RAIL_KEYS: ReadonlySet<number> = new Set(
 );
 const RAIL_FLAGS: ReadonlySet<number> = new Set(["CreatedAtStart", "LipOverride", "DefaultLine"].map(checksum));
 const NAME_KEY = checksum("Name");
+const TRIGGER_KEY = checksum("TriggerScript");
 const KEPT_CLASSES: ReadonlySet<string> = new Set(["railnode", "objecthook"]);
+
+// (round FLOATGOAL) The scripts a model's nodes hand the skater, the way THUG2's engine runs them for an object of the
+// model - both through the model's own node array (the nodearray component, node_components.cpp):
+//   - a rail's TriggerScript, when the skater grinds it (core_grind.cpp trigger_rail_node: the rail node found by its
+//     name - the model's rails are named under the model's stem, modelNodes);
+//   - a collision object's, when the skater lands on or passes one of its trigger faces (flag 0x40): the trigger
+//     component (trigger_component.cpp probe_touches_zone 0x00434BF0) looks the face's collision object name up in the
+//     hit object's node array - the node of that name, whatever its class (THPS4's LevelGeometry / LevelObject
+//     entries), its TriggerScript run on the skater.
+// THPS4 runs them the same way: College's parade floats start and end their gaps there (Veh_Float_Sea's
+// Veh_Float_SeaScript -> Sch_Float_Even: EndGap / StartGap). The port left every model's TriggerScripts out, so a gap
+// on a moving object never started or ended. Such a node keeps its script, renamed under the model's stem as the
+// rails are (two THPS4 models define the same script names: Jnk's cranes' TRG_Rl_Dck_Crne_B_RL_01Script), and the
+// scripts are translated with the level's (their calls are the level's scripts: thps4_scripts.ts convert's / the
+// career's roots) and written into the model's own .qb, where THPS4 has them (writeModel).
+export const MODEL_SCRIPTS = "model"; // (the label of a model's scripts as a script_port.Source)
+
+// The script `script` of the model `stem` under its THUG2 name.
+export function modelScriptName(stem: string, script: string): string {
+    return `${stem}_${script}`;
+}
+
+// Whether the model's node `node` hands its TriggerScript to the skater in THUG2 (above): a rail, or a node named as
+// one of the model's collision objects.
+function runsTrigger(node: Struct, names: ReadonlyMap<number, string>, collision: ReadonlySet<number>): boolean {
+    if (!(node.get(TRIGGER_KEY) instanceof Name)) return false;
+    if (nodes.classOf(node, names) === "railnode") return true;
+    const name = node.get("Name");
+    return name instanceof Name && collision.has(name.value);
+}
+
+// The model's collision objects' names.
+function collisionNames(model: Model): Set<number> {
+    return new Set((model.col?.objects ?? []).map((o) => o.checksum));
+}
+
+// The model's node array (its includes expanded) and its names, null without one.
+function modelArray(model: Model, stem: string): [Struct[], Map<number, string>] | null {
+    const q = model.nodeArray;
+    const raw = q?.get(`${stem.startsWith(STEM_PREFIX) ? stem.slice(STEM_PREFIX.length) : stem}_NodeArray`);
+    if (!Array.isArray(raw)) return null;
+    const array = nodes.expandIncludes(raw, new Map(q!.globals.map(([k, v]) => [k.value, v])));
+    return [array.filter((n): n is Struct => n instanceof Struct), new Map(q!.names)];
+}
+
+// The model's scripts its nodes hand the skater (runsTrigger) under their THUG2 names, as a script_port.Source labelled
+// MODEL_SCRIPTS (the bodies as THPS4's file has them - their glyphs fixed by `fix` as the level's files are -, every
+// other script of the file left out), and those names; null when the model hands none.
+export interface ModelScripts {
+    file: string; // THPS4's model path, lower case (the key writeModel's caller finds them by)
+    source: scriptPort.Source;
+    triggers: number[];
+}
+export function modelScripts(model: Model, file: string, fix: (data: Buffer) => Buffer): ModelScripts | null {
+    const stem = withoutExtension(thug2ModelName(file)).split("\\").at(-1)!;
+    const got = modelArray(model, stem);
+    if (got === null || model.qbData === undefined) return null;
+    const [array, names] = got;
+    const collision = collisionNames(model);
+    const wanted = new Set<number>();
+    for (const node of array)
+        if (runsTrigger(node, names, collision)) wanted.add((node.get(TRIGGER_KEY) as Name).value);
+    const source = new scriptPort.Source(fix(model.qbData), MODEL_SCRIPTS);
+    const bodies = new Map(source.scripts);
+    source.scripts.clear();
+    const triggers: number[] = [];
+    for (const script of [...wanted].sort((a, b) => a - b)) {
+        const body = bodies.get(script);
+        if (body === undefined) continue;
+        const own = modelScriptName(stem, source.names.get(script) ?? names.get(script) ?? hex8(script));
+        source.scripts.set(checksum(own), body);
+        source.names.set(checksum(own), own);
+        triggers.push(checksum(own));
+    }
+    return triggers.length ? { file: file.toLowerCase(), source, triggers } : null;
+}
+
+// The model scripts of the Vehicles `plan` gives a THPS4 model ({node name: model path}): {node name: its model's}.
+export function scriptsOfPlan(
+    models: VehicleModels,
+    plan: Iterable<readonly [number, string]>,
+    fix: (data: Buffer) => Buffer,
+): Map<number, ModelScripts> {
+    const out = new Map<number, ModelScripts>();
+    const byFile = new Map<string, ModelScripts | null>(); // (one Source a model: the nodes on it share it)
+    for (const [node, file] of plan) {
+        const k = file.toLowerCase();
+        if (!byFile.has(k)) byFile.set(k, models.scripts(file, fix));
+        const scripts = byFile.get(k)!;
+        if (scripts !== null) out.set(node, scripts);
+    }
+    return out;
+}
+
+// The models' scripts a translation brought (`brought`: a level's or a career's scripts), taken out of it - they are
+// written into their models' files (writeModel), not the level's: {model path (lower case): {script: its bytes}}.
+export function takeModelScripts(
+    brought: Map<number, Buffer>,
+    models: Iterable<ModelScripts>,
+): Map<string, Map<number, Buffer>> {
+    const out = new Map<string, Map<number, Buffer>>();
+    for (const m of models) {
+        for (const script of m.triggers) {
+            const body = brought.get(script);
+            if (body === undefined) continue;
+            brought.delete(script);
+            if (!out.has(m.file)) out.set(m.file, new Map());
+            out.get(m.file)!.set(script, body);
+        }
+    }
+    return out;
+}
 
 export interface ModelNodes {
     arrayName: string;
     kept: Struct[];
     names: Map<number, string>;
-    scriptsLeftOut: number; // rails' / geometry's TriggerScripts (gap scripts of THPS4's levels: not brought)
+    scriptsLeftOut: number; // TriggerScripts of nodes left out, or whose script wasn't brought (`scripts`)
+    scriptsKept: number; // TriggerScripts kept (runsTrigger, their scripts brought)
     leftOut: Map<string, number>; // node classes left out (level geometry entries, the trains' sub-objects...)
 }
 
-// The model's node array for THUG2: its rails and object hooks (Links renumbered among them; TriggerScripts left
-// out), the rest - level geometry entries, which a Vehicle doesn't read, and sub-objects - left out.
-export function modelNodes(model: Model, stem: string): ModelNodes {
-    const q = model.nodeArray;
-    const names = new Map(q?.names ?? []);
+// The model's node array for THUG2: its rails and object hooks (Links renumbered among them), and the nodes of its
+// collision objects that hand the skater a script (runsTrigger) with their TriggerScripts - renamed under the model's
+// stem, kept where `scripts` holds the script (its THUG2 name); the rest - level geometry entries without a script,
+// which a Vehicle doesn't read, and sub-objects - left out. A collision object's node keeps its name: the trigger
+// component looks the face's collision object name up.
+export function modelNodes(model: Model, stem: string, scripts: ReadonlySet<number> = new Set()): ModelNodes {
     // (the engine finds a model's array by its file's stem: <stem>_NodeArray; the source's has THPS4's stem)
     const arrayName = `${stem}_NodeArray`;
-    const out: ModelNodes = { arrayName, kept: [], names, scriptsLeftOut: 0, leftOut: new Map() };
-    const raw = q?.get(`${stem.startsWith(STEM_PREFIX) ? stem.slice(STEM_PREFIX.length) : stem}_NodeArray`);
-    if (!Array.isArray(raw)) return out;
-    const array = nodes.expandIncludes(raw, new Map(q!.globals.map(([k, v]) => [k.value, v])));
+    const got = modelArray(model, stem);
+    const names = got === null ? new Map(model.nodeArray?.names ?? []) : got[1];
+    const out: ModelNodes = { arrayName, kept: [], names, scriptsLeftOut: 0, scriptsKept: 0, leftOut: new Map() };
+    if (got === null) return out;
+    const array = got[0];
+    const collision = collisionNames(model);
+    const scriptOf = (node: Struct): number | null => {
+        if (!runsTrigger(node, names, collision)) return null;
+        const script = (node.get(TRIGGER_KEY) as Name).value;
+        const text = modelScriptName(stem, names.get(script) ?? hex8(script));
+        if (!scripts.has(checksum(text))) return null;
+        names.set(checksum(text), text);
+        return checksum(text);
+    };
     const index = new Map<number, number>();
     array.forEach((node, i) => {
-        if (node instanceof Struct && KEPT_CLASSES.has(nodes.classOf(node, names))) index.set(i, index.size);
+        if (KEPT_CLASSES.has(nodes.classOf(node, names)) || scriptOf(node) !== null) index.set(i, index.size);
     });
     array.forEach((node, i) => {
-        if (!(node instanceof Struct)) return;
         if (!index.has(i)) {
             const cls = nodes.classOf(node, names) || "unknown";
             out.leftOut.set(cls, (out.leftOut.get(cls) ?? 0) + 1);
             if (node.get("TriggerScript") !== undefined) out.scriptsLeftOut += 1;
+            return;
+        }
+        const own = scriptOf(node);
+        if (own !== null && !KEPT_CLASSES.has(nodes.classOf(node, names))) {
+            // (a collision object's node: its name - the collision object's -, position and class, and its script)
+            const entries: qb.Entry[] = node.entries.filter(
+                ([k]) => k !== null && k.value !== TRIGGER_KEY && RAIL_KEYS.has(k.value),
+            );
+            entries.push([new Name(TRIGGER_KEY), new Name(own)]);
+            out.scriptsKept += 1;
+            out.kept.push(new Struct(entries));
             return;
         }
         // (round C4CASHLVL: a node's name is looked up in the game's one registry of node names, the level's and every
@@ -246,7 +393,11 @@ export function modelNodes(model: Model, stem: string): ModelNodes {
                 .map((l) => index.get(l)!);
             if (to.length) entries.push([new Name(checksum("Links")), to]);
         }
-        if (node.get("TriggerScript") !== undefined) out.scriptsLeftOut += 1;
+        // (round FLOATGOAL: a rail's TriggerScript kept where its script is brought - runsTrigger)
+        if (own !== null) {
+            entries.push([new Name(TRIGGER_KEY), new Name(own)]);
+            out.scriptsKept += 1;
+        } else if (node.get("TriggerScript") !== undefined) out.scriptsLeftOut += 1;
         out.kept.push(new Struct(entries));
     });
     return out;
@@ -259,7 +410,17 @@ export interface WriteOptions {
 
 // The model's THUG2 files in <out>\models\thps4\<path>: <stem>.mdl.xbx, .tex.xbx, .col.xbx (when THPS4's has one) and
 // .qb (its rails and object hooks), each read back by THUG2's readers. Returns the report line.
-export function writeModel(model: Model, file: string, out: string, ns: string, options: WriteOptions): string {
+// (round FLOATGOAL) `scripts`: the model's scripts its nodes hand the skater (modelScripts' names) as the level's
+// translation brought them, with the names they use: written into the .qb after its node array - the nodes whose
+// script isn't there lose their TriggerScript.
+export function writeModel(
+    model: Model,
+    file: string,
+    out: string,
+    ns: string,
+    options: WriteOptions,
+    scripts: { bodies: ReadonlyMap<number, Uint8Array>; names: ReadonlyMap<number, string> } | null = null,
+): string {
     const parts = withoutExtension(thug2ModelName(file)).split("\\");
     const stem = parts.at(-1)!;
     const dir = path.join(out, "models", ...parts.slice(0, -1));
@@ -282,15 +443,21 @@ export function writeModel(model: Model, file: string, out: string, ns: string, 
         thug2Col.readCol(data, stem);
         fs.writeFileSync(path.join(dir, `${stem}.col.xbx`), data);
     }
-    const m = modelNodes(model, stem);
+    const m = modelNodes(model, stem, new Set(scripts?.bodies.keys() ?? []));
     nodes.fixTerrains(m.kept, m.names);
     const text = `${m.arrayName} = [\n${m.kept.map((r) => `    ${qb.toNs(r, m.names, 1)}`).join("\n")}\n]\n`;
-    common.nsCompile(ns, text, path.join(dir, `${stem}.qb`));
+    const qbPath = path.join(dir, `${stem}.qb`);
+    common.nsCompile(ns, text, qbPath);
+    if (scripts?.bodies.size) {
+        const allNames = new Map([...scripts.names, ...m.names]);
+        fs.writeFileSync(qbPath, scriptPort.appendScripts(fs.readFileSync(qbPath), scripts.bodies, allNames));
+    }
     const left = [...m.leftOut].map(([k, v]) => `${v} ${k}`).join(", ");
     return (
         `${thug2ModelName(file)}: ${scene.sectors.length} sector(s)${model.boned ? " on the car skeleton's bones" : ""}, ` +
         `${model.textures.textures.length} texture(s), ${model.col === null ? "no collision" : `${faces} collision face(s)`}, ` +
-        `${m.kept.length} rail / hook node(s)` +
+        `${m.kept.length} rail / hook / trigger node(s)` +
+        (m.scriptsKept ? `, ${m.scriptsKept} with their TriggerScript (${scripts?.bodies.size ?? 0} script(s))` : "") +
         (left ? `; left out: ${left}` : "") +
         (m.scriptsLeftOut ? `, ${m.scriptsLeftOut} TriggerScript(s)` : "") +
         (warnings.length ? `; ${warnings.join("; ")}` : "")

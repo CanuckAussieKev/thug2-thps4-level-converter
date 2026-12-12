@@ -990,6 +990,9 @@ export interface CareerInput {
     converted: readonly Struct[]; // the free-skate level's nodes (and its peds and cars)
     // the Vehicles whose THPS4 model THUG2 has (vehicle_models.ts): the career's cars made as the level's are
     vehicleModels?: ReadonlyMap<number, thps4Scripts.VehicleModel> | undefined;
+    // (round FLOATGOAL) the scripts the Vehicles' THPS4 models hand the skater, by the Vehicle's node name
+    // (vehicle_models.ts modelScripts): brought for each kept Vehicle, run on the skater
+    modelScripts?: ReadonlyMap<number, vehicleModels.ModelScripts> | undefined;
     levelScripts: ReadonlySet<number>; // the scripts the level's .qb defines (used as they are)
     // every name the level's .qb scripts name (round C4GOALS: levelHandOffs - the THPS4 scripts they call that only the
     // career brings)
@@ -1061,6 +1064,11 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         ...input.files.map((f) => new scriptPort.Source(fixGlyphs(f.data), f.label)),
         ...input.levelFiles.map((p) => new scriptPort.Source(fixGlyphs(fs.readFileSync(p)), "level")),
     ];
+    // (round FLOATGOAL: the Vehicles' models' scripts - each model's once; renamed with the rest: they call the level's)
+    const modelSources = [
+        ...new Map([...(input.modelScripts?.values() ?? [])].map((m) => [m.file, m.source])).values(),
+    ];
+    sources.push(...modelSources);
     for (const s of sources) for (const [k, v] of s.names) if (!names.has(k)) names.set(k, v);
     const map = renames(sources, names, goalsValue.value, goalsScript, input.taken);
     for (const s of sources) renamedSource(s, map);
@@ -1087,6 +1095,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     const fileLabels = [
         ...input.files.map((f) => `scripts/${f.label}`),
         ...input.levelFiles.map((p) => `levels/${path.basename(path.dirname(p))}/${path.basename(p)}`.toLowerCase()),
+        ...modelSources.map((s) => s.label),
     ];
     sources.forEach((s, i) => {
         for (const name of s.scripts.keys()) {
@@ -1164,7 +1173,11 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     for (const [k, v] of made.objects) if (candidates.has(k)) objects.set(k, v);
     objects.set(checksum("Skater"), [scriptPort.SKATER, true]);
     const translatable = (label: string): boolean =>
-        label === "level" || CAREER_FILE.test(label) || thps4Scripts.SOURCES.includes(label) || nodeFiles.has(label);
+        label === "level" ||
+        label === vehicleModels.MODEL_SCRIPTS ||
+        CAREER_FILE.test(label) ||
+        thps4Scripts.SOURCES.includes(label) ||
+        nodeFiles.has(label);
     const nodeNames = new Set([...levelNames, ...candidates.keys()]);
     // the goal wrappers (a goal file's thps4_AddGoal_* calling GoalManager_CreateGoalName) and their goal types
     const wrapperTypes = new Map<number, string>();
@@ -1627,6 +1640,10 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         // (the cash icons excepted: they run the framework's pick-up script - thps4_cash.ts -, not THPS4's)
         for (const [node, script, context] of made.triggers)
             if (kept.has(node) && !icons.includes(node) && addRoot(script, context)) grew = true;
+        // (round FLOATGOAL: a kept Vehicle's model's scripts, run on the skater - College's parade floats' gaps)
+        for (const [node, model] of input.modelScripts ?? [])
+            if (kept.has(node))
+                for (const script of model.triggers) if (addRoot(script, scriptPort.SKATER)) grew = true;
         // (round C4VEH: the kept bouncy objects' CollideScript - thps4_scripts.ts collideEntries)
         for (const [node, script] of made.collideScripts)
             if (kept.has(node) && addRoot(script, scriptPort.BOUNCY)) grew = true;

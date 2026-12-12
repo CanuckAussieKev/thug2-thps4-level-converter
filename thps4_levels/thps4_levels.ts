@@ -1046,6 +1046,15 @@ export function cmdConvert(args: Args): void {
         // (the Vehicles whose THPS4 model THUG2 can have: the level's and its career's - vehicle_models.ts)
         let vehiclePlan = new Map<number, string>();
         let vehicleModels = new Map<number, thps4Scripts.VehicleModel>();
+        // (round FLOATGOAL: the scripts THPS4's models hand the skater - vehicle_models.ts modelScripts - by Vehicle node,
+        // and what the level's translation brought of them, by model, for writeModel)
+        let modelScripts = new Map<number, vehicleModels_.ModelScripts>();
+        const broughtModelScripts = new Map<string, Map<number, Buffer>>();
+        const modelScriptsOf = (file: string): { bodies: Map<number, Buffer>; names: Map<number, string> } | null => {
+            const bodies = broughtModelScripts.get(file.toLowerCase());
+            return bodies === undefined ? null : { bodies, names: modelScriptNames };
+        };
+        const modelScriptNames = new Map<number, string>();
         if (port !== null) {
             // The level's scripts, game objects, waypoints, peds and vehicles (thps4_scripts.ts); the vehicles moved
             // by its scripts THUG2 Vehicles of their THPS4 models (vehicle_models.ts, written below for the kept ones).
@@ -1054,6 +1063,7 @@ export function cmdConvert(args: Args): void {
             // (round C4SCHCRASH: peds_cars' cars on THPS4's own models too - VehicleModels.useOwnModels)
             const cars = port.vehicles.useOwnModels(moving, array, names);
             if (cars.size) report.push(`  cars on THPS4's models: ${cars.size}`);
+            modelScripts = vehicleModels_.scriptsOfPlan(port.vehicles, [...plan, ...cars], fixGlyphs);
             vehicleModels = new Map(
                 [...plan].map(([node, file]) => [
                     node,
@@ -1088,6 +1098,7 @@ export function cmdConvert(args: Args): void {
                     // (TP-73: the pick-ups THUGPRO's goal scripts name)
                     ...(tpGoalNodes !== null ? { goalObjects: tpGoalNodes } : {}),
                     killKey: load, // (TP-76)
+                    modelScripts, // (round FLOATGOAL)
                     animals, // (round C4ANIMALS)
                     // (rounds C4ANIMALS, C4RULES2: the animals' and the peds' animation commands, by the career's rule -
                     // thps4_career.ts animRewrites; the peds run their own scripts in free skate too)
@@ -1096,6 +1107,12 @@ export function cmdConvert(args: Args): void {
                 },
             );
             ({ converted, kills, scripts: brought, text: extraText, hasSetup } = result);
+            // (round FLOATGOAL: the models' scripts go into the models' files)
+            for (const [k, v] of vehicleModels_.takeModelScripts(brought, modelScripts.values()))
+                broughtModelScripts.set(k, v);
+            for (const s of [...port.sources, ...levelSources])
+                for (const [k, v] of s.names) modelScriptNames.set(k, v);
+            for (const [k, v] of names) modelScriptNames.set(k, v);
             report.push(`  ${result.report}`);
             // (the kept Vehicles' models in THUG2's files: <staging>\models\thps4\..., each once - the goals' trams,
             // cars and cranes the conversion left out bring none)
@@ -1114,10 +1131,17 @@ export function cmdConvert(args: Args): void {
                 if (modelsWritten.has(file)) continue;
                 modelsWritten.add(file);
                 report.push(
-                    `  vehicle model ${vehicleModels_.writeModel(port.vehicles.model(file)!, file, out, args.ns, {
-                        faceFlags: collisionFlags,
-                        colFormat: collisionFormat(base),
-                    })}`,
+                    `  vehicle model ${vehicleModels_.writeModel(
+                        port.vehicles.model(file)!,
+                        file,
+                        out,
+                        args.ns,
+                        {
+                            faceFlags: collisionFlags,
+                            colFormat: collisionFormat(base),
+                        },
+                        modelScriptsOf(file),
+                    )}`,
                 );
             }
             const goalOnly = [...plan.keys()].filter((v) => !kept.has(v));
@@ -1387,6 +1411,7 @@ export function cmdConvert(args: Args): void {
                 const v = n instanceof Struct ? n.get("Name") : undefined;
                 if (v instanceof Name && !sourceNodes.has(v.value)) sourceNodes.set(v.value, n as Struct);
             }
+            const careerModelScripts = vehicleModels_.scriptsOfPlan(port.vehicles, vehiclePlan, fixGlyphs);
             const careerResult = thps4Career.careerLevel({
                 thps4: args.thps4,
                 port,
@@ -1401,6 +1426,8 @@ export function cmdConvert(args: Args): void {
                 sectors: sceneSectors(scene4),
                 converted: [...converted, ...moving],
                 vehicleModels, // (round C4COMBO: the goals' cars - College's Viper - made as the level's are)
+                // (round FLOATGOAL: their models' scripts - a Source of the career's own)
+                modelScripts: careerModelScripts,
                 levelScripts: new Set(levelDefined.scripts.keys()),
                 // (round C4GOALS: the THPS4 scripts the level's scripts name that only the career brings)
                 levelNamed: new Set(
@@ -1434,6 +1461,11 @@ export function cmdConvert(args: Args): void {
                 personAnim: objectAnims.personAnim ?? undefined,
             });
             if (careerResult !== null) {
+                // (round FLOATGOAL: the models' scripts the career brought go into the models' files - a model the
+                // level wrote already has the level's)
+                for (const [k, v] of vehicleModels_.takeModelScripts(careerResult.scripts, careerModelScripts.values()))
+                    if (!broughtModelScripts.has(k)) broughtModelScripts.set(k, v);
+                for (const [k, v] of careerResult.names) if (!modelScriptNames.has(k)) modelScriptNames.set(k, v);
                 // (round C4ANIM: the level's THPS4 animation sets load the animations the career names too - its pros'
                 // lists, its goal peds' scripts: one a set hasn't plays THPS4's `default`, its bind pose - and the
                 // level's .qb is written again with them)
@@ -1498,10 +1530,17 @@ export function cmdConvert(args: Args): void {
                     if (modelsWritten.has(file.toLowerCase())) continue;
                     modelsWritten.add(file.toLowerCase());
                     report.push(
-                        `  career model ${vehicleModels_.writeModel(port.vehicles.model(file)!, file, out, args.ns, {
-                            faceFlags: collisionFlags,
-                            colFormat: collisionFormat(base),
-                        })}`,
+                        `  career model ${vehicleModels_.writeModel(
+                            port.vehicles.model(file)!,
+                            file,
+                            out,
+                            args.ns,
+                            {
+                                faceFlags: collisionFlags,
+                                colFormat: collisionFormat(base),
+                            },
+                            modelScriptsOf(file),
+                        )}`,
                     );
                 }
                 // (round C4COMBO: the career's Vehicles' models - a goal's car the free-skate level left out)
@@ -1519,6 +1558,7 @@ export function cmdConvert(args: Args): void {
                                 faceFlags: collisionFlags,
                                 colFormat: collisionFormat(base),
                             },
+                            modelScriptsOf(file),
                         )}`,
                     );
                 }
