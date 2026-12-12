@@ -43,7 +43,8 @@ test("careerRewrites (round C4ANIM): a goal wrapper's call shows the goal's cloc
     );
     const already = [name(`${PREFIX}AddGoal_HighScore`, 0), name("unlimited_time", 1), name("can_retry_goal", 2)];
     assert.equal(call(already), already);
-    assert.equal(call([name(`${PREFIX}AddGoal_HighScore`, 0), name("pro_specific_challenge", 1)]), null);
+    // (round PROGOALS: a pro challenge's call is kept - its goal is a tier's, GOAL_TIERS)
+    assert.ok(call([name(`${PREFIX}AddGoal_HighScore`, 0), name("pro_specific_challenge", 1)]));
 });
 
 test("careerRewrites (round C4GOALUI, C4RULES): MakeSkaterGoto to a brought THPS4 skater script THUG2 has goes to THUG2's", () => {

@@ -20,13 +20,18 @@
 //   - `IsDemo` false (a command THUG2 hasn't: it left `if ! IsDemo` - the whole level check - as never true);
 //   - GoalManager_ProSpecificChallengesUnlocked true (the pro challenges aren't ported: the dialog that sends the player to
 //     a pro challenge never shows - what it checks is the pro challenges THUG2 has none of);
-//   - (round GOALOUTRO) the pro challenge's win that turns the skater pro passed: THPS4 turns pro (GoalManager_TurnPro
-//     0x004F0440 - is_pro, every pro_goal goal unlocked: the Master goals, `pro_goal`, locked by the goal's constructor
-//     0x004E5C10 until then) when the goal won with the 90 goal points (points_to_pro_challenge) behind it is the
-//     skater's pro challenge (`if GotParam pro_specific_challenge { GoalManager_TurnPro }`). The pro challenges being
-//     left out, that test was never true: the career never turned pro and its Master goals stayed locked for ever. The
-//     statement's guard - the GotParam of pro_specific_challenge that holds the TurnPro - is ALWAYS: the career turns
-//     pro on the goal that brings its 90th goal point, its "Your challenge is complete" screen then (proGuardEdits);
+//   - (round PROGOALS) THPS4's own steps to its pro challenges and Master goals left to the career's goal tiers
+//     (thps4_career.ts GOAL_TIERS, the engine's ported_career::open_goal_tiers - a level's pro goals once its main goals
+//     are all won, its Master goals once its pro goals are): the 90-point step that turns the skater pro (GoalManager_TurnPro
+//     0x004F0440 when the goal won with the 90 goal points behind it - points_to_pro_challenge - is the skater's pro
+//     challenge: `if GotParam pro_specific_challenge { GoalManager_TurnPro ... just_turned_pro }`) never taken - that
+//     guard NEVER (proGuardEdits; round GOALOUTRO had made it ALWAYS, turning the career pro at its 90th point, before
+//     the pro challenges were ported) - and the one that unlocks the pro challenges never reached (ProSpecificChallengesUnlocked
+//     ALWAYS, above);
+//   - (round PROGOALS) the pro challenges playable by any skater: THPS4 showed a pro challenge's trigger only to the
+//     skater whose pro it is (GoalManager_InitGoalTrigger / goal_deactivate: the pro's last name from
+//     goal_pro_last_name_checksums against the skater profile's name - return, or kill the trigger, when they differ).
+//     The statements that look that name up are left out (pairingEdits), so the test that follows never holds;
 //   - the dialog's Change Level the career's own level list with its Back handing the goal flow back
 //     (ported_career_new_level_accept) - THUG2's launch_level_select_menu there ends in the career's menu, which would
 //     leave the goal waiting for the dialog to finish for ever;
@@ -116,7 +121,7 @@ export function levelTable(
 // The edits to goal_utilities.qb's source (after the career's renames - THPS4's own names then carry the career's
 // prefix): the names above, the HUD scripts' bodies, and the level table global. Returns how many names were replaced.
 // The guard of each GoalManager_TurnPro (the nearest `GotParam pro_specific_challenge` before it in its script) made
-// ALWAYS - the pro challenge it waits for isn't ported (above). Returns how many guards were changed.
+// NEVER - the career's goal tiers open the Master goals (above). Returns how many guards were changed.
 const TURN_PRO = checksum("GoalManager_TurnPro");
 const GOT_PARAM = checksum("GotParam");
 const PRO_CHALLENGE = checksum("pro_specific_challenge");
@@ -129,13 +134,23 @@ export function proGuardEdits(body: scriptPort.Tok[]): number {
             const command = body[j - 1]!;
             if (arg.t !== 0x16 || arg.name() !== PRO_CHALLENGE) continue;
             if (command.t !== 0x16 || command.name() !== GOT_PARAM) continue;
-            body.splice(j - 1, 2, scriptPort.nameTok(checksum(scriptPort.ALWAYS), command.i));
+            body.splice(j - 1, 2, scriptPort.nameTok(checksum(scriptPort.NEVER), command.i));
             k -= 1;
             changed += 1;
             break;
         }
     }
     return changed;
+}
+
+// The statements of a script that read THPS4's pro pairing table (goal_utilities.qb goal_pro_last_name_checksums: a pro's
+// first name -> the skater name of that pro; under the career's prefix, as every goal_utilities global) left out (above).
+const CAREER_PREFIX = "thps4_"; // (thps4_career.ts PREFIX - not imported: that module imports this one)
+const PRO_PAIRING = checksum(`${CAREER_PREFIX}goal_pro_last_name_checksums`);
+export function pairingEdits(body: scriptPort.Tok[]): scriptPort.Tok[] | null {
+    const all = scriptPort.statements(body);
+    const kept = all.filter((st) => !st.some((t) => t.t === 0x16 && t.name() === PRO_PAIRING));
+    return kept.length === all.length ? null : kept.flat();
 }
 
 export function editGoalUtilities(
@@ -147,8 +162,14 @@ export function editGoalUtilities(
     const text = (n: number): string => names.get(n) ?? source.names.get(n) ?? "";
     for (const [script, body] of source.scripts) {
         const guards = proGuardEdits(body);
-        if (guards) names.set(checksum(scriptPort.ALWAYS), scriptPort.ALWAYS);
+        if (guards) names.set(checksum(scriptPort.NEVER), scriptPort.NEVER);
         changed += guards;
+        const unpaired = pairingEdits(body);
+        if (unpaired !== null) {
+            body.length = 0;
+            body.push(...unpaired);
+            changed += 1;
+        }
         for (let k = 0; k < body.length; k++) {
             const tok = body[k]!;
             const value = tok.name();

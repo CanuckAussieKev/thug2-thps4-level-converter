@@ -10,9 +10,11 @@ import {
     anyRunner,
     type CareerLevel,
     callLocalCommands,
+    callTier,
     careerJson,
     careerMode,
     goalCommandScripts,
+    goalWrapperCallFlags,
     goalWrapperCalls,
     namedAnims,
     PREFIX,
@@ -32,6 +34,7 @@ const level = (goals: string[]): CareerLevel => ({
     goalsScript: "sch_career_goals",
     nodesName: "sch_career_nodes",
     goals,
+    tierGoals: [[], []],
     goalCash: {},
     text: "",
     scripts: new Map(),
@@ -94,6 +97,19 @@ test("careerJson: THPS4's order and costs, cash levels at the shop's price, PreR
     const unpriced = careerJson(info, levels) as { left_out: { what: string }[] };
     assert.ok(unpriced.left_out.some((l) => l.what === "level Carnival"));
     assert.ok(!json.left_out.some((l) => l.what.includes("PreReq_flags")));
+    // (round PROGOALS: the pro challenges are ported - not left out; the tiers after the main goals, in order, paying no
+    // spendable points)
+    assert.ok(!json.left_out.some((l) => l.what.includes("pro challenge")));
+    assert.deepEqual(
+        (json as unknown as { goal_tiers: { flag: string; spendable: boolean }[] }).goal_tiers.map((t) => [
+            t.flag,
+            t.spendable,
+        ]),
+        [
+            ["pro_specific_challenge", false],
+            ["pro_goal", false],
+        ],
+    );
 });
 
 test("wrapperGoalType: the goal_type string a wrapper gives GoalManager_CreateGoalName", () => {
@@ -138,6 +154,75 @@ test("goalWrapperCalls: wrappers called directly or through the level's own scri
         [checksum("thps4_AddGoal_Minigame"), "Minigame"], // (not translated: left out)
     ]);
     assert.deepEqual(goalWrapperCalls(checksum("alc_career_goals"), scripts, types), ["HighScore", "Skate", "Combo"]);
+});
+
+test("goalWrapperCallFlags / callTier: the bare flags a wrapper call passes, its goal tier (round PROGOALS)", () => {
+    // (Alc_Scripts.qb Alc_AddGoal_Gaps4: `AddGoal_Gaps4 { CAREER_ONLY pro_specific_challenge unlocked_by_another
+    // pro_challenge_pro_name = "Bam" Goal_Flags = [ got_01 ] }`; Sch_Goals' Master goal passes pro_goal)
+    const tok = (t: number, payload: Buffer = Buffer.alloc(0)) => Buffer.from([t, ...payload]);
+    const nm = (n: string) => tok(0x16, Buffer.from(Uint32Array.of(checksum(n)).buffer));
+    const eq = tok(0x07);
+    const eol = tok(0x01);
+    const scripts = new Map<number, Uint8Array>([
+        [
+            checksum("alc_career_goals"),
+            Buffer.concat([
+                nm("thps4_AddGoal_HighScore"),
+                eol,
+                nm("Alc_AddGoal_Gaps4"),
+                eol,
+                nm("thps4_AddGoal_Gaps"),
+                tok(0x03),
+                eol,
+                nm("pro_goal"),
+                eol,
+                tok(0x04),
+                eol,
+            ]),
+        ],
+        [
+            checksum("Alc_AddGoal_Gaps4"),
+            Buffer.concat([
+                nm("thps4_AddGoal_Gaps4"),
+                tok(0x03),
+                eol,
+                nm("CAREER_ONLY"),
+                eol,
+                nm("pro_specific_challenge"),
+                eol,
+                nm("pro"),
+                eq,
+                nm("photoguy"),
+                eol,
+                nm("Goal_Flags"),
+                eq,
+                tok(0x05),
+                nm("got_01"),
+                tok(0x06),
+                eol,
+                tok(0x04),
+                eol,
+            ]),
+        ],
+        [checksum("thps4_AddGoal_HighScore"), eol],
+        [checksum("thps4_AddGoal_Gaps4"), eol],
+        [checksum("thps4_AddGoal_Gaps"), eol],
+    ]);
+    const types = new Map([
+        [checksum("thps4_AddGoal_HighScore"), "HighScore"],
+        [checksum("thps4_AddGoal_Gaps4"), "Gaps4"],
+        [checksum("thps4_AddGoal_Gaps"), "Gaps"],
+    ]);
+    const calls = goalWrapperCallFlags(checksum("alc_career_goals"), scripts, types);
+    assert.deepEqual(
+        calls.map((c) => c.type),
+        ["HighScore", "Gaps4", "Gaps"],
+    );
+    assert.deepEqual(calls[1]!.flags, ["CAREER_ONLY", "pro_specific_challenge"].map(checksum));
+    assert.deepEqual(
+        calls.map((c) => callTier(c.flags)),
+        [0, 1, 2],
+    );
 });
 
 test("runnerContexts and callLocalCommands: who runs a handed-out script; CreateLocal / KillLocal as Create / Kill", () => {
@@ -343,6 +428,34 @@ test("animRewrites (round C4TPOSE): runners of both sexes keep each branch's ani
     assert.deepEqual([...leftOut.get(S("spectator"))!], ["Obj_PlayAnim: Man, Woman haven't Lost"]);
 });
 
+test("animRewrites (round PROGOALS): a statement on another object is checked against that object", () => {
+    // (`Bike:Obj_PlayAnim anim=Bike_Flip` in the rider's script: the bike's set, not the rider's)
+    const S = (n: string) => checksum(n);
+    const words = ["Rider", "Bike", "Rider_Flip", "Bike_Flip", "anim"];
+    const text = (n: number) => words.find((w) => S(w) === n) ?? String(n);
+    const leftOut = new Map<number, Set<string>>();
+    let on: number | null = null;
+    const sets = new Map([
+        [S("Rider"), new Set([S("Rider_Flip")])],
+        [S("Bike"), new Set([S("Bike_Flip")])],
+    ]);
+    const rw = animRewrites(
+        () => S("ride"),
+        new Map([[S("ride"), new Set([S("Rider")])]]),
+        (n) => sets.get(n) ?? null,
+        text,
+        leftOut,
+        null,
+        () => on,
+    );
+    const play = (a: string) => rw.get(S("Obj_PlayAnim"))!([nm("Obj_PlayAnim"), nm("anim"), EQ, nm(a)]);
+    assert.notEqual(play("Rider_Flip"), null);
+    assert.equal(play("Bike_Flip"), null); // (the rider's own statement: his set hasn't it)
+    on = S("Bike");
+    assert.notEqual(play("Bike_Flip"), null);
+    assert.equal(play("Rider_Flip"), null);
+});
+
 test("animRewrites (round C4TPOSE): runners not known keep THPS4's people's animations", () => {
     const S = (n: string) => checksum(n);
     const words = ["Ped_Cop_Idle1", "Hawk_Fly", "Obj_PlayAnim", "anim"];
@@ -392,6 +505,7 @@ test("scriptRunners (round C4ANIM): scr= / Obj_SpawnScript hand-offs, <param> ca
         [S("list"), [new Struct([[new Name(S("script_name")), new Name(S("ollie"))]])]],
         [S("node"), new Struct([[new Name(S("Type")), new Name(S("ollie"))]])], // (a node's Type: no script)
     ]);
+    const goalObjects = new Set<number>();
     const runners = scriptRunners(
         bodies,
         lists,
@@ -401,7 +515,11 @@ test("scriptRunners (round C4ANIM): scr= / Obj_SpawnScript hand-offs, <param> ca
         ],
         new Map(),
         new Set([S("AddMinigame")]),
+        null,
+        goalObjects,
     );
+    // (round PROGOALS: every goal's trigger object handed back - the career keeps its commands as an at-start object's)
+    assert.deepEqual([...goalObjects], [S("Pro")]);
     assert.deepEqual([...runners.get(S("alerted"))!], [S("Friend1")]);
     assert.deepEqual([...runners.get(S("vo"))!], [S("Guard")]);
     // (the goals' trigger objects - not a left-out minigame's)

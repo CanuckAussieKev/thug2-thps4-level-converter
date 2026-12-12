@@ -15,6 +15,7 @@ import {
     NEW_LEVEL_ACCEPT,
     OWN_TABLE,
     openFlag,
+    pairingEdits,
     proGuardEdits,
     SET_FLAG,
 } from "./thps4_points.ts";
@@ -144,7 +145,7 @@ test("TemporarilyDisableInput keeps its menu lock and loses the skater's pad sta
     );
 });
 
-test("the pro challenge's guard of GoalManager_TurnPro is ALWAYS, other pro_specific_challenge tests stay (round GOALOUTRO)", () => {
+test("the pro challenge's guard of GoalManager_TurnPro is NEVER, other pro_specific_challenge tests stay (rounds GOALOUTRO, PROGOALS)", () => {
     const body = [
         nm("GotParam"),
         nm("pro_specific_challenge"),
@@ -166,11 +167,34 @@ test("the pro challenge's guard of GoalManager_TurnPro is ALWAYS, other pro_spec
         checksum("pro_specific_challenge"),
         checksum("PlayStream"),
         checksum("GoalManager_IsPro"),
-        checksum("thps3_port_always"),
+        checksum(NEVER),
         checksum("GoalManager_TurnPro"),
     ]);
     // (no TurnPro: nothing changed)
     const other = [nm("GotParam"), nm("pro_specific_challenge"), eol()];
     assert.equal(proGuardEdits(other), 0);
     assert.equal(other.length, 3);
+});
+
+test("the pro pairing's lookups are left out, the rest of the script kept (round PROGOALS)", () => {
+    // (THPS4 goal_utilities.qb GoalManager_InitGoalTrigger: `<last_name_test> = (goal_pro_last_name_checksums.<pro>)`,
+    // then `if GotParam last_name_test` compares it with the skater profile's name)
+    const body = [
+        eol(),
+        nm("FormatText"),
+        nm("pro_name_checksum"),
+        eol(),
+        nm("last_name_test"),
+        new Tok(0x07, Buffer.alloc(0), 0),
+        nm("thps4_goal_pro_last_name_checksums"),
+        eol(),
+        nm("GotParam"),
+        nm("last_name_test"),
+        eol(),
+    ];
+    const kept = pairingEdits(body);
+    assert.ok(kept !== null);
+    const named = kept.filter((t) => t.t === 0x16).map((t) => t.name());
+    assert.deepEqual(named, ["FormatText", "pro_name_checksum", "GotParam", "last_name_test"].map(checksum));
+    assert.equal(pairingEdits([nm("GotParam"), eol()]), null);
 });

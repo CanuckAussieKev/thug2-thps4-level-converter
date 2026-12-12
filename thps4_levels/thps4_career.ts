@@ -103,9 +103,30 @@ export const KEPT_IN = [
     ...ANIM_COMMANDS,
 ];
 
-// A goal registration with THPS4's pro_specific_challenge flag: a pro challenge (left out - THUG2 has none of THPS4's
-// ProSpecificChallenge commands).
-export const PRO_CHALLENGE = checksum("pro_specific_challenge");
+// (round PROGOALS) THPS4's goal tiers after its main goals, in the order a level opens them (the career's goal_tiers -
+// the engine's ported_career::open_goal_tiers): its pro challenges (a registration with pro_specific_challenge, e.g.
+// Alcatraz's "Bam's Pro Specific Challenge"), then its Master goals (pro_goal, e.g. College's "Get all 4 Master's Lip
+// Gaps"). THPS4's goal constructor 0x004E5C10 locked both kinds; it opened its pro challenges at 90 goal points
+// (goal_give_rewards' points_to_pro_challenge: GoalManager_UnlockProSpecificChallenges 0x004F1E70 - the skater's own
+// pro's only) and its Master goals when the skater's pro challenge was won after that (GoalManager_TurnPro 0x004F0440).
+// The ported career's rule (the user's, 2026-12-12): a level's pro goals open when all its main goals are won, its
+// Master goals when all its pro goals are - every pro challenge, for any skater -, and neither pays spendable points
+// (THPS4 reached them after 90 points, when every level bought with points - 6 x 8 = 48 - was affordable): they count
+// as won goals only.
+export interface GoalTier {
+    flag: string;
+    title: string;
+    spendable: boolean;
+}
+export const GOAL_TIERS: readonly GoalTier[] = [
+    { flag: "pro_specific_challenge", title: "PRO GOALS", spendable: false },
+    { flag: "pro_goal", title: "MASTER GOALS", spendable: false },
+];
+// A wrapper call's tier: 1 + the first of GOAL_TIERS whose flag it passes, else 0 (a main goal).
+export function callTier(flags: readonly number[]): number {
+    const k = GOAL_TIERS.findIndex((tier) => flags.includes(checksum(tier.flag)));
+    return k + 1;
+}
 
 type Rewrite = (toks: scriptPort.Tok[]) => scriptPort.Tok[] | null;
 
@@ -127,8 +148,8 @@ export const careerMode: Rewrite = (toks) =>
     );
 
 // The career's statement rewrites: MakeSkaterGoto kept for the skater scripts THUG2 has (SkaterInit - goal_start's reset
-// of the skater -, DropIn...), any other target left out; a goal wrapper's call with pro_specific_challenge left out,
-// one without unlimited_time given show_goal_timer.
+// of the skater -, DropIn...), any other target left out; a goal wrapper's call without unlimited_time given
+// show_goal_timer (round PROGOALS: a pro challenge's call is kept - it was left out before).
 // A MakeSkaterGoto to a THPS4 skater script the career brings under its prefix (`renamed`: THPS4's name -> the career's)
 // whose name THUG2's skater has goes to THUG2's: the same state of the same skater (round C4RULES: a rule - it was a
 // list of one name, Skater_GoalInit).
@@ -160,7 +181,6 @@ export function careerRewrites(
     // item shows while one was tried and not won; THUG2's engine keeps a goal as the last only when its parameters
     // carry can_retry_goal, as each of its own goals' do. Given here, per call, to every goal. Round C4GOALEND)
     const wrapperCall: Rewrite = (toks) => {
-        if (toks.some((t) => t.name() === PRO_CHALLENGE)) return null;
         const flags: number[] = [];
         if (!toks.some((t) => t.name() === UNLIMITED_TIME || t.name() === SHOW_GOAL_TIMER)) flags.push(SHOW_GOAL_TIMER);
         if (!toks.some((t) => t.name() === CAN_RETRY_GOAL)) flags.push(CAN_RETRY_GOAL);
@@ -373,22 +393,64 @@ export function goalWrapperCalls(
     scripts: ReadonlyMap<number, Uint8Array>,
     wrapperTypes: ReadonlyMap<number, string>,
 ): string[] {
-    const types: string[] = [];
+    return goalWrapperCallFlags(root, scripts, wrapperTypes).map((c) => c.type);
+}
+
+// (round PROGOALS) The same calls with the bare flags each passes its wrapper (`thps4_AddGoal_Gaps4 { ... pro_specific_challenge
+// ... }`: the names of the call's parameters - at its structure's top level, or on its line - that no `=` follows or
+// precedes): THPS4's goal tier flags are among them (GOAL_TIERS).
+export interface WrapperCall {
+    type: string;
+    flags: number[];
+}
+export function goalWrapperCallFlags(
+    root: number,
+    scripts: ReadonlyMap<number, Uint8Array>,
+    wrapperTypes: ReadonlyMap<number, string>,
+): WrapperCall[] {
+    const calls: WrapperCall[] = [];
     const seen = new Set<number>();
     const walk = (name: number): void => {
         if (seen.has(name)) return;
         seen.add(name);
         const code = scripts.get(name);
         if (code === undefined) return;
-        const type = wrapperTypes.get(name);
-        if (type !== undefined) {
-            types.push(type);
-            return;
+        const toks = [...scriptPort.plainTokens(code)];
+        for (let k = 0; k < toks.length; k++) {
+            const [t, p] = toks[k]!;
+            if (t !== 0x16) continue;
+            const n = scriptPort.u32(p);
+            const type = wrapperTypes.get(n);
+            if (type === undefined) {
+                walk(n);
+                continue;
+            }
+            if (seen.has(n) || !scripts.has(n)) continue;
+            seen.add(n);
+            calls.push({ type, flags: callFlags(toks, k + 1) });
         }
-        for (const n of namesIn(code)) walk(n);
     };
     walk(root);
-    return types;
+    return calls;
+}
+
+// The bare names a call passes, from token `from` to its line's end (a structure's lines are inside it).
+function callFlags(toks: readonly [number, Buffer][], from: number): number[] {
+    const flags: number[] = [];
+    let depth = 0;
+    for (let k = from; k < toks.length; k++) {
+        const [t, p] = toks[k]!;
+        if (scriptPort.EOL.includes(t)) {
+            if (depth === 0) break;
+            continue;
+        }
+        if (t === 0x03 || t === 0x05) depth += 1;
+        else if (t === 0x04 || t === 0x06) depth -= 1;
+        else if (t === 0x16 && depth <= 1 && toks[k + 1]?.[0] !== 0x07 && toks[k - 1]?.[0] !== 0x07)
+            flags.push(scriptPort.u32(p));
+        if (depth < 0) break;
+    }
+    return flags;
 }
 
 // The names a translated script or a global value names.
@@ -448,6 +510,8 @@ export function scriptRunners(
     leftOut: ReadonlySet<number> = new Set(),
     // the level's node names (a `<param>:` prefix's objects are the nodes passed as it); without: every name passed
     nodes: ReadonlySet<number> | null = null,
+    // (round PROGOALS) given: filled with every goal's trigger_obj_id (the kept wrappers' calls' and the globals')
+    goalObjectsOut: Set<number> | null = null,
 ): Map<number, Set<number> | null> {
     const direct = new Map<number, Set<number>>();
     const unknown = new Set<number>();
@@ -667,6 +731,7 @@ export function scriptRunners(
         settle(scopes[0]!);
     }
     for (const script of goalRuns) for (const node of goalObjects) add(script, node);
+    if (goalObjectsOut !== null) for (const node of goalObjects) goalObjectsOut.add(node);
     // the objects of the callers added, to a fixed point
     const runners = new Map<number, Set<number>>();
     for (const name of bodies.keys()) runners.set(name, new Set(direct.get(name) ?? []));
@@ -745,6 +810,10 @@ export function animRewrites(
     text: (n: number) => string,
     leftOut: Map<number, Set<string>>,
     personAnim: ((anim: number) => boolean) | null = null,
+    // (round PROGOALS) the object of the `object:command` being translated, else null (scriptPort Translator.onTarget):
+    // its command checked against that object alone - Kona's BMX Doubles' `TRG_BMX_Bike:Obj_PlayAnim Anim=BMX_Backflip`
+    // in the rider's script was checked against the rider's set and left out
+    target: () => number | null = () => null,
 ): Map<number, Rewrite> {
     const note = (script: number, why: string): null => {
         if (!leftOut.has(script)) leftOut.set(script, new Set());
@@ -755,7 +824,8 @@ export function animRewrites(
         const script = current();
         if (script === null) return null;
         const command = text(toks[0]!.name()!);
-        const objects = runners.get(script);
+        const on = target();
+        const objects = on !== null ? new Set([on]) : runners.get(script);
         const named = namedAnims(toks, text);
         if (objects === undefined || objects === null) {
             // (round C4TPOSE: runners not known - London's cops and girls, San Francisco's fisherman and wife, whose
@@ -1054,6 +1124,8 @@ export interface CareerLevel {
     goalsScript: string; // <level>_career_goals
     nodesName: string; // <level>_career_nodes
     goals: string[]; // the goal ids the goals script registers (<level>_goal_<type>, as THPS4's GoalManager_CreateGoalName)
+    // (round PROGOALS) the goals of each tier after the main one (GOAL_TIERS' order); the rest are main goals
+    tierGoals: string[][];
     goalCash: Record<string, number>; // (round C4CASH) what each of them pays in cash (goal_rewards.qb reward_cash)
     text: string; // NeverScript: the globals and the career nodes
     scripts: Map<number, Buffer>;
@@ -1316,6 +1388,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         for (const [k, v] of s.scripts) runnerBodies.set(k, v);
         for (const [k, v] of s.globals) runnerGlobals.set(k, v);
     }
+    const triggerObjects = new Set<number>();
     const scriptObjects = scriptRunners(
         runnerBodies,
         runnerGlobals,
@@ -1323,7 +1396,16 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         wrapperObjects,
         new Set(leftOutWrappers.keys()),
         nodeNames,
+        triggerObjects,
     );
+    // (round PROGOALS) A goal's trigger object is there while its goal is: THPS4's goal_utilities
+    // GoalManager_InitGoalTrigger makes it (`create name=<trigger_obj_id>`) when the goal is set up, before any of the
+    // goal's scripts run - its commands are kept as an at-start object's. Kona's BMX Doubles pro challenge moved its
+    // giver TRG_G_COUNTER_Pro (`Obj_MoveToNode`), whose commands were left out as an object never created.
+    for (const node of triggerObjects) {
+        const found = objects.get(node);
+        if (found !== undefined && Array.isArray(found)) objects.set(node, [found[0], true]);
+    }
     const leftOutAnims = new Map<number, Set<string>>();
     const nameText = (n: number): string => names.get(n) ?? `#${n.toString(16).padStart(8, "0")}`;
     for (const [k, v] of animRewrites(
@@ -1333,6 +1415,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         nameText,
         leftOutAnims,
         input.personAnim ?? null,
+        () => translator?.onTarget ?? null,
     ))
         rewrites.set(k, v);
     // (round C4GOALS: THPS4's stat points - each goal THPS4 rewards with one registered with its reward_stat, and
@@ -1800,8 +1883,16 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     // "%l_goal_%t" with the level's prefix - THPS4 goal_utilities). The goals script may call them through the level's
     // own wrappers (Alcatraz: alc_goals -> Alc_AddGoal_HighScore -> AddGoal_HighScore, Alc_scripts.qb): the scripts it
     // calls are followed, depth first in statement order (goalWrapperCalls).
-    const goals = goalWrapperCalls(checksum(goalsScript), out, wrapperTypes).map(
-        (type) => `${level}_goal_${type.toLowerCase()}`,
+    // (round PROGOALS: and each goal's tier - the flags its call passes, callTier)
+    const calls = goalWrapperCallFlags(checksum(goalsScript), out, wrapperTypes);
+    const goals = calls.map((c) => `${level}_goal_${c.type.toLowerCase()}`);
+    const tierGoals: string[][] = GOAL_TIERS.map(() => []);
+    calls.forEach((c, k) => {
+        const tier = callTier(c.flags);
+        if (tier > 0) tierGoals[tier - 1]!.push(goals[k]!);
+    });
+    report.push(
+        `goal tiers: ${goals.length - tierGoals.flat().length} main, ${GOAL_TIERS.map((t, k) => `${tierGoals[k]!.length} ${t.title.toLowerCase()}`).join(", ")}`,
     );
     const leftOutGoals: CareerLevel["leftOutGoals"] = [];
     for (const [k, v] of tr.leftOut) {
@@ -1993,6 +2084,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         goalsScript,
         nodesName,
         goals: [...new Set(goals)],
+        tierGoals: tierGoals.map((ids) => [...new Set(ids)]),
         goalCash: thps4Cash.goalCash([...new Set(goals)], cashRewards),
         text,
         scripts: out,
@@ -2148,6 +2240,9 @@ export function careerJson(
             title: entry.text,
             goals_script: level.result.goalsScript,
             goals: level.result.goals,
+            // (round PROGOALS: the goals of each tier after the main one, in goal_tiers' order - what the level's
+            // pro and Master goals are; the engine reads each goal's tier from its own flags)
+            tier_goals: level.result.tierGoals,
             unlock,
             source,
             career_qb: `levels\\${level.name}\\${level.name}_career.qb`,
@@ -2155,11 +2250,6 @@ export function careerJson(
         });
         for (const g of level.result.leftOutGoals) leftOut.push(g);
         Object.assign(goalCash, level.result.goalCash);
-    });
-    leftOut.push({
-        what: "pro challenges",
-        reason: "THPS4's pro-specific challenges (GoalManager_ProSpecificChallenges*, MarkProSpecificChallengeBeaten...) - THUG2 has none of those commands",
-        source: "scripts/goal_utilities.qb",
     });
     return {
         format: 1,
@@ -2169,6 +2259,13 @@ export function careerJson(
         // (THPS4's CGoal::Win 0x004E6470 rewards a goal won the first time with one goal point - 0x004E9A10)
         points: { kind: "goal_points", per_goal: 1 },
         flow: "career",
+        // (round PROGOALS: the goal tiers after the main goals - GOAL_TIERS)
+        goal_tiers: GOAL_TIERS.map((t) => ({
+            flag: t.flag,
+            title: t.title,
+            spendable: t.spendable,
+            source: "scripts/goal_utilities.qb (the goal constructor 0x004E5C10 locks both flags)",
+        })),
         // (round C4CASH: THPS4's goal_rewards.qb reward_cash per goal - the engine's cash, the HUD's and the progress screen's)
         cash: { goals: goalCash, source: "scripts/goal_rewards.qb reward_cash" },
         // (round C4RACE: the goal scripts the engine starts by name - the race's next waypoint, the horse's spots, the ped
