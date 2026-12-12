@@ -1652,6 +1652,24 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         }
     };
     rounds();
+    // (round BATCH6) Every translation whose scripts the career writes contributes the globals its scripts name - the
+    // career's own rule above (a name that is a global of the translation's sources, not THUG2's, not a script), followed
+    // through the globals' values. The career tricks' and the rides' scripts are translated apart (their own sources):
+    // before, their globals were never written - the same gap THPS3GOALS part 3 closed for THPS3's goal peds.
+    const separateGlobals: number[] = [];
+    const bringGlobals = (code: Iterable<Uint8Array>, own: ReadonlyMap<number, qb.QbValue>): void => {
+        const tr = translator!;
+        const visit = (name: number): void => {
+            if (globals.has(name)) return;
+            const value = tr.globals.get(name) ?? own.get(name);
+            if (value === undefined || thug2.globals.has(name) || tr.where.has(name) || thug2.scripts.has(name)) return;
+            if (!tr.globals.has(name)) tr.globals.set(name, value);
+            globals.add(name);
+            separateGlobals.push(name);
+            for (const n of valueNames(value)) visit(n);
+        };
+        for (const c of code) for (const n of namesIn(c)) visit(n);
+    };
     // the career nodes: the candidates the scripts and globals name (or create by prefix), with the waypoints their
     // links reach - and their trigger scripts brought too (a pick-up's, a ped's, a car's), on their objects; to a fixed
     // point (a ped's script creates the next ped: the race's officer and friends)
@@ -2006,6 +2024,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
             out.set(k, v);
             trickCode.push(v);
         }
+        bringGlobals(trickCode, trickTranslator.globals);
         if (trickTranslator.leftOut.size)
             report.push(
                 `trick scripts: left out ${[...trickTranslator.leftOut].map(([k, v]) => `${k} x${v}`).join(", ")}`,
@@ -2075,6 +2094,13 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     // (round C4LUGE: the ride scripts - thps4_end_ride, THPS4's ride states for the skater)
     const rideScripts = rides.scripts(thug2, names, [...KEPT_IN, ...thps4Rides.RIDE_KEPT_IN]);
     for (const [k, v] of rideScripts.scripts) out.set(k, v);
+    bringGlobals(rideScripts.scripts.values(), rideScripts.globals);
+    for (const g of separateGlobals) for (const n of valueNames(tr.globals.get(g)!)) animNames.add(n);
+    report.push(
+        `separate translations' own globals: ${separateGlobals.length}${
+            separateGlobals.length ? ` (${separateGlobals.map(nameText).join(", ")})` : ""
+        }`,
+    );
     const rideStarted = [...out.values()].some((code) => namesIn(code).includes(checksum(thps4Rides.VEHICLE_START)));
     if (rides.any || rides.states.size)
         report.push(

@@ -167,7 +167,12 @@ export class Rides {
         thug2: scriptPort.Thug2,
         names: Map<number, string>,
         keptIn: readonly string[],
-    ): { ns: string; scripts: Map<number, Buffer>; leftOut: Map<string, number> } {
+    ): {
+        ns: string;
+        scripts: Map<number, Buffer>;
+        leftOut: Map<string, number>;
+        globals: ReadonlyMap<number, qb.QbValue>; // (the translator's: the globals the ride scripts may name - round BATCH6)
+    } {
         let ns = "";
         if (this.any) {
             for (const n of [END_RIDE, VEHICLE_START, ...Object.values(RIDE_PARAMS)]) names.set(checksum(n), n);
@@ -175,6 +180,7 @@ export class Rides {
         }
         const scripts = new Map<number, Buffer>();
         let leftOut = new Map<string, number>();
+        let globals: ReadonlyMap<number, qb.QbValue> = new Map();
         if (this.cart !== undefined && this.states.size) {
             const text = (n: number): string => names.get(n) ?? this.cart!.names.get(n) ?? `#${n.toString(16)}`;
             const map = new Map<number, number>();
@@ -194,8 +200,9 @@ export class Rides {
             for (const [k, v] of translator.run([...map.values()].map((n) => [n, scriptPort.SKATER] as const)))
                 scripts.set(k, v);
             leftOut = translator.leftOut;
+            globals = translator.globals;
         }
-        return { ns, scripts, leftOut };
+        return { ns, scripts, leftOut, globals };
     }
 }
 
