@@ -265,3 +265,216 @@ export function auditTricks(
     }
     return out;
 }
+
+// --- What a goal does with a trick it names (round GOALTRICKS) -----------------------------------------------------
+//
+// A goal names a trick in one of two roles:
+//   - it GIVES the player the trick: THPS4's goal_special_activate (goal_special.qb) runs GoalManager_AddTempSpecialTrick
+//     name=<goal_id>, which puts the goal's `trick_name` (with its trick_type) in a temporary special slot - THUG2's
+//     command the same (src/game/goals/goal_tricks.cpp award_special_trick reads trick_name). That trick is the
+//     goal's own: where THUG2 hasn't it as the same trick, THPS4's is brought (above);
+//   - it looks the trick up in the player's key map: every other trick a goal names - goal_utilities.qb
+//     goal_check_for_required_tricks runs GetKeyComboBoundToTrick on each of `required_tricks` (the "You do not have
+//     all the tricks" warning), the goals' scripts GetKeyComboArrayFromTrickArray tricks=[...] for their key-combo
+//     texts. The player's key map binds THUG2's tricks, so the name must be THUG2's trick of that name, whatever
+//     THPS4's structure of the name is; a brought copy under PREFIX is bound by no key map, and the goal warned of a
+//     trick the player had mapped (College's race through FS Shove-It). Where THUG2 has no trick of the name the
+//     player can't map it at all: THPS4's structure is named (the warning can name it) and the audit counts it as
+//     unmappable.
+// The role is decided by the parameter the trick is passed under, never by the trick.
+
+// The goal parameters whose trick the goal gives (THPS4's / THUG2's GoalManager_AddTempSpecialTrick reads trick_name).
+export const AWARD_KEYS: ReadonlySet<number> = new Set([checksum("trick_name")]);
+
+export type TrickRole = "award" | "keymap";
+export function roleOf(key: number | null): TrickRole {
+    return key !== null && AWARD_KEYS.has(key) ? "award" : "keymap";
+}
+
+// A trick reference: where it is (the token's index in a script's body), the trick structure's name and the key it is
+// passed under - `required_tricks=[...]`, `trick_name=...`, `tricks=[...]` (an item of a list: the list's key) -, or
+// null where it has none.
+export interface TrickRef {
+    index: number;
+    trick: number;
+    key: number | null;
+}
+
+// The trick references of script code (`tricks`: the trick structures' names); a parameter's own key (`name =`) is
+// not one.
+export interface CodeTok {
+    t: number;
+    name(): number | null;
+}
+export function codeTrickRefs(body: readonly CodeTok[], tricks: ReadonlySet<number>): TrickRef[] {
+    const out: TrickRef[] = [];
+    const lines = (t: CodeTok | undefined): boolean => t !== undefined && (t.t === 0x01 || t.t === 0x02);
+    const prev = (k: number): number => {
+        let j = k - 1;
+        while (j >= 0 && lines(body[j])) j--;
+        return j;
+    };
+    const keyBefore = (k: number): number | null => {
+        const eq = prev(k);
+        if (eq < 0 || body[eq]!.t !== 0x07) return null;
+        const key = prev(eq);
+        return key >= 0 && body[key]!.t === 0x16 ? body[key]!.name() : null;
+    };
+    const open: { array: boolean; key: number | null }[] = [];
+    body.forEach((t, k) => {
+        if (t.t === 0x03 || t.t === 0x05) {
+            const parent = open.at(-1);
+            open.push({ array: t.t === 0x05, key: keyBefore(k) ?? (parent?.array ? parent.key : null) });
+        } else if (t.t === 0x04 || t.t === 0x06) open.pop();
+        else if (t.t === 0x16 && tricks.has(t.name()!) && body[k + 1]?.t !== 0x07) {
+            const parent = open.at(-1);
+            out.push({ index: k, trick: t.name()!, key: keyBefore(k) ?? (parent?.array ? parent.key : null) });
+        }
+    });
+    return out;
+}
+
+// The trick references of a value (`key`: the key it sits under; index -1).
+export function valueTrickRefs(
+    value: QbValue,
+    tricks: ReadonlySet<number>,
+    key: number | null = null,
+    out: TrickRef[] = [],
+): TrickRef[] {
+    if (value instanceof Name) {
+        if (tricks.has(value.value)) out.push({ index: -1, trick: value.value, key });
+    } else if (Array.isArray(value)) for (const v of value) valueTrickRefs(v, tricks, key, out);
+    else if (value instanceof Struct)
+        for (const [k, v] of value.entries) valueTrickRefs(v, tricks, k?.value ?? key, out);
+    return out;
+}
+
+// Compiled script code as tokens for codeTrickRefs.
+export function codeToks(code: Uint8Array): CodeTok[] {
+    return [...scriptPort.plainTokens(code)].map(([t, p]) => ({
+        t,
+        name: () => (t === 0x16 ? scriptPort.u32(p) : null),
+    }));
+}
+
+// The name a reference to THPS4's trick `trick` takes in the career (`trickMap`: trickRenames'; `thug2Globals`: the
+// globals THUG2 has): given - the brought structure where there is one; looked up - THUG2's trick of the name where
+// THUG2 has one, else THPS4's (brought, unmappable).
+export function resolvedTrick(
+    trick: number,
+    role: TrickRole,
+    trickMap: ReadonlyMap<number, number>,
+    thug2Globals: ReadonlySet<number>,
+): number {
+    if (role === "keymap" && thug2Globals.has(trick)) return trick;
+    return trickMap.get(trick) ?? trick;
+}
+
+function renamedTricks(value: QbValue, map: ReadonlyMap<number, number>): QbValue {
+    if (value instanceof Name) return map.has(value.value) ? new Name(map.get(value.value)!) : value;
+    if (Array.isArray(value)) return value.map((v) => renamedTricks(v, map));
+    if (value instanceof Struct) return new Struct(value.entries.map(([k, v]) => [k, renamedTricks(v, map)]));
+    return value;
+}
+
+function resolvedValue(
+    value: QbValue,
+    key: number | null,
+    tricks: ReadonlySet<number>,
+    trickMap: ReadonlyMap<number, number>,
+    thug2Globals: ReadonlySet<number>,
+): QbValue {
+    if (value instanceof Name) {
+        if (!tricks.has(value.value)) return value;
+        const to = resolvedTrick(value.value, roleOf(key), trickMap, thug2Globals);
+        return to === value.value ? value : new Name(to);
+    }
+    if (Array.isArray(value)) return value.map((v) => resolvedValue(v, key, tricks, trickMap, thug2Globals));
+    if (value instanceof Struct)
+        return new Struct(
+            value.entries.map(([k, v]) => [k, resolvedValue(v, k?.value ?? key, tricks, trickMap, thug2Globals)]),
+        );
+    return value;
+}
+
+// A Source with its trick references resolved by their role (resolvedTrick) and the trick structures it defines
+// under their career names (trickMap) - their own values (a structure's nollie, extra tricks...) renamed whole: they
+// are the structure, not a goal's reference.
+export function resolveTrickRefs(
+    source: scriptPort.Source,
+    tricks: ReadonlySet<number>,
+    trickMap: ReadonlyMap<number, number>,
+    thug2Globals: ReadonlySet<number>,
+): scriptPort.Source {
+    for (const [name, body] of source.scripts) {
+        const refs = codeTrickRefs(body, tricks);
+        if (!refs.length) continue;
+        const toks = [...body];
+        for (const r of refs) {
+            const to = resolvedTrick(r.trick, roleOf(r.key), trickMap, thug2Globals);
+            if (to !== r.trick) toks[r.index] = scriptPort.nameTok(to, body[r.index]!.i);
+        }
+        source.scripts.set(name, toks);
+    }
+    const globals = new Map<number, QbValue>();
+    for (const [name, value] of source.globals) {
+        if (tricks.has(name)) globals.set(trickMap.get(name) ?? name, renamedTricks(value, trickMap));
+        else globals.set(name, resolvedValue(value, null, tricks, trickMap, thug2Globals));
+    }
+    source.globals.clear();
+    for (const [k, v] of globals) source.globals.set(k, v);
+    return source;
+}
+
+// The audit by role: every reference to a THPS4 trick structure in the career's translated scripts and written
+// globals (`refs`: THPS4's trick, its role, the name it took), counted as
+//   given: THUG2's (the same trick) / brought;  looked up: THUG2's (the player's key map binds it) / brought (wrong:
+//   no key map binds a brought copy - must stay 0) / unmappable (THUG2 has no trick of the name).
+export interface RoleAudit {
+    awardThug2: number;
+    awardBrought: number;
+    keymapThug2: number;
+    keymapBrought: number;
+    keymapUnmappable: Set<number>;
+    unmappable: number;
+}
+export function auditRoles(
+    refs: Iterable<{ trick: number; role: TrickRole; name: number }>,
+    thug2Globals: ReadonlySet<number>,
+): RoleAudit {
+    const out: RoleAudit = {
+        awardThug2: 0,
+        awardBrought: 0,
+        keymapThug2: 0,
+        keymapBrought: 0,
+        keymapUnmappable: new Set(),
+        unmappable: 0,
+    };
+    for (const r of refs) {
+        const thug2s = r.name === r.trick && thug2Globals.has(r.trick);
+        if (r.role === "award") {
+            if (thug2s) out.awardThug2++;
+            else out.awardBrought++;
+        } else if (thug2s) out.keymapThug2++;
+        else if (thug2Globals.has(r.trick)) out.keymapBrought++;
+        else {
+            out.unmappable++;
+            out.keymapUnmappable.add(r.trick);
+        }
+    }
+    return out;
+}
+
+// (round GOALTRICKS 2) The tricks a goal looks up that THUG2 has no trick of (the audit's unmappable references): their
+// career names (the brought structures), once each. The user's decision: such a trick - one a goal requires that THUG2
+// has no version of - comes from THPS4 and is assignable in Edit Tricks while the career runs, so the player can put it
+// on a button and the goal's key-map lookups find it (the career's json `tricks`; the engine's
+// GetConfigurableTricksFromType lists each in its kind's list - Scr / Template as THPS4's data gives it).
+export function assignableTricks(
+    refs: Iterable<{ trick: number; role: TrickRole; name: number }>,
+    thug2Globals: ReadonlySet<number>,
+): number[] {
+    const out = new Set<number>();
+    for (const r of refs) if (r.role === "keymap" && !thug2Globals.has(r.trick)) out.add(r.name);
+    return [...out];
+}
