@@ -45,6 +45,7 @@ import * as thugproKills from "thug2-thugpro-compat/thugpro_kills.ts";
 import type { Animal, Thps4Animals } from "./thps4_animals.ts";
 import { fixGlyphs } from "./thps4_glyphs.ts";
 import { spawnOnObjects } from "./thps4_run_on_object.ts";
+import { startRunsWhereReset } from "./thps4_run_state.ts";
 import * as thps4Walkers from "./thps4_walkers.ts";
 import { VehicleModels } from "./vehicle_models.ts";
 
@@ -907,6 +908,9 @@ export function convert(
     // (round C4PEDANIM: THPS4's RunScriptOnObject spawns the script on the object - thps4_run_on_object.ts)
     spawnOnObjects(sources);
     names.set(checksum("Obj_SpawnScript"), "Obj_SpawnScript");
+    // (round COMBOTIME: the skater's run state reset where THPS4's engine reset it - thps4_run_state.ts)
+    startRunsWhereReset(sources, port.thug2.scripts);
+    for (const n of ["RunStarted", "Skater"]) names.set(checksum(n), n);
     for (const n of ["GameModeEquals", IS_PORTED_CAREER]) names.set(checksum(n), n); // (isCareerMode's)
     const allowed = new Set([...SOURCES, "level", ...nodeScriptFiles(port.sources, array)]);
     const allNames = new Set<number>();

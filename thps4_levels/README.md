@@ -88,6 +88,11 @@ back - they must come out byte-identical - and parses every THPS4 level file.
   `show_goal_timer` (THPS4's engine shows the clock of any goal with a time limit, THUG2's only of a goal given that
   flag); the streams the career plays on
   objects THUG2 hasn't in `<staging>\streams\thps4\pcm.wad` + `pcm.dat` (core `stream_pack.ts`).
+- The skater's run state (`thps4_run_state.ts`, career and free skate): THPS4's engine cleared the skater's
+  end-of-run flags in every reset of the skater (ResetSkaters, InitializeSkaters, ReloadCurrentSkater, KillSkater,
+  SkipToCustomRestart, MoveToRandomRestart); THUG2's skater reset doesn't, its scripts call RunStarted. Every such
+  statement gets RunStarted before it, so a timed goal's clock running out waits for the run to end (a combo lands or
+  bails) as in THPS4. `node thps4_levels/thps4_run_state.ts --thug2 <game>` audits the converted levels.
 
 The THUG2 writers, the geometry conversion, the node arrays and the installing are shared with `thug2-thug1-level-converter/thug1_levels`
 (`thug2-level-converter-core/level_port`); this folder has THPS4's own reader (`thps4.ts`) and `thps4_levels.ts`. `levels.json` also

@@ -23,7 +23,7 @@ Each pinned to a tagged commit in package.json (`git+https://git@github.com/...#
 
 None: nothing here is imported by another repository (package.json exports no module). The converter is used through its commands.
 
-Commands (package.json's `commands`: the tools with a command line - importing a module never runs one): `thps4_levels/migrate_layouts.ts`, `thps4_levels/thps4_levels.ts`, `thps4_levels/thugpro_compare.ts`, `thps4_levels/thugpro_inventory.ts`.
+Commands (package.json's `commands`: the tools with a command line - importing a module never runs one): `thps4_levels/migrate_layouts.ts`, `thps4_levels/thps4_levels.ts`, `thps4_levels/thps4_run_state.ts` (the audit of the skater's run state at each timed goal's start), `thps4_levels/thugpro_compare.ts`, `thps4_levels/thugpro_inventory.ts`.
 
 ## Usage
 

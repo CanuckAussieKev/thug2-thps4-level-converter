@@ -37,6 +37,7 @@ import * as thps4Prefixes from "./thps4_prefixes.ts";
 import * as thps4Races from "./thps4_races.ts";
 import * as thps4Rides from "./thps4_rides.ts";
 import { spawnOnObjects } from "./thps4_run_on_object.ts";
+import { startRunsWhereReset } from "./thps4_run_state.ts";
 import * as thps4Scripts from "./thps4_scripts.ts";
 import * as thps4Stats from "./thps4_stats.ts";
 import * as thps4Voice from "./thps4_voice.ts";
@@ -1069,6 +1070,11 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     report.push(
         `  RunScriptOnObject: ${onObjects.spawned} spawned on the object, ${onObjects.kept} kept (they set handlers)`,
     );
+    // (round COMBOTIME: the skater's run state reset where THPS4's engine reset it - RunStarted before each reset of
+    // the skater: thps4_run_state.ts)
+    const runStarts = startRunsWhereReset(sources, port.thug2.scripts);
+    for (const n of ["RunStarted", "Skater"]) names.set(checksum(n), n);
+    report.push(`  RunStarted before a reset of the skater: ${runStarts.added} added, ${runStarts.already} there`);
     // (round C4PROPTS: THPS4's pro points - the level table goal_give_rewards reads, its global flags, the HUD's goal points
     // scripts: thps4_points.ts)
     const levelTable =
