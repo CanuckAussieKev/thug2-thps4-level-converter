@@ -19,7 +19,8 @@
 //                      (vehicle_models.ts: the model in THUG2's files, its rails and skitch hooks; the car skeleton
 //                      where THPS4's has it) - THPS4's own class, as THUGPRO keeps them (round VEH).
 //   Pedestrian         walkers (Obj_FollowPathLinked): THUG2's ped AI walking (peds_cars.ts); the others standing
-//                      THUG2 peds at their place (THUG2's ped AI, a profile like THPS4's model); animals left out.
+//                      THUG2 peds at their place (THUG2's ped AI, a profile like THPS4's model); animals as
+//                      themselves (thps4_animals.ts - the `animals` hook), else left out.
 //   Waypoint           kept (the objects' paths), ped paths as peds_cars.ts makes them.
 //   ProximNode         left out (THUG2's proximity nodes are boxes of the scene - BoundingBox - not THPS4's radius
 //                      spheres); their trigger scripts run once at the start (they swap objects in and out).
@@ -35,11 +36,12 @@ import * as pedsCars from "thug2-level-converter-core/level_port/peds_cars.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { checksum, Name, Struct, Vector } from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
-import { findCaseless, resolveInstall } from "thug2-level-converter-core/lib/install.ts";
+import { resolveInstall } from "thug2-level-converter-core/lib/install.ts";
 import { truthy } from "thug2-level-converter-core/lib/json.ts";
 import { parseIntStrict } from "thug2-level-converter-core/lib/numbers.ts";
 import { valueText } from "thug2-level-converter-core/lib/text.ts";
 import * as thugproKills from "thug2-thugpro-compat/thugpro_kills.ts";
+import type { Animal, Thps4Animals } from "./thps4_animals.ts";
 import { fixGlyphs } from "./thps4_glyphs.ts";
 import { spawnOnObjects } from "./thps4_run_on_object.ts";
 import { VehicleModels } from "./vehicle_models.ts";
@@ -121,33 +123,6 @@ export const GAME_MODE_NAMES = /^trg_(ctf_(red|blue|green|yellow)(_base)?|flag_(
 // THPS4's scripts\cash_icons.qb 39-60) and kills outside career.
 export const CASH_ICONS = /^trg_cash_icon_\d\d$/i;
 const FLAG_KEYS = new Set(["Type", "model", "lod_dist1", "lod_dist2"].map(checksum));
-// The animals THUG2 has itself (THPS4's Type: THUG2's skeleton and animations for it, as THUG2's own levels set its
-// pigeons up - Boston's TRG_Pigeon: Class=Pedestrian Type=Anl_Pigeon NoPedLogic dont_target SkeletonName=Anl_Pigeon
-// AnimName=animload_anl_pigeon, the same model path as THPS4's): kept with THPS4's trigger script (Pigeon_Generic,
-// THUG2 has it), when THUG2 has the model. The other animals (THPS4's own models and skeletons) stay left out.
-// (round C4VEH: and its seagulls - THUG2's Australia sets them up the same way, TRG_Bird_Gull*: Type=Anl_Seagull
-// SkeletonName=Anl_Seagull AnimName=animload_anl_seagull, THPS4's model path; Alcatraz's tour scares three off an
-// awning, its Alc_Bird)
-export const ANIMALS: Readonly<Record<string, { skeleton: string; anims: string }>> = {
-    anl_pigeon: { skeleton: "Anl_Pigeon", anims: "animload_anl_pigeon" },
-    anl_seagull: { skeleton: "Anl_Seagull", anims: "animload_anl_seagull" },
-};
-
-// (round C4VEH) The animations of an animal THUG2 has (ANIMALS) - its set's files, Data\anims\<set>\*.ska (THUG2's
-// animload_anl_* load each under its file's name) -, for the ped animation commands the career keeps on it (the
-// seagulls' Idle, FlyFromIdle, Fly, Glide); null when `node` is no such animal.
-export function animalAnims(thug2Dir: string, node: Struct, names: ReadonlyMap<number, string>): Set<number> | null {
-    const animal = ANIMALS[nodes.typeOf(node, names)];
-    if (animal === undefined) return null;
-    const folder = findCaseless(thug2Dir, "Data", "anims", animal.anims.replace(/^animload_/i, ""));
-    if (folder === null) return null;
-    return new Set(
-        fs
-            .readdirSync(folder)
-            .filter((f) => /\.ska(\.xbx)?$/i.test(f))
-            .map((f) => checksum(f.replace(/\.ska(\.xbx)?$/i, ""))),
-    );
-}
 // How many kinds of left-out statements the report lists.
 export const REPORTED = parseIntStrict(process.env.THPS4_SCRIPTS_REPORTED ?? "15");
 export const PED_SCRIPTS = `script ${PED_STAND} {\n    Ped_InitAI stand \n}\n`;
@@ -255,6 +230,10 @@ export class Nodes {
     career = false;
     // (round C4RACE) the nodes the career's race goals name as their waypoints (thps4_races.ts): objects, not path points
     raceWaypoints: ReadonlySet<number> = new Set();
+    // (round C4ANIMALS) THPS4's animals - its peds on a skeleton of their own - as themselves: the node's animal
+    // (thps4_animals.ts Thps4Animals.animal), null when it isn't one or doesn't convert; isAnimal: whether it is one.
+    animals: ((node: Struct) => Animal | null) | null = null;
+    isAnimal: (node: Struct) => boolean = () => false;
     readonly counts = new Map<string, number>();
     private index: Map<qb.QbValue, number> | null = null;
 
@@ -551,40 +530,33 @@ export class Nodes {
         }
         if (cls === "pedestrian") {
             if (this.movingNames.has(name.value)) return this.leftOut(null);
+            // (round C4ANIMALS: THPS4's animals are themselves - THPS4's model, skeleton and animations - in the career and
+            // free skate alike, with THPS4's trigger script; one that doesn't convert is left out, never made a man)
+            if (this.isAnimal(node)) {
+                const animal = this.animals?.(node) ?? null;
+                if (animal === null) return this.leftOut("animals (not converted)");
+                this.count("animals (THPS4's own)");
+                const entries: qb.Entry[] = [
+                    ...this.base(node, "Pedestrian"),
+                    [key(n, "Type"), node.get("Type") ?? key(n, "Default")],
+                    [null, key(n, "NoPedLogic")],
+                    [null, key(n, "dont_target")],
+                    [key(n, "SkeletonName"), key(n, animal.skeleton)],
+                    [key(n, "AnimName"), key(n, animal.anims)],
+                    [key(n, "model"), animal.model],
+                ];
+                for (const k of ["SuspendDistance", "lod_dist1", "lod_dist2"]) {
+                    const value = node.get(k);
+                    if (value !== undefined) entries.push([key(n, k), value]);
+                }
+                return this.made(node, entries, scriptPort.PED);
+            }
             // (the career's peds with THPS4's own trigger script - College's intro photographer, the race's officer
             // and friends, the gaps3 thieves: their script moves, animates and arms them as THPS4 does; a standing
             // ped's thps4_ped_stand in its place left the officer still and the friends deaf to the skater - round
             // C4COMBO)
-            // (round C4VEH: an animal THUG2 has stays THUG2's animal in the career too - its own skeleton, not a man's)
-            const kind = nodes.typeOf(node, n);
-            const animal = ANIMALS[kind];
-            const model = node.get("model");
-            if (
-                this.career &&
-                !(animal && typeof model === "string" && this.assets.modelExists(model)) &&
-                (CAREER_ONLY_PEDS.has(name.value) || node.get("TriggerScript") instanceof Name)
-            )
+            if (this.career && (CAREER_ONLY_PEDS.has(name.value) || node.get("TriggerScript") instanceof Name))
                 return this.scriptedPed(node);
-            if (animal && typeof model === "string" && this.assets.modelExists(model)) {
-                this.count("animals (THUG2's)");
-                return this.made(
-                    node,
-                    [
-                        ...this.base(node, "Pedestrian"),
-                        [key(n, "Type"), node.get("Type")!],
-                        [null, key(n, "NoPedLogic")],
-                        [null, key(n, "dont_target")],
-                        [key(n, "SkeletonName"), key(n, animal.skeleton)],
-                        [key(n, "AnimName"), key(n, animal.anims)],
-                        [key(n, "model"), model],
-                        [key(n, "SuspendDistance"), 0],
-                        [key(n, "lod_dist1"), 100],
-                        [key(n, "lod_dist2"), 120],
-                    ],
-                    scriptPort.PED,
-                );
-            }
-            if (kind.startsWith("anl_")) return this.leftOut("animals");
             this.count("standing peds");
             const type = node.get("Type");
             if (!(type instanceof Name)) throw new TypeError("a pedestrian's Type is not a name");
@@ -725,6 +697,31 @@ export interface ConvertOptions {
     emptyRestartScripts?: boolean;
     goalObjects?: ReadonlySet<number>; // (TP-73) goal pick-ups kept for THUGPRO's goal scripts
     killKey?: string; // (TP-76) THUGPRO's load key of the level: its kill zones (thugpro_kills.ts)
+    animals?: Thps4Animals | null; // (round C4ANIMALS) THPS4's animals as themselves (thps4_animals.ts)
+    // (round C4ANIMALS) the ped animation commands (Obj_PlayAnim, Obj_CycleAnim, Obj_WaitAnimFinished) kept where the
+    // objects running the script have the animations: the career's rule (thps4_career.ts animRewrites) for the level's
+    // scripts - the animals' trigger scripts walk, idle and react as THPS4 played them. Without it they are left out.
+    animCommands?: AnimCommands | null;
+}
+
+type Rewrite = (toks: scriptPort.Tok[]) => scriptPort.Tok[] | null;
+// The ped animation commands kept where the animations are the running object's (the career's thps4_career.ts
+// animRewrites; the level's options.animCommands).
+export const ANIM_COMMANDS = ["Obj_PlayAnim", "Obj_CycleAnim", "Obj_WaitAnimFinished"] as const;
+// The rewrites of the ped animation commands: `current` the script being translated, `triggers` the made nodes'
+// [node, trigger script], `sources` the scripts that may be brought; the commands left out with why in `leftOut`.
+export type AnimCommands = (
+    current: () => number | null,
+    triggers: readonly (readonly [number, number])[],
+    sources: readonly scriptPort.Source[],
+    leftOut: Map<number, Set<string>>,
+) => Map<number, Rewrite>;
+
+// (round C4ANIMALS) `made`'s animals THPS4's own (Nodes.animals / isAnimal).
+export function useAnimals(made: Nodes, animals: Thps4Animals | null | undefined): void {
+    if (animals === null || animals === undefined) return;
+    made.animals = (node) => animals.animal(node);
+    made.isAnimal = (node) => animals.isAnimal(node);
 }
 
 export function convert(
@@ -758,6 +755,7 @@ export function convert(
         collides,
     );
     made.goalObjects = options.goalObjects ?? new Set();
+    useAnimals(made, options.animals);
     const madeKept: Struct[] = [];
     for (const node of array) {
         const replaced = node instanceof Struct ? made.convert(node) : made.leftOut(null);
@@ -802,6 +800,16 @@ export function convert(
     let tr: scriptPort.Translator | null = null;
     let spawnPlans: pathSpawns.SpawnPlan[] = [];
     let killReport: string[] = [];
+    // (round C4ANIMALS: the ped animation commands kept for the objects that have the animations - options.animCommands)
+    const animLeftOut = new Map<number, Set<string>>();
+    const rewrites = new Map<number, Rewrite>(REWRITES);
+    const animCommands = options.animCommands?.(
+        () => tr?.translating ?? null,
+        made.triggers.map(([node, script]) => [node, script] as const),
+        sources.filter((s) => allowed.has(s.label)),
+        animLeftOut,
+    );
+    for (const [k, v] of animCommands ?? []) rewrites.set(k, v);
     for (let pass = 0; pass < 2; pass++) {
         const kept = madeKept.map((n) => {
             const name = nameOf(n);
@@ -842,8 +850,8 @@ export function convert(
                 leftOut: options.leftOut ?? [],
                 objects,
                 full: true,
-                rewrites: REWRITES,
-                keptIn: KEPT_IN,
+                rewrites,
+                keptIn: [...KEPT_IN, ...(animCommands === undefined ? [] : ANIM_COMMANDS)],
             },
         );
         tr = translator;
@@ -995,6 +1003,11 @@ export function convert(
             .slice(0, REPORTED)
             .map(([k, v]) => `${k} x${v}`)
             .join(", ")}` +
+        (animLeftOut.size
+            ? `\n  ped animation commands left out in ${animLeftOut.size} scripts: ${[...animLeftOut]
+                  .map(([k, v]) => `${qb.nameText(k, names)} (${[...v].join("; ")})`)
+                  .join(", ")}`
+            : "") +
         killReport
             .map(
                 (l) => `

@@ -27,6 +27,7 @@ import { checksum, Name, Struct } from "thug2-level-converter-core/level_port/qb
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 import { resolveInstall } from "thug2-level-converter-core/lib/install.ts";
 import { decodeLatin1, valueText } from "thug2-level-converter-core/lib/text.ts";
+import type { Thps4Animals } from "./thps4_animals.ts";
 import * as thps4CareerModels from "./thps4_career_models.ts";
 import * as thps4Cash from "./thps4_cash.ts";
 import { fixGlyphs } from "./thps4_glyphs.ts";
@@ -61,7 +62,7 @@ export const LEFT_OUT_GOALS: readonly { pattern: RegExp; reason: string }[] = [
     { pattern: /^AddGoal_Tour/i, reason: "the tour: THUG2 has no tour goal" },
 ];
 // The ped animation commands the career keeps where the animations are the running object's (animRewrites).
-export const ANIM_COMMANDS = ["Obj_PlayAnim", "Obj_CycleAnim", "Obj_WaitAnimFinished"] as const;
+export const ANIM_COMMANDS = thps4Scripts.ANIM_COMMANDS;
 
 // THPS4 commands script_port leaves out of level scripts that the career's goal scripts keep (THUG2 has them; in the
 // career they are the goals' own: freezing the skater for a goal's intro, the goal panels).
@@ -991,6 +992,8 @@ export interface CareerInput {
     levelNames?: ReadonlyMap<string, string> | undefined;
     // the names a rename must not take: every level's people's globals (thps4_levels allPeopleNames - their profiles...)
     taken?: ReadonlySet<number> | undefined;
+    // (round C4ANIMALS) THPS4's animals as themselves (thps4_animals.ts): the career's made as the level's are
+    animals?: Thps4Animals | null | undefined;
 }
 
 export interface CareerLevel {
@@ -1097,6 +1100,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         input.vehicleModels ?? new Map(),
     );
     made.career = true; // (CAREER_ONLY_PEDS: College's intro photographer)
+    thps4Scripts.useAnimals(made, input.animals); // (round C4ANIMALS)
     const gameObjects = new Set<number>();
     for (const n of array) {
         if (n instanceof Struct && nodes.classOf(n, names) === "gameobject" && n.get("Name") instanceof Name)

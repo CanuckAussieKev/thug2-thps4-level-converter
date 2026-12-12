@@ -43,6 +43,7 @@ import * as thugproGoals from "thug2-thugpro-compat/thugpro_goals.ts";
 import * as thugproKills from "thug2-thugpro-compat/thugpro_kills.ts";
 import { nodeArray } from "thug2-thugpro-compat/thugpro_nodes.ts";
 import * as thps4 from "./thps4.ts";
+import { Thps4Animals } from "./thps4_animals.ts";
 import * as thps4Cameras from "./thps4_cameras.ts";
 import * as thps4Career from "./thps4_career.ts";
 import { fixGlyphs } from "./thps4_glyphs.ts";
@@ -449,6 +450,77 @@ export const dropInName = (level: string): string => `${level}_net_dropin`;
 // TP-21 (thug2-thugpro-compat/thugpro/thps4_levels.json net_nodes): the profile's crowns and multiplayer spawns added to the
 // converted nodes (in place: their order is the order online - a crown is picked by its index), THPS4's restarts it
 // names made multiplayer ones. Returns the NeverScript to add (the drop-in script) or "".
+// Round C4ANIMALS - the ped animation commands of the level's scripts (thps4_scripts.ts AnimCommands) kept by the
+// career's rule (thps4_career.ts animRewrites): where the objects running the script - its runners (scriptRunners: the
+// made nodes' trigger scripts and what they hand on) - have the animations it names. The runners with animations are
+// THPS4's animals (thps4_animals.ts: their set's); the level's people run THUG2's ped AI there, not THPS4's scripts.
+const NODE_ARRAY = qb.checksum("NodeArray");
+export function levelAnimCommands(
+    array: readonly qb.QbValue[],
+    names: ReadonlyMap<number, string>,
+    animals: Thps4Animals,
+    current: () => number | null,
+    triggers: readonly (readonly [number, number])[],
+    sources: readonly scriptPort.Source[],
+    leftOut: Map<number, Set<string>>,
+): Map<number, (toks: scriptPort.Tok[]) => scriptPort.Tok[] | null> {
+    const bodies = new Map<number, scriptPort.Tok[]>();
+    const globals = new Map<number, qb.QbValue>();
+    for (const s of sources) {
+        for (const [k, v] of s.scripts) bodies.set(k, v);
+        for (const [k, v] of s.globals) if (k !== NODE_ARRAY) globals.set(k, v);
+    }
+    const byName = new Map<number, Struct>();
+    for (const n of array) {
+        const v = n instanceof Struct ? n.get("Name") : undefined;
+        if (v instanceof Name && !byName.has(v.value)) byName.set(v.value, n as Struct);
+    }
+    // (the node array's scripts are run by its nodes: the trigger scripts by their node, a waypoint's SpawnObjScript by
+    // the objects walking a path through it - Zoo's penguins waddle by Zoo_Penguin_Waddle so; named in the array as a
+    // global it read as run by objects not known)
+    const runs = [...triggers, ...pathSpawnRunners(array, names)];
+    const runners = thps4Career.scriptRunners(bodies, globals, runs, new Map(), new Set(), new Set(byName.keys()));
+    const anims = (node: number): ReadonlySet<number> | null | undefined => {
+        const source = byName.get(node);
+        if (source === undefined) return undefined;
+        const animal = animals.animal(source);
+        return animal === null ? null : animals.anims(animal);
+    };
+    const text = (n: number): string => names.get(n) ?? `#${n.toString(16).padStart(8, "0")}`;
+    return thps4Career.animRewrites(current, runners, anims, text, leftOut);
+}
+
+// [object, script]: each waypoint's SpawnObjScript with the objects (not waypoints) whose Links lead along a path
+// through it.
+export function pathSpawnRunners(array: readonly qb.QbValue[], names: ReadonlyMap<number, string>): [number, number][] {
+    const out: [number, number][] = [];
+    const linksOf = (n: Struct): number[] => {
+        const links = n.get("Links");
+        return Array.isArray(links) ? links.filter((v): v is number => typeof v === "number") : [];
+    };
+    const isWaypoint = (i: number): boolean => {
+        const n = array[i];
+        return n instanceof Struct && nodes.classOf(n, names) === "waypoint";
+    };
+    for (const n of array) {
+        if (!(n instanceof Struct) || nodes.classOf(n, names) === "waypoint") continue;
+        const object = n.get("Name");
+        if (!(object instanceof Name)) continue;
+        const seen = new Set<number>();
+        const todo = linksOf(n).filter(isWaypoint);
+        while (todo.length) {
+            const i = todo.pop()!;
+            if (seen.has(i)) continue;
+            seen.add(i);
+            const waypoint = array[i] as Struct;
+            const script = waypoint.get("SpawnObjScript");
+            if (script instanceof Name) out.push([object.value, script.value]);
+            todo.push(...linksOf(waypoint).filter(isWaypoint));
+        }
+    }
+    return out;
+}
+
 export function addNetNodes(
     base: string,
     level: string,
@@ -777,6 +849,8 @@ export function cmdConvert(args: Args): void {
     // THUG2's Ped_F; the peds whose models don't convert, and all without it, keep THUG2's (peds_cars / profile())
     const peds =
         port === null ? null : new thps4Peds.Thps4Peds(args.thps4, { thug2: args.thug2, thug2Anims: port.thug2.anims });
+    // (round C4ANIMALS: THPS4's animals - its peds on skeletons of their own - as themselves: thps4_animals.ts)
+    const animals = new Thps4Animals(args.thps4);
     const report0 = peds?.unusable ? [`THPS4's own people left out: ${peds.unusable}`] : [];
     // (the careers' renames keep off every level's people's names - allPeopleNames; round C4PEDCRASH)
     const peopleNames =
@@ -827,15 +901,15 @@ export function cmdConvert(args: Args): void {
         let moving: Struct[] = [];
         let movingScripts = new Map<string, string>();
         if (pedsCarsWanted(base)) {
-            // (THPS4's animals - Zoo's penguins, Carnival's pigs... - walk their paths too: not as people. Nor the
-            // career-only peds: College's intro photographer walks his path by his own trigger script, which kills
+            // (THPS4's animals - Zoo's penguins, Carnival's pigs... - walk their paths too: not as people - their own
+            // trigger scripts walk them, thps4_animals.ts. Nor the career-only peds: College's intro photographer walks his path by his own trigger script, which kills
             // him outside the career - made a walker, he walked in free skate and his ped-AI script, under his
             // trigger script's name, took the place of THPS4's in the career - round C4TPOSE)
             const people = array.map((n) => {
                 if (!(n instanceof Struct)) return n;
                 const name = n.get("Name");
                 const careerOnly = name instanceof Name && thps4Scripts.CAREER_ONLY_PEDS.has(name.value);
-                return careerOnly || nodes.typeOf(n, names).startsWith("anl_") ? new Struct([]) : n;
+                return careerOnly || animals.isAnimal(n) ? new Struct([]) : n;
             });
             let movingStats: pedsCars.PedsCarsStats;
             [moving, movingScripts, movingStats] = pedsCars.convert(
@@ -918,6 +992,10 @@ export function cmdConvert(args: Args): void {
                     // (TP-73: the pick-ups THUGPRO's goal scripts name)
                     ...(tpGoalNodes !== null ? { goalObjects: tpGoalNodes } : {}),
                     killKey: load, // (TP-76)
+                    animals, // (round C4ANIMALS)
+                    // (round C4ANIMALS: the animals' animation commands, by the career's rule - thps4_career.ts)
+                    animCommands: (current, triggers, sources, leftOut) =>
+                        levelAnimCommands(array, names, animals, current, triggers, sources, leftOut),
                 },
             );
             ({ converted, kills, scripts: brought, text: extraText, hasSetup } = result);
@@ -1084,27 +1162,30 @@ export function cmdConvert(args: Args): void {
         );
         if (rigs.changed.length) report.push(`  peds given their profile's skeleton: ${rigs.changed.join(", ")}`);
         if (/^script load_level_anims\b/im.test(extraText)) throw new FormatError(`${name}: load_level_anims defined`);
-        // (and the animals' - the pigeons': nothing else loads them, pedRigs.otherAnims)
-        const animals = pedRigs.otherAnims([...converted, ...moving], names);
+        // (and the animals' - THPS4's own sets, thps4_animals.ts: nothing else loads them, pedRigs.otherAnims)
+        const animals_ = pedRigs.otherAnims([...converted, ...moving], names);
         // (the career's animals' too - Kona's career pigeons: the career's .qb comes after this one, whose
         // load_level_anims is the only one run - round THPS4PEDS)
-        if (port !== null && !args.noCareer) {
-            for (const n of array) {
-                const animal = n instanceof Struct ? thps4Scripts.ANIMALS[nodes.typeOf(n, names)] : undefined;
-                if (animal !== undefined && !animals.includes(animal.anims)) animals.push(animal.anims);
-            }
-            animals.sort();
+        const animalSets = new Map<string, string>(); // set script -> its NeverScript
+        for (const n of array) {
+            const animal = n instanceof Struct && port !== null ? animals.animal(n) : null;
+            if (animal === null) continue;
+            animalSets.set(animal.anims.toLowerCase(), animals.script(animal));
+            if (!args.noCareer && !animals_.some((a) => a.toLowerCase() === animal.anims.toLowerCase()))
+                animals_.push(animal.anims);
         }
+        animals_.sort();
+        const animalsText = animals_.map((a) => animalSets.get(a.toLowerCase()) ?? "").join("");
         const [ownText, ownLoads] = own === null ? ["", []] : thps4Peds.animScripts(peds!, own);
         const animsText =
-            rigs.human || animals.length
-                ? ownText + pedRigs.loadLevelAnimsNs(rigs.female > 0, [...animals, ...ownLoads])
+            rigs.human || animals_.length
+                ? ownText + animalsText + pedRigs.loadLevelAnimsNs(rigs.female > 0, [...animals_, ...ownLoads])
                 : "";
         // (and the sets the peds a network game may make need there: <level>_net_anims, the level structure's
         // extranetanimsscript - netAnimSets)
         const netSets = netAnimSets(
             [...converted, ...moving],
-            [...(rigs.female > 0 ? [pedRigs.FEMALE.anims] : []), ...animals, ...ownLoads],
+            [...(rigs.female > 0 ? [pedRigs.FEMALE.anims] : []), ...animals_, ...ownLoads],
         );
         const netAnims = netSets.length ? `${name}_net_anims` : null;
         if (netAnims !== null) report.push(`  animation sets loaded in network games too: ${netSets.join(", ")}`);
@@ -1211,6 +1292,7 @@ export function cmdConvert(args: Args): void {
                 levelFiles: [files.qb, ...globSuffix(folder, "_scripts.qb")],
                 array,
                 taken: peopleNames,
+                animals, // (round C4ANIMALS: the career's animals as themselves)
                 // (round C4PROPTS: the levels of the run by THPS4's load script, for the career's level table)
                 levelNames: new Map(wanted.map((w) => [`load_${w.toLowerCase()}`, levelName(w, args.legacyNames)])),
                 names: new Map(names),
@@ -1241,12 +1323,12 @@ export function cmdConvert(args: Args): void {
                           }
                         : undefined,
                 // (their animations, for the ped animation commands the career keeps - round THPS4INTRO)
-                // (round C4VEH: and an animal THUG2 has, its own set's - thps4_scripts.ts animalAnims)
+                // (round C4ANIMALS: and an animal, its THPS4 set's - thps4_animals.ts)
                 anims: (node) => {
                     const source = sourceNodes.get(node);
                     if (source === undefined) return undefined;
-                    const animal = thps4Scripts.animalAnims(args.thug2, source, names);
-                    if (animal !== null) return animal;
+                    const animal = animals.animal(source);
+                    if (animal !== null) return animals.anims(animal);
                     return peds !== null && peds.unusable === null ? thps4Peds.nodeAnims(peds, source, base) : null;
                 },
                 personAnim:
@@ -1393,6 +1475,8 @@ export function cmdConvert(args: Args): void {
         report.push(peds.write(out));
         for (const [what, why] of peds.failures) report.push(`  THPS4's person left THUG2's: ${what} - ${why}`);
     }
+    // (THPS4's animals the levels use: skeletons\THPS4_*, models\THPS4_Peds\animals, anims\THPS4 - thps4_animals.ts)
+    if (port !== null) report.push(animals.write(out));
     // THPS4's streams the career plays on its objects (College's intro: photoguy_sch_goal_intro) THUG2's pcm.wad
     // hasn't: <out>/streams/thps4/pcm.wad + pcm.dat (core stream_pack.ts), installed with the levels; the engine adds
     // the pack to the game's stream index. A partial convert keeps the pack's other streams.
