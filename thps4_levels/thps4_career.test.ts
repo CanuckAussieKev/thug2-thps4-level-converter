@@ -12,6 +12,7 @@ import {
     callLocalCommands,
     careerJson,
     careerMode,
+    goalCommandScripts,
     goalWrapperCalls,
     namedAnims,
     PREFIX,
@@ -531,4 +532,26 @@ test("proAnimTypes: the type= a pro's script is run with, on an object (`<obj>:O
     // printf type="nope" (not a list asker)
     const other = [name("printf"), name("type"), op(0x07), text("nope"), eol];
     assert.deepEqual(proAnimTypes([spawned, asked, other]), ["success", "wait"]);
+});
+
+test("goalCommandScripts: the brought scripts with a left-out command's statement (an object's too), not a value", () => {
+    const S = (n: string) => checksum(n);
+    const bodies = new Map<number, Tok[]>([
+        // (THPS4's SF2_Scripts.qb shape: `if GoalManager_GoalIsActive name=X` / `GoalManager_EditGoal name=X params={...}`)
+        [
+            S("check"),
+            [NL, op(0x25), nm("GoalManager_GoalIsActive"), NL, nm("GoalManager_EditGoal"), nm("name"), EQ, nm("g"), NL],
+        ],
+        [S("onObject"), [NL, nm("TRG_Thing"), op(0x42), nm("GoalManager_WinGoal"), NL]],
+        [S("asValue"), [NL, nm("SpawnScript"), nm("scr"), EQ, nm("GoalManager_EditGoal"), NL]],
+        [S("plain"), [NL, nm("Printf"), NL]],
+        [S("notBrought"), [NL, nm("GoalManager_EditGoal"), NL]],
+    ]);
+    const contexts = new Map(["check", "onObject", "asValue", "plain"].map((n) => [S(n), new Set(["none" as const])]));
+    const out = goalCommandScripts(contexts, bodies, ["GoalManager_EditGoal", "goalmanager_wingoal"]);
+    assert.deepEqual(
+        out,
+        [S("check"), S("onObject")].sort((a, b) => a - b),
+    );
+    assert.deepEqual(goalCommandScripts(contexts, bodies, []), []);
 });

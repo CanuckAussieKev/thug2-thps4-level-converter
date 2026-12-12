@@ -942,6 +942,35 @@ export function levelHandOffs(
     return [...out].sort((a, b) => a - b);
 }
 
+// (round TETRIS) The level's scripts whose free-skate translation left out a command the career keeps: the free-skate
+// level leaves THPS4's goal commands out of every script it brings (PC-THPS4-8's left_out_commands - free skate has
+// no THPS4 goals), and the career used the level's translations as they were. San Francisco's ledge and rail triggers
+// call SF2_Tetris_TrickCheck, whose `GoalManager_EditGoal params={trick_flag=1}` tells the trick-list goal a trick
+// went into or off the ledge (THUG2's trick-list goal checks the landed tricks only while its trick_flag is set -
+// skate/trick_goals.cpp FallingTricksGoal::check_tricks); without it no trick ever counted. Every script the
+// free-skate translation brought (`contexts`) with a statement of one of those commands (`leftOut`), in THPS4's
+// `bodies`: the career translates it again, in the contexts the level ran it in, and its copy replaces the level's
+// in the career only.
+export function goalCommandScripts(
+    contexts: ReadonlyMap<number, ReadonlySet<scriptPort.Context>>,
+    bodies: ReadonlyMap<number, readonly scriptPort.Tok[]>,
+    leftOut: readonly string[],
+): number[] {
+    const commands = new Set(leftOut.map(checksum));
+    const out: number[] = [];
+    for (const script of contexts.keys()) {
+        const body = bodies.get(script) ?? [];
+        const uses = body.some((t, k) => {
+            if (t.t !== 0x16 || !commands.has(t.name()!)) return false;
+            const before = k > 0 ? body[k - 1]! : null;
+            // (a statement's command, or an object's: `<object>:<command>`)
+            return before === null || scriptPort.EOL.includes(before.t) || before.t === 0x42;
+        });
+        if (uses) out.push(script);
+    }
+    return out.sort((a, b) => a - b);
+}
+
 // The level's peds running their own THPS4 trigger script (the free-skate level's node carries THPS4's TriggerScript:
 // thps4_scripts.ts Nodes, every ped not handed to THPS4's generic ped AI - round C4RULES2, every mode). In the career
 // they are made as the career's scripted peds under their own names, so the career's copy replaces the level's
@@ -991,6 +1020,10 @@ export interface CareerInput {
     // the Vehicles whose THPS4 model THUG2 has (vehicle_models.ts): the career's cars made as the level's are
     vehicleModels?: ReadonlyMap<number, thps4Scripts.VehicleModel> | undefined;
     levelScripts: ReadonlySet<number>; // the scripts the level's .qb defines (used as they are)
+    // (round TETRIS) the free-skate translation's scripts with their contexts, and the THPS4 commands it left out
+    // besides script_port's (PC-THPS4-8's goal commands): goalCommandScripts
+    freeSkateContexts?: ReadonlyMap<number, ReadonlySet<scriptPort.Context>> | undefined;
+    freeSkateLeftOut?: readonly string[] | undefined;
     // every name the level's .qb scripts name (round C4GOALS: levelHandOffs - the THPS4 scripts they call that only the
     // career brings)
     levelNamed?: ReadonlySet<number> | undefined;
@@ -1372,6 +1405,24 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     if (handOffs.length)
         report.push(
             `level scripts' hand-offs brought: ${handOffs.map((n) => names.get(n) ?? n.toString(16)).join(", ")}`,
+        );
+    // (round TETRIS: the level's scripts that lost a goal command in free skate, the career's own - goalCommandScripts)
+    const freeSkateContexts = input.freeSkateContexts ?? new Map<number, ReadonlySet<scriptPort.Context>>();
+    const goalCommandLevel = goalCommandScripts(freeSkateContexts, bodies, input.freeSkateLeftOut ?? []).filter(
+        (s) => input.levelScripts.has(s) && !rootSet.has(s),
+    );
+    for (const script of goalCommandLevel) {
+        provided.delete(script);
+        const [first, ...more] = [...(freeSkateContexts.get(script) ?? [])];
+        addRoot(script, first ?? scriptPort.NONE);
+        for (const context of more) roots.push([script, context]);
+    }
+    if (goalCommandLevel.length)
+        report.push(
+            `level scripts with goal commands translated again: ${goalCommandLevel
+                .map((n) => names.get(n) ?? n.toString(16))
+                .sort()
+                .join(", ")}`,
         );
     // (round C4ANIM: each goal's pro animation lists as THPS4 finds them - proAnimLists -, under the names THUG2's
     // GoalManager_GetGoalAnimations looks for first; the scripts their entries run (script_name) on the pro)

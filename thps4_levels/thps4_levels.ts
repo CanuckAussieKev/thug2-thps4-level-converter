@@ -1043,6 +1043,10 @@ export function cmdConvert(args: Args): void {
         let converted: Struct[];
         let levelSources: scriptPort.Source[] = [];
         let tpGoalNodes: Set<number> | null = null;
+        // (round TETRIS: the free-skate translation's script contexts and the goal commands it left out - PC-THPS4-8 -,
+        // for the career's copies of the level scripts that lost one: thps4_career.ts goalCommandScripts)
+        let freeSkateContexts: ReadonlyMap<number, ReadonlySet<scriptPort.Context>> = new Map();
+        let freeSkateLeftOut: readonly string[] = [];
         // (the Vehicles whose THPS4 model THUG2 can have: the level's and its career's - vehicle_models.ts)
         let vehiclePlan = new Map<number, string>();
         let vehicleModels = new Map<number, thps4Scripts.VehicleModel>();
@@ -1096,6 +1100,8 @@ export function cmdConvert(args: Args): void {
                 },
             );
             ({ converted, kills, scripts: brought, text: extraText, hasSetup } = result);
+            freeSkateContexts = result.translator.contexts;
+            freeSkateLeftOut = leftOut;
             report.push(`  ${result.report}`);
             // (the kept Vehicles' models in THUG2's files: <staging>\models\thps4\..., each once - the goals' trams,
             // cars and cranes the conversion left out bring none)
@@ -1402,6 +1408,8 @@ export function cmdConvert(args: Args): void {
                 converted: [...converted, ...moving],
                 vehicleModels, // (round C4COMBO: the goals' cars - College's Viper - made as the level's are)
                 levelScripts: new Set(levelDefined.scripts.keys()),
+                freeSkateContexts, // (round TETRIS)
+                freeSkateLeftOut,
                 // (round C4GOALS: the THPS4 scripts the level's scripts name that only the career brings)
                 levelNamed: new Set(
                     [...levelDefined.scripts.values()].flatMap((body) =>
