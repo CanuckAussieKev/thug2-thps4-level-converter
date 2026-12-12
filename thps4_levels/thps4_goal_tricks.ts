@@ -464,3 +464,17 @@ export function auditRoles(
     }
     return out;
 }
+
+// (round GOALTRICKS 2) The tricks a goal looks up that THUG2 has no trick of (the audit's unmappable references): their
+// career names (the brought structures), once each. The user's decision: such a trick - one a goal requires that THUG2
+// has no version of - comes from THPS4 and is assignable in Edit Tricks while the career runs, so the player can put it
+// on a button and the goal's key-map lookups find it (the career's json `tricks`; the engine's
+// GetConfigurableTricksFromType lists each in its kind's list - Scr / Template as THPS4's data gives it).
+export function assignableTricks(
+    refs: Iterable<{ trick: number; role: TrickRole; name: number }>,
+    thug2Globals: ReadonlySet<number>,
+): number[] {
+    const out = new Set<number>();
+    for (const r of refs) if (r.role === "keymap" && !thug2Globals.has(r.trick)) out.add(r.name);
+    return [...out];
+}

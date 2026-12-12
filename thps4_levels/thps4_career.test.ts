@@ -49,6 +49,7 @@ const level = (goals: string[]): CareerLevel => ({
     pauseText: "",
     rides: false,
     skaterAnims: [],
+    assignableTricks: [],
     stringPrefixes: [],
     prefixAudit: [],
     report: [],
@@ -690,4 +691,11 @@ test("goalCommandScripts: the brought scripts with a left-out command's statemen
         [S("check"), S("onObject")].sort((a, b) => a - b),
     );
     assert.deepEqual(goalCommandScripts(contexts, bodies, []), []);
+});
+
+test("callLocalCommands: THPS4's AddTextureToVram / RemoveTextureFromVram as the engine's picture commands (round GOALTRICKS 2)", () => {
+    const body = [nm("AddTextureToVram"), op(0x01), nm("RemoveTextureFromVram"), op(0x01)];
+    assert.equal(callLocalCommands(body), 2);
+    assert.equal(body[0]!.name(), checksum("PortedCareer_LoadTexture"));
+    assert.equal(body[2]!.name(), checksum("PortedCareer_UnloadTexture"));
 });

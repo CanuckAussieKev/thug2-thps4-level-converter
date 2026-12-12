@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { checksum, Local, Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 import {
+    assignableTricks,
     auditRoles,
     auditTricks,
     codeTrickRefs,
@@ -339,4 +340,23 @@ test("auditRoles: given / looked up, THUG2's, brought or unmappable", () => {
         keymapUnmappable: new Set([rowley]),
         unmappable: 1,
     });
+});
+
+test("assignableTricks: the brought tricks a goal looks up that THUG2 has no trick of, once each (round GOALTRICKS 2)", () => {
+    const shove = checksum("Trick_FSShoveIt");
+    const rowley = checksum("Trick_RowleyDarkSlide");
+    const misty = checksum("Trick_MistyFlip");
+    const brought = checksum("thps4_Trick_RowleyDarkSlide");
+    assert.deepEqual(
+        assignableTricks(
+            [
+                { trick: shove, role: "keymap", name: shove },
+                { trick: rowley, role: "keymap", name: brought },
+                { trick: rowley, role: "keymap", name: brought },
+                { trick: misty, role: "award", name: checksum("thps4_Trick_MistyFlip") },
+            ],
+            new Set([shove]),
+        ),
+        [brought],
+    );
 });

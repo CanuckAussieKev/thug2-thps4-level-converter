@@ -33,6 +33,7 @@ import * as thps4Cash from "./thps4_cash.ts";
 import { fixGlyphs } from "./thps4_glyphs.ts";
 import * as goalTricks from "./thps4_goal_tricks.ts";
 import * as thps4Pause from "./thps4_pause.ts";
+import * as thps4Pictures from "./thps4_pictures.ts";
 import * as thps4Points from "./thps4_points.ts";
 import * as thps4Prefixes from "./thps4_prefixes.ts";
 import * as thps4Races from "./thps4_races.ts";
@@ -216,6 +217,8 @@ export const LOCAL_COMMANDS: ReadonlyMap<number, number> = new Map([
     [checksum("KillLocal"), checksum("Kill")],
     // (round C4CASH: THPS4's cash commands the engine's - thps4_cash.ts)
     ...thps4Cash.COMMAND_EDITS,
+    // (round GOALTRICKS 2: THPS4's picture commands the engine's - thps4_pictures.ts)
+    ...thps4Pictures.COMMAND_EDITS,
 ]);
 export function callLocalCommands(body: scriptPort.Tok[]): number {
     let changed = 0;
@@ -1150,6 +1153,10 @@ export interface CareerLevel {
     // (round SPECIALTRICK) THPS4's skater animations the brought tricks play that THUG2's skater hasn't (their names):
     // the content pipeline's thps4_skater retargets them (careerJson skater_anims), the level loads them as the rides'
     skaterAnims: string[];
+    // (round GOALTRICKS 2) the brought tricks the level's goals look up in the key map that THUG2 has no trick of (their
+    // career names, thps4_goal_tricks.ts assignableTricks): the career makes them assignable in Edit Tricks
+    // (careerJson tricks)
+    assignableTricks: string[];
     // the prefixes the career passes that THUG2's prefix rule misses for some node of the level or the career
     // (thps4_prefixes.ts): the level's <node array>_string_prefixes
     stringPrefixes: string[];
@@ -1446,6 +1453,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     rewrites.set(panelKey, thps4Cash.panelFontRewrite(rewrites.get(panelKey)));
     for (const name of thps4Cash.PROVIDED) provided.add(name);
     for (const name of thps4Points.PROVIDED) provided.add(name);
+    for (const name of thps4Pictures.PROVIDED) provided.add(name);
     const thug2 = port.thug2;
     let translator: scriptPort.Translator | null = null;
     let out = new Map<number, Buffer>();
@@ -2019,6 +2027,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
             roleRefs.push({ trick: careerTrickNames.get(r.trick)!, role: goalTricks.roleOf(r.key), name: r.trick });
     }
     const roleAudit = goalTricks.auditRoles(roleRefs, thug2.globals);
+    const assignable = goalTricks.assignableTricks(roleRefs, thug2.globals);
     report.push(
         `goal trick references: given ${roleAudit.awardThug2} THUG2's, ${roleAudit.awardBrought} brought; looked up in the key map ${roleAudit.keymapThug2} THUG2's, ${roleAudit.keymapBrought} brought, ${roleAudit.unmappable} unmappable${
             roleAudit.keymapUnmappable.size
@@ -2061,6 +2070,8 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     names.set(CAN_RETRY_GOAL, "can_retry_goal"); // (careerRewrites')
     names.set(checksum(thps4Cash.ADD_CASH), thps4Cash.ADD_CASH); // (round C4CASH: the cash commands, LOCAL_COMMANDS')
     names.set(checksum(thps4Cash.GET_CASH), thps4Cash.GET_CASH);
+    names.set(checksum(thps4Pictures.LOAD_TEXTURE), thps4Pictures.LOAD_TEXTURE); // (round GOALTRICKS 2)
+    names.set(checksum(thps4Pictures.UNLOAD_TEXTURE), thps4Pictures.UNLOAD_TEXTURE);
     names.set(checksum("reward_cash"), "reward_cash");
     // (round SPECIALTRICK: and the globals holding a local string - THPS4's trick structures -, which globalsNs leaves out)
     let text = tr.globalsNs() + goalTricks.localGlobalsNs(globals, tr.globals, names) + rideScripts.ns;
@@ -2125,6 +2136,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         pauseText: thps4Pause.pauseItemsScript(new Set(thps4Pause.PAUSE_SCRIPTS.filter((t) => out.has(checksum(t))))),
         rides: rideStarted,
         skaterAnims: [...skaterAnims].map(nameText).sort(),
+        assignableTricks: assignable.map(nameText).sort(),
         stringPrefixes: [...listed].sort(),
         prefixAudit,
         report,
@@ -2300,6 +2312,10 @@ export function careerJson(
         // (round SPECIALTRICK: THPS4's skater animations the career's tricks play that THUG2's skater hasn't - the
         // content pipeline's thps4_skater retargets them onto THUG2's skeleton: thps4_goal_tricks.ts)
         skater_anims: [...new Set(levels.flatMap((l) => l.result.skaterAnims))].sort(),
+        // (round GOALTRICKS 2: the tricks the career's goals look up that THUG2 has no trick of - brought, and assignable
+        // in Edit Tricks while the career runs: the engine's GetConfigurableTricksFromType adds the loaded ones to the
+        // list of their kind)
+        tricks: [...new Set(levels.flatMap((l) => l.result.assignableTricks))].sort(),
         levels: careerLevels,
         left_out: leftOut,
     };
