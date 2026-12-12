@@ -932,6 +932,8 @@ export function cmdConvert(args: Args): void {
     const structs = levelStructs(args.thps4);
     const thug2 = new pedsCars.Thug2Assets(args.thug2);
     const port = args.noScripts ? null : new thps4Scripts.Port(args.thps4, args.thug2);
+    // (round NODROP: every script THPS4 defines, in any of its files - a script it defines nowhere is no drop)
+    if (port !== null) scriptPort.knowGameScriptsIn(path.join(resolveInstall(args.thps4, "thps4"), "data"));
     // THPS4's own people (thps4_peds.ts: its ped and pro models, skeleton and animations), where THPS4's skeleton is
     // THUG2's Ped_F; the peds whose models don't convert, and all without it, keep THUG2's (peds_cars / profile())
     const peds =
