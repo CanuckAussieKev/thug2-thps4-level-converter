@@ -47,7 +47,7 @@ import { fixGlyphs } from "./thps4_glyphs.ts";
 import { spawnOnObjects } from "./thps4_run_on_object.ts";
 import { startRunsWhereReset } from "./thps4_run_state.ts";
 import * as thps4Walkers from "./thps4_walkers.ts";
-import { VehicleModels } from "./vehicle_models.ts";
+import { MODEL_SCRIPTS, type ModelScripts, VehicleModels } from "./vehicle_models.ts";
 
 // THPS4's script files whose scripts may be brought along (the level's own files: "level"; the designers' shared
 // files). Goals, menus, peds' and the skater's scripts are THPS4's game, not the level's.
@@ -834,6 +834,9 @@ export interface ConvertOptions {
     // the level's scripts - the animals' and the peds' own trigger scripts walk, idle and react as THPS4 played them.
     // Without it they are left out (script_port LEFT_OUT).
     animCommands?: AnimCommands | null;
+    // (round FLOATGOAL) the scripts the Vehicles' THPS4 models hand the skater (vehicle_models.ts modelScripts), by the
+    // Vehicle's node name: brought with the level's for each kept Vehicle, run on the skater
+    modelScripts?: ReadonlyMap<number, ModelScripts>;
 }
 
 type Rewrite = (toks: scriptPort.Tok[]) => scriptPort.Tok[] | null;
@@ -904,7 +907,10 @@ export function convert(
             if (!killsIn.has(script.value)) wanted.add(script.value);
         }
     }
-    const sources = [...port.sources, ...levelSources];
+    // (round FLOATGOAL: the Vehicles' models' scripts - each model's once)
+    const modelSources = [...new Set([...(options.modelScripts?.values() ?? [])].map((m) => m.source))];
+    for (const s of modelSources) for (const [k, v] of s.names) if (!names.has(k)) names.set(k, v);
+    const sources = [...port.sources, ...levelSources, ...modelSources];
     // (round C4PEDANIM: THPS4's RunScriptOnObject spawns the script on the object - thps4_run_on_object.ts)
     spawnOnObjects(sources);
     names.set(checksum("Obj_SpawnScript"), "Obj_SpawnScript");
@@ -912,7 +918,7 @@ export function convert(
     startRunsWhereReset(sources, port.thug2.scripts);
     for (const n of ["RunStarted", "Skater"]) names.set(checksum(n), n);
     for (const n of ["GameModeEquals", IS_PORTED_CAREER]) names.set(checksum(n), n); // (isCareerMode's)
-    const allowed = new Set([...SOURCES, "level", ...nodeScriptFiles(port.sources, array)]);
+    const allowed = new Set([...SOURCES, "level", MODEL_SCRIPTS, ...nodeScriptFiles(port.sources, array)]);
     const allNames = new Set<number>();
     for (const n of array) if (n instanceof Struct && nameOf(n) !== null) allNames.add(nameOf(n)!);
     const rewrites = new Map([
@@ -1018,6 +1024,9 @@ export function convert(
         for (const plan of spawnPlans) roots.push(...plan.roots);
         for (const [nodeName, script, context] of made.triggers)
             if (!never.has(nodeName)) roots.push([script, context]);
+        // (round FLOATGOAL: a kept Vehicle's model's scripts, run on the skater - vehicle_models.ts modelScripts)
+        for (const [nodeName, model] of options.modelScripts ?? [])
+            if (nodeNames.has(nodeName)) for (const script of model.triggers) roots.push([script, scriptPort.SKATER]);
         // (round C4RULES: the bouncy objects' CollideScript in free skate too - collideEntries)
         for (const [nodeName, script] of made.collideScripts)
             if (!never.has(nodeName)) roots.push([script, scriptPort.BOUNCY]);

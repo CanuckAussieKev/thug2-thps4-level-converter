@@ -17,6 +17,7 @@
   },
   "commands": [
     "thps4_levels/migrate_layouts.ts",
+        "thps4_levels/model_triggers.ts",
     "thps4_levels/thps4_levels.ts",
     "thps4_levels/terrain_sounds.ts",
     "thps4_levels/thps4_run_state.ts",
