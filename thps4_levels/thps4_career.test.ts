@@ -532,3 +532,20 @@ test("proAnimTypes: the type= a pro's script is run with, on an object (`<obj>:O
     const other = [name("printf"), name("type"), op(0x07), text("nope"), eol];
     assert.deepEqual(proAnimTypes([spawned, asked, other]), ["success", "wait"]);
 });
+
+test("animRewrites (round GOALOUTRO): a runner with no animated model doesn't decide for the people running the script", () => {
+    const S = (n: string) => checksum(n);
+    const words = ["Pro", "Ghost", "Ped_M_Clap", "Obj_PlayAnim", "anim"];
+    const text = (n: number) => words.find((w) => S(w) === n) ?? String(n);
+    const leftOut = new Map<number, Set<string>>();
+    const runners = new Map<number, Set<number> | null>([[S("shared"), new Set([S("Pro"), S("Ghost")])]]);
+    const rw = animRewrites(
+        () => S("shared"),
+        runners,
+        (n) => (n === S("Pro") ? new Set([S("Ped_M_Clap")]) : undefined),
+        text,
+        leftOut,
+    );
+    assert.notEqual(rw.get(S("Obj_PlayAnim"))!([nm("Obj_PlayAnim"), nm("anim"), EQ, nm("Ped_M_Clap")]), null);
+    assert.equal(leftOut.size, 0);
+});

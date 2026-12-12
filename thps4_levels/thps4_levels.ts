@@ -421,10 +421,15 @@ export function redirectMadeAgain(
 // (rounds C4ANIMALS, C4RULES2) The animations a THPS4 node's object can play, for the ped animation commands kept by the
 // career's rule (thps4_career.ts animRewrites) in free skate and the career alike: an animal's, its THPS4 set's
 // (thps4_animals.ts); a person's, his reference's in THPS4's allanims (thps4_peds.ts nodeAnims); null for any other
-// object, or for people when THPS4's own people aren't usable. personAnim: whether an animation is one of THPS4's
-// people's (kept for scripts whose runners aren't known - animRewrites), null without THPS4's people.
+// object, or for people when THPS4's own people aren't usable; undefined for a node with no skeleton (round GOALOUTRO:
+// no SkeletonName / AnimName - College's stat-point ghosts, a model with no bones: THPS4 plays no animation on it, nor
+// do we, so it doesn't decide a script's ped animation commands for the people that run the script too - animRewrites
+// takes it as one that runs nothing; before, College's minigame ghost running the pros' shared scripts left out every
+// Obj_PlayAnim / Obj_WaitAnimFinished of them for every pro of every level: the goal givers stood frozen). personAnim:
+// whether an animation is one of THPS4's people's (kept for scripts whose runners aren't known - animRewrites), null
+// without THPS4's people.
 export interface NodeAnims {
-    anims: (source: Struct) => ReadonlySet<number> | null;
+    anims: (source: Struct) => ReadonlySet<number> | null | undefined;
     personAnim: ((anim: number) => boolean) | null;
 }
 export function nodeAnims(animals: Thps4Animals, peds: thps4Peds.Thps4Peds | null, level: string): NodeAnims {
@@ -433,6 +438,7 @@ export function nodeAnims(animals: Thps4Animals, peds: thps4Peds.Thps4Peds | nul
         anims: (source) => {
             const animal = animals.animal(source);
             if (animal !== null) return animals.anims(animal);
+            if (!boned(source)) return undefined;
             return people === null ? null : thps4Peds.nodeAnims(people, source, level);
         },
         personAnim:
@@ -440,6 +446,12 @@ export function nodeAnims(animals: Thps4Animals, peds: thps4Peds.Thps4Peds | nul
                 ? null
                 : (anim) => people.catalogueOf(false).has(anim) || people.catalogueOf(true).has(anim),
     };
+}
+
+// Whether THPS4's node has an animated model: a skeleton (SkeletonName) or an animation set (AnimName) - THPS4 binds
+// both when it creates the object; a node with neither (a GameObject's plain model) has nothing to play an animation on.
+export function boned(source: Struct): boolean {
+    return source.get("SkeletonName") instanceof Name || source.get("AnimName") instanceof Name;
 }
 
 // The names the brought scripts name (THUG2 code): for the animations the level loads (animScripts' `more`).

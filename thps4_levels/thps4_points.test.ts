@@ -15,6 +15,7 @@ import {
     NEW_LEVEL_ACCEPT,
     OWN_TABLE,
     openFlag,
+    proGuardEdits,
     SET_FLAG,
 } from "./thps4_points.ts";
 
@@ -141,4 +142,35 @@ test("TemporarilyDisableInput keeps its menu lock and loses the skater's pad sta
             checksum,
         ),
     );
+});
+
+test("the pro challenge's guard of GoalManager_TurnPro is ALWAYS, other pro_specific_challenge tests stay (round GOALOUTRO)", () => {
+    const body = [
+        nm("GotParam"),
+        nm("pro_specific_challenge"),
+        eol(),
+        nm("PlayStream"),
+        eol(),
+        nm("GoalManager_IsPro"),
+        eol(),
+        nm("GotParam"),
+        nm("pro_specific_challenge"),
+        eol(),
+        nm("GoalManager_TurnPro"),
+        eol(),
+    ];
+    assert.equal(proGuardEdits(body), 1);
+    const named = body.filter((t) => t.t === 0x16).map((t) => t.name());
+    assert.deepEqual(named, [
+        checksum("GotParam"),
+        checksum("pro_specific_challenge"),
+        checksum("PlayStream"),
+        checksum("GoalManager_IsPro"),
+        checksum("thps3_port_always"),
+        checksum("GoalManager_TurnPro"),
+    ]);
+    // (no TurnPro: nothing changed)
+    const other = [nm("GotParam"), nm("pro_specific_challenge"), eol()];
+    assert.equal(proGuardEdits(other), 0);
+    assert.equal(other.length, 3);
 });
