@@ -161,7 +161,7 @@ test("TP-29 on: the skate shop's door walls kept; off: opened", () => {
     }
 });
 
-test("TP-28: duplicate faces (the same corners in any order) left out, the first kept", () => {
+test("TP-28: duplicate faces (the same corners, the same way round) left out, the first kept", () => {
     const o = {
         verts: [
             [0, 0, 0],
@@ -176,4 +176,20 @@ test("TP-28: duplicate faces (the same corners in any order) left out, the first
         ],
     };
     assert.deepEqual(withoutDuplicates(o), [o.faces[0], o.faces[2]]);
+});
+
+test("TP-28: the reverse winding of a face is the back of a two-sided surface, kept (round RAILFACES)", () => {
+    const o = {
+        verts: [
+            [0, 0, 0],
+            [1, 0, 0],
+            [0, 1, 0],
+        ],
+        faces: [
+            [0, 1, 0, 1, 2],
+            [0, 1, 0, 2, 1],
+            [0, 1, 1, 2, 0],
+        ],
+    };
+    assert.deepEqual(withoutDuplicates(o), [o.faces[0], o.faces[1]]);
 });

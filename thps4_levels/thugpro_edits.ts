@@ -378,12 +378,15 @@ export function extractEdits(base: string, key: string, thugpro: string, thps4Di
 
 // --- applying (our converted nodes) -----------------------------------------------------------------------------------
 
-// A face's corners, to a hundredth of a unit, in any order: two faces with the same are duplicates (one surface twice).
+// A face's corners, to a hundredth of a unit, in their cyclic order (from the smallest corner on): two faces with the
+// same are duplicates (one surface twice, facing the same way). The reverse winding - the same corners the other way
+// round - is the back of a two-sided surface, a face of its own: THPS4's skater is stopped from both sides, so it
+// is never a duplicate (round RAILFACES: TP-28 took such backs out with the duplicates, as THUGPRO's conversion did,
+// and a rail's curtain lost one side).
 function corners(o: { verts: readonly (readonly number[])[] }, f: readonly number[]): string {
-    return [f[2]!, f[3]!, f[4]!]
-        .map((i) => o.verts[i]!.map((k) => Math.round(k * 100)).join(","))
-        .sort()
-        .join("|");
+    const c = [f[2]!, f[3]!, f[4]!].map((i) => o.verts[i]!.map((k) => Math.round(k * 100)).join(","));
+    const start = c.indexOf([...c].sort()[0]!);
+    return [...c.slice(start), ...c.slice(0, start)].join("|");
 }
 
 export function withoutDuplicates<F extends readonly number[]>(o: {
