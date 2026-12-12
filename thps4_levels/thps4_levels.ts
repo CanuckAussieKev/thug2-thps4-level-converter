@@ -46,6 +46,7 @@ import * as thps4 from "./thps4.ts";
 import * as thps4Cameras from "./thps4_cameras.ts";
 import * as thps4Career from "./thps4_career.ts";
 import { fixGlyphs } from "./thps4_glyphs.ts";
+import * as thps4Music from "./thps4_music.ts";
 import * as thps4Peds from "./thps4_peds.ts";
 import * as thps4Prefixes from "./thps4_prefixes.ts";
 import * as thps4Rides from "./thps4_rides.ts";
@@ -1460,6 +1461,8 @@ export function cmdConvert(args: Args): void {
         );
         // (round C4GOALS: the career owns its stats - THPS4's custom skater's: thps4_stats.ts)
         if (careerFiles) career.stats = thps4Stats.careerStats(careerFiles);
+        // (round C4MUSIC) THPS4's soundtrack: its songs into streams\music, the career's playlist (thps4_music.ts)
+        career.music = thps4Music.writeMusic(args.thps4, out, report);
         fs.mkdirSync(path.join(out, "careers"), { recursive: true });
         fs.writeFileSync(path.join(out, "careers", "thps4.json"), `${JSON.stringify(career, null, 2)}\n`);
         print(`career: careers/thps4.json - ${(career.levels as unknown[]).length} levels`);
@@ -1467,6 +1470,20 @@ export function cmdConvert(args: Args): void {
     print(report.join("\n"));
     print(`wrote ${out} (${manifest.levels.length} levels)`);
     print(staging.installHint(out));
+}
+
+// (round C4MUSIC) `music`: only the soundtrack - the songs into an existing staging folder's streams\music and its
+// careers/thps4.json's playlist (a full convert does the same).
+export function cmdMusic(args: Args): number {
+    const out = args.out || path.join(args.thug2, STAGING);
+    const careerFile = path.join(out, "careers", "thps4.json");
+    if (!fs.existsSync(careerFile)) exitWith(`${careerFile} not found: convert the career first`);
+    const report: string[] = [];
+    const career = JSON.parse(fs.readFileSync(careerFile, "utf-8")) as Record<string, unknown>;
+    career.music = thps4Music.writeMusic(args.thps4, out, report);
+    fs.writeFileSync(careerFile, `${JSON.stringify(career, null, 2)}\n`);
+    print(report.join("\n"));
+    return 0;
 }
 
 // --- self-check -------------------------------------------------------------------------------------------------
@@ -1523,7 +1540,7 @@ export function cmdSelfcheck(args: Args): number {
 export function main(argv: readonly string[] = process.argv.slice(2)): number {
     const parsed = parseConverterArgs(
         "thps4_levels.ts",
-        ["convert", "selfcheck"],
+        ["convert", "selfcheck", "music"],
         {
             thug2: { kind: "string", default: "C:\\Games\\THUG2\\Game" },
             thps4: { kind: "string", default: "C:\\Games\\THPS4" },
@@ -1578,6 +1595,7 @@ export function main(argv: readonly string[] = process.argv.slice(2)): number {
     // (the install root or the game folder itself: C:\Games\THUG2 -> C:\Games\THUG2\Game - thug2-level-converter-core/lib/install.ts)
     args.thug2 = resolveInstall(args.thug2, "thug2");
     if (args.command === "selfcheck") return cmdSelfcheck(args);
+    if (args.command === "music") return cmdMusic(args);
     cmdConvert(args);
     return 0;
 }
