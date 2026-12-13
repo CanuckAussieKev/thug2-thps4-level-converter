@@ -93,6 +93,9 @@ back - they must come out byte-identical - and parses every THPS4 level file.
   SkipToCustomRestart, MoveToRandomRestart); THUG2's skater reset doesn't, its scripts call RunStarted. Every such
   statement gets RunStarted before it, so a timed goal's clock running out waits for the run to end (a combo lands or
   bails) as in THPS4. `node thps4_levels/thps4_run_state.ts --thug2 <game>` audits the converted levels.
+- Sounds (`thps4_sounds.ts`, career and free skate): every sound a THPS4 script loads is THPS4's own file - the
+  LoadSound path becomes `thps4\<path>` and the wav is written as a THUG2 .snd (4-bit IMA ADPCM) into
+  `<staging>\sounds\thps4\`. Sounds THPS4's permanent set loads (GapSound) aren't brought.
 
 The THUG2 writers, the geometry conversion, the node arrays and the installing are shared with `thug2-thug1-level-converter/thug1_levels`
 (`thug2-level-converter-core/level_port`); this folder has THPS4's own reader (`thps4.ts`) and `thps4_levels.ts`. `levels.json` also
