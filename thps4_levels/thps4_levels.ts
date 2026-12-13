@@ -26,6 +26,8 @@ import * as pedModels from "thug2-level-converter-core/level_port/ped_models.ts"
 import * as pedRigs from "thug2-level-converter-core/level_port/ped_rigs.ts";
 import * as pedsCars from "thug2-level-converter-core/level_port/peds_cars.ts";
 import * as portedLevels from "thug2-level-converter-core/level_port/ported_levels.ts";
+import type { Proxim } from "thug2-level-converter-core/level_port/proxim_hide.ts";
+import * as proximHide from "thug2-level-converter-core/level_port/proxim_hide.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { Name, Struct, Vector } from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
@@ -1043,6 +1045,7 @@ export function cmdConvert(args: Args): void {
         let brought = new Map<number, Buffer>();
         let extraText = "";
         let hasSetup = false;
+        let proxims: Proxim[] = []; // (the watchers, for proxim_hide - round NOHIDE)
         let hasGoals = false;
         let goals: thugproGoals.GoalScripts | null = null;
         let stats: Map<string, number> | null = null;
@@ -1116,7 +1119,7 @@ export function cmdConvert(args: Args): void {
                         levelAnimCommands(array, names, objectAnims, current, triggers, sources, leftOut),
                 },
             );
-            ({ converted, kills, scripts: brought, text: extraText, hasSetup } = result);
+            ({ converted, kills, scripts: brought, text: extraText, hasSetup, proxims } = result);
             freeSkateContexts = result.translator.contexts;
             freeSkateLeftOut = leftOut;
             // (round FLOATGOAL: the models' scripts go into the models' files)
@@ -1424,6 +1427,8 @@ export function cmdConvert(args: Args): void {
             writeQb(text);
             report = report.concat(groundReport);
         }
+        // (round NOHIDE: no proximity hiding - core proxim_hide.ts on the watchers' scripts)
+        report.push(`  ${proximHide.noHideFolder(levelDir, name, { proxims })}`);
         // (z-fighting: the scene's coplanar overlaps resolved, once its qb says what is drawn - zfight_resolve.ts)
         common.resolveZFight(levelDir, name, report);
         if (stats !== null) report.push(`  nodes: ${converted.length} of ${array.length} kept ${valueText(stats)}`);
