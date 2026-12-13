@@ -100,3 +100,13 @@ carries `game`, `location` and `icon` per level for the level select (`thug2-lev
 
 Format reference: the io_thps_scene Blender add-on (denetii) - read as documentation only (it has no licence); the
 formats were checked against THUG2's loaders.
+
+## The career's save import (round SAVEIMPORT)
+
+`careers/thps4.json` carries `save_import` (thps4_save.ts): where THPS4's saves are (`Save\*.CAR` in the install
+converted from - the newest is imported) and how they map onto the career - the goal manager's records by goal id (a
+pro challenge or Master goal only when won: the career's tiers open them), its goal points and cash, and the global
+flags the scripts and the level list use (a level's unlock flag as the level's open flag). The game's IMPORT THPS4 SAVE
+item reads it. `node thps4_levels/thps4_save.ts <name.CAR | Save folder> <careers/thps4.json>` shows what a save would
+import (read only). The format and the mapping: the decomp's docs/careers/save-import.md. save_buffer.ts /
+career_save.ts are the same files as the THPS3 converter's.

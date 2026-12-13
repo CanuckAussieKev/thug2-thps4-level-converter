@@ -21,6 +21,7 @@
     "thps4_levels/thps4_levels.ts",
     "thps4_levels/terrain_sounds.ts",
     "thps4_levels/thps4_run_state.ts",
+    "thps4_levels/thps4_save.ts",
     "thps4_levels/thugpro_compare.ts",
     "thps4_levels/thugpro_inventory.ts"
   ],

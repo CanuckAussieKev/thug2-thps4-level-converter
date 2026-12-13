@@ -47,6 +47,7 @@ import * as compat from "thug2-thugpro-compat/profile.ts";
 import * as thugproGoals from "thug2-thugpro-compat/thugpro_goals.ts";
 import * as thugproKills from "thug2-thugpro-compat/thugpro_kills.ts";
 import { nodeArray } from "thug2-thugpro-compat/thugpro_nodes.ts";
+import * as careerSave from "./career_save.ts";
 import * as thps4 from "./thps4.ts";
 import { Thps4Animals } from "./thps4_animals.ts";
 import * as thps4Cameras from "./thps4_cameras.ts";
@@ -56,6 +57,7 @@ import * as thps4Music from "./thps4_music.ts";
 import * as thps4Peds from "./thps4_peds.ts";
 import * as thps4Prefixes from "./thps4_prefixes.ts";
 import * as thps4Rides from "./thps4_rides.ts";
+import * as thps4Save from "./thps4_save.ts";
 import * as thps4Scripts from "./thps4_scripts.ts";
 import * as thps4Stats from "./thps4_stats.ts";
 import * as thps4Voice from "./thps4_voice.ts";
@@ -1747,6 +1749,14 @@ export function cmdConvert(args: Args): void {
             "THPS4 data\\scripts\\skater_profile.qb master_skater_list (default_trick_mapping, specials)",
         );
         if (profile !== undefined) career.skater_profile = profile;
+        // (round SAVEIMPORT) THPS4's own save imported into the career: where its saves are, how they map (thps4_save.ts)
+        career.save_import = thps4Save.saveImport(
+            new careerSave.SaveConstants(read.files),
+            thps4Career.levelInfo(careerFiles ?? []),
+            new Map(careerLevels.map((l) => [`load_${l.base.toLowerCase()}`, l.name])),
+            careerLevels.flatMap((l) => l.result.tierGoals.flat()),
+            path.resolve(resolveInstall(args.thps4, "thps4"), thps4Save.SAVE_FOLDER),
+        );
         print(
             `career: THPS4's tricks - ${staged} scripts staged (${read.unread.length ? `not read for the profile: ${read.unread.join(", ")}` : "all read"}); skater profile ${profile === undefined ? "NONE (no custom skater)" : `${Object.keys(profile.trick_mapping).length} keys, ${profile.specials.length} specials, ${Object.keys(profile.skaters).length} pros`}`,
         );
