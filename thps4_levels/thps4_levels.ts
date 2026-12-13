@@ -1483,8 +1483,16 @@ export function cmdConvert(args: Args): void {
                 levelScripts: new Set(levelDefined.scripts.keys()),
                 // (round NODROP: the objects the level's own scripts create - they run in the career's world too)
                 levelCreated: scriptPort.objectsCreated(brought.values()),
+                levelCode: brought.values(), // (round WATERKILL: the skater states' clips - stateAnims)
                 freeSkateContexts, // (round TETRIS)
                 freeSkateDropped, // (round THPS4GOALS3)
+                // (round WATERKILL: the kill zones' trigger scripts the level wrote - THPS4's own in the career)
+                killZones: new Set(
+                    converted.flatMap((n) => {
+                        const script = n.get("TriggerScript");
+                        return script instanceof Name && kills.has(script.value) ? [script.value] : [];
+                    }),
+                ),
                 // (round C4GOALS: the THPS4 scripts the level's scripts name that only the career brings)
                 levelNamed: new Set(
                     [...levelDefined.scripts.values()].flatMap((body) =>

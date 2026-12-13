@@ -136,6 +136,11 @@ export const KEPT_IN = [
     // Left out, a pro challenge's out-of-bounds reset did nothing - College's roof ramps)
     "KillSkater",
     "SK3_KillSkater",
+    // (round WATERKILL: and SK3_KillSkater_Water, its water kin in the same file - FallWater, a death message, then
+    // SK3_Killskater_Finish water r=100 g=100 b=200 <...>: THUG2's copy (scripts\game\skutils.qb) the same with the same
+    // parameters. Left out, Alcatraz's alc_KillSkater2 Water - the skater's fall into the bay - did nothing: the goal's
+    // restart node never reached. SK3_KillSkater_Pungee was never left out)
+    "SK3_KillSkater_Water",
 ];
 // (the rule and its parts are core script_port's since round LEFTOUT34B - THPS3's too)
 export const MOVES_ON = scriptPort.MOVES_ON;

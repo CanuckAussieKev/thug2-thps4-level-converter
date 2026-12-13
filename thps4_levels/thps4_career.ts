@@ -1000,6 +1000,22 @@ export function levelHandOffs(
     return [...out].sort((a, b) => a - b);
 }
 
+// (round WATERKILL) The kill zones' trigger scripts the career runs as THPS4's: the free-skate level writes a kill
+// zone's trigger script as one THUG2 kill command line (core nodes.killScripts: the script followed with no goal on -
+// an `if GoalManager_GoalIsActive` read false -, or THUGPRO's TP-76 kill zone), and the career used it as it was.
+// Alcatraz's water (agt_WaterKill01Script... -> ALC_KillWater -> Alc_KillSkater Water) restarts the skater at the
+// active goal's own restart node (the tram skitch launch: TRG_G_Gap_RestartNode, the tram made again) and only with no
+// goal on at the level's: the career always took that last branch. In a ported career the source game's scripts
+// decide (THUGPRO's kill zones are its levels' net games'): every such script THPS4 defines (`bodies`) is translated
+// again from THPS4's body, run on the skater as a trigger, and its copy replaces the level's in the career only. A
+// kill zone THUGPRO added (no THPS4 body) stays the level's.
+export function killZoneScripts(
+    killZones: ReadonlySet<number>,
+    bodies: ReadonlyMap<number, readonly scriptPort.Tok[]>,
+): number[] {
+    return [...killZones].filter((s) => bodies.has(s)).sort((a, b) => a - b);
+}
+
 // (rounds TETRIS, THPS4GOALS3) The level's scripts whose free-skate translation left a statement out: the free-skate
 // translation is made for a world without the career - THPS4's goal commands left out of every script it brings
 // (PC-THPS4-8's left_out_commands), a statement passing a node only the career makes left out ("node not converted") -
@@ -1076,6 +1092,11 @@ export interface CareerInput {
     // statement out of: droppedLevelScripts
     freeSkateContexts?: ReadonlyMap<number, ReadonlySet<scriptPort.Context>> | undefined;
     freeSkateDropped?: ReadonlySet<number> | undefined;
+    // (round WATERKILL) the level's trigger scripts the free-skate level made a kill zone's command line (core
+    // nodes.killScripts, THUGPRO's TP-76): the career runs THPS4's own instead - killZoneScripts
+    killZones?: ReadonlySet<number> | undefined;
+    // (round WATERKILL) the free-skate level's translated scripts (THUG2 code): goalTricks.stateAnims
+    levelCode?: Iterable<Uint8Array> | undefined;
     // every name the level's .qb scripts name (round C4GOALS: levelHandOffs - the THPS4 scripts they call that only the
     // career brings)
     levelNamed?: ReadonlySet<number> | undefined;
@@ -1527,6 +1548,14 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
                 .sort()
                 .join(", ")}`,
         );
+    // (round WATERKILL: the kill zones' trigger scripts, THPS4's own in the career - killZoneScripts)
+    const killZoneLevel = killZoneScripts(input.killZones ?? new Set(), bodies).filter((s) => !rootSet.has(s));
+    for (const script of killZoneLevel) {
+        provided.delete(script);
+        addRoot(script, scriptPort.SKATER);
+    }
+    if (killZoneLevel.length)
+        report.push(`kill zones run as THPS4's: ${killZoneLevel.length} trigger scripts translated again`);
     // (round C4ANIM: each goal's pro animation lists as THPS4 finds them - proAnimLists -, under the names THUG2's
     // GoalManager_GetGoalAnimations looks for first; the scripts their entries run (script_name) on the pro)
     const proLists = proAnimLists(
@@ -2027,6 +2056,10 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         ...trickCode.flatMap((c) => goalTricks.codeNames(c)),
     ];
     for (const n of trickNamesUsed) if (thps4SkaterAnims.has(n) && !thug2.anims.has(n)) skaterAnims.add(n);
+    // (round WATERKILL: and the clips of THUG2's skater states the career's and the level's scripts send the skater into
+    // that THUG2's skater hasn't - goalTricks.stateAnims: FlailingFall)
+    for (const n of goalTricks.stateAnims([...out.values(), ...(input.levelCode ?? [])], thug2, thps4SkaterAnims))
+        skaterAnims.add(n);
     for (const v of broughtTricks.values()) for (const s of goalTricks.streamNames(v)) streams.add(s);
     for (const c of trickCode) for (const s of goalTricks.codeStreams(c)) streams.add(s);
     // (the audit: every THPS4 trick the career's scripts and globals name - THUG2's, brought, or missing)
