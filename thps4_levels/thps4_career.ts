@@ -1189,9 +1189,11 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     sources.push(...modelSources);
     for (const s of sources) for (const [k, v] of s.names) if (!names.has(k)) names.set(k, v);
     const map = renames(sources, names, goalsValue.value, goalsScript, input.taken);
-    // (round SPECIALTRICK: THPS4's trick structures THUG2 hasn't as the same trick, under PREFIX - thps4_goal_tricks.ts)
+    // (round SPECIALTRICK: THPS4's trick structures. Round CAREERMOVES: none renamed - the career's trick set, THPS4's
+    // tricks under their own names, is in use while the career runs (the pipeline's career_tricks.ts), so a goal's
+    // trick is THPS4's by its name, given or looked up in the key map)
     const thps4Tricks = goalTricks.trickStructures(sources);
-    const trickMap = goalTricks.trickRenames(thps4Tricks, port.thug2, names, PREFIX, input.taken, TAKEN_SUFFIX);
+    const trickMap = new Map<number, number>();
     for (const s of sources) renamedSource(s, map);
     // (round GOALTRICKS: each reference by its role - a trick the goal gives under its career name, a trick it looks up
     // in the player's key map THUG2's of the name - thps4_goal_tricks.ts resolvedTrick)
@@ -2034,6 +2036,8 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     const skaterAnims = new Set<number>();
     const trickNamesUsed = [
         ...[...broughtTricks.values()].flatMap((v) => goalTricks.valueNames(v)),
+        // (round CAREERMOVES: every THPS4 trick - the career's trick set plays them all)
+        ...[...thps4Tricks.values()].flatMap((v) => goalTricks.valueNames(v)),
         ...trickCode.flatMap((c) => goalTricks.codeNames(c)),
     ];
     for (const n of trickNamesUsed) if (thps4SkaterAnims.has(n) && !thug2.anims.has(n)) skaterAnims.add(n);
@@ -2369,10 +2373,6 @@ export function careerJson(
         // (round SPECIALTRICK: THPS4's skater animations the career's tricks play that THUG2's skater hasn't - the
         // content pipeline's thps4_skater retargets them onto THUG2's skeleton: thps4_goal_tricks.ts)
         skater_anims: [...new Set(levels.flatMap((l) => l.result.skaterAnims))].sort(),
-        // (round GOALTRICKS 2: the tricks the career's goals look up that THUG2 has no trick of - brought, and assignable
-        // in Edit Tricks while the career runs: the engine's GetConfigurableTricksFromType adds the loaded ones to the
-        // list of their kind)
-        tricks: [...new Set(levels.flatMap((l) => l.result.assignableTricks))].sort(),
         levels: careerLevels,
         left_out: leftOut,
     };

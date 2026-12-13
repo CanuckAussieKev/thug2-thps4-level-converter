@@ -55,6 +55,7 @@ import * as thps4Prefixes from "./thps4_prefixes.ts";
 import * as thps4Rides from "./thps4_rides.ts";
 import * as thps4Scripts from "./thps4_scripts.ts";
 import * as thps4Stats from "./thps4_stats.ts";
+import * as thps4Tricks from "./thps4_tricks.ts";
 import * as thps4Voice from "./thps4_voice.ts";
 import * as thps4Walkers from "./thps4_walkers.ts";
 import * as thugproEdits from "./thugpro_edits.ts";
@@ -1699,6 +1700,24 @@ export function cmdConvert(args: Args): void {
         fs.mkdirSync(path.join(out, "careers"), { recursive: true });
         fs.writeFileSync(path.join(out, "careers", thps4Stats.PHYSICS_FILE), physics.data);
         career.physics = { qb: thps4Stats.PHYSICS_FILE, source: "THPS4 data\\scripts\\physics.qb" };
+        // (round CAREERMOVES) THPS4's scripts beside the career - the pipeline makes its trick set from them - and its
+        // skaters' default key bindings, the career profile's (thps4_tricks.ts)
+        const scriptsDir = path.join(resolveInstall(args.thps4, "thps4"), "data", "scripts");
+        const staged = thps4Tricks.stageScripts(
+            scriptsDir,
+            path.join(out, "careers", thps4Tricks.SCRIPTS_FOLDER("thps4")),
+        );
+        career.trick_set = { scripts: thps4Tricks.SCRIPTS_FOLDER("thps4"), source: "THPS4 data\\scripts" };
+        const profile = thps4Tricks.skaterProfile(
+            ((careerFiles as ReturnType<typeof thps4Career.goalScriptFiles> | null) ?? []).map(
+                (f) => new qb.QbFile(f.data, f.label),
+            ),
+            "THPS4 data\\scripts\\skater_profile.qb master_skater_list (default_trick_mapping, specials)",
+        );
+        if (profile !== undefined) career.skater_profile = profile;
+        print(
+            `career: THPS4's tricks - ${staged} scripts staged; skater profile ${profile === undefined ? "NONE (no custom skater)" : `${Object.keys(profile.trick_mapping).length} keys, ${profile.specials.length} specials, ${Object.keys(profile.skaters).length} pros`}`,
+        );
         fs.writeFileSync(path.join(out, "careers", "thps4.json"), `${JSON.stringify(career, null, 2)}\n`);
         print(`career: careers/thps4.json - ${(career.levels as unknown[]).length} levels`);
     }
