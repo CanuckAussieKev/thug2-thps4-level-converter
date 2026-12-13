@@ -57,6 +57,13 @@ export const PHYSICS_ENGINE: readonly string[] = [
     "no_robot_rail", // 0x0049C9B0: a grind's start without a robot rail's time and nudge
     "bash_counts_every_press", // 0x004D8210: the bash counts Triangle's presses too
     "no_brake_while_turning", // 0x004BFE30: down and left / right never brakes above 50
+    "air_spin_before_lean", // 0x004C0B70: in the air the spin (0x004B80E0) before the lean (0x004B8B90)
+    "vert_wall_any_normal", // 0x004C0B70: a vert wall followed onto any face found
+    "ceiling_unit_off_hit", // 0x004BEB80: slid along a ceiling into something, a whole unit off the hit along its normal
+    "bonk_backs_off_wall", // 0x004BE050: a bonk turns the facing along the wall and puts the skater back off it
+    "wallride_while_tricking", // 0x004BE050 / 0x004BF240: the wall ride tried mid-trick or bailing too
+    "wall_lean_push_right_time", // 0x004BEDC0: the wall lean push timed from right's press when both are held
+    "rail_overshoot_always_carried", // 0x004C4030: past a rail node, the overshoot carried on even onto a shorter segment
 ];
 
 // THPS4's stats screen's rows (gamemenu.qb stat_names: {name string description}, in its order).
