@@ -113,19 +113,20 @@ test("trickRenames: what THUG2 hasn't as the same trick goes under the prefix", 
     assert.equal(names.get(checksum("thps4_Trick_DarkSlide")), "thps4_Trick_DarkSlide");
 });
 
-test("prefixScripts: THUG2's grind scripts when it has them all, else THPS4's under the prefix", () => {
+test("prefixScripts: THPS4's grind scripts under the prefix, also where THUG2 has scripts of their names (round THPS4GOALS3)", () => {
     assert.deepEqual(templateScripts(darkslide, templates), [
         "Trick_Darkslide_BS",
         "Trick_Darkslide_FS",
         "Trick_Darkslide_BS_180",
         "Trick_Darkslide_FS_180",
     ]);
-    const thug2Scripts = new Set(
-        ["Trick_Darkslide_BS", "Trick_Darkslide_FS", "Trick_Darkslide_BS_180", "Trick_Darkslide_FS_180"].map(checksum),
-    );
+    // (THUG2 has Trick_Darkslide_BS ... too - grind taps; THPS4's are its special grind's)
     const bodies = new Map([
         [checksum("Trick_SprayPaintGrind2"), 1],
         [checksum("Trick_SprayPaintGrind2_180"), 1],
+        ...["Trick_Darkslide_BS", "Trick_Darkslide_FS", "Trick_Darkslide_BS_180", "Trick_Darkslide_FS_180"].map(
+            (n): [number, number] => [checksum(n), 1],
+        ),
     ]);
     const names = new Map<number, string>();
     const out = prefixScripts(
@@ -135,18 +136,20 @@ test("prefixScripts: THUG2's grind scripts when it has them all, else THPS4's un
         ]),
         templates,
         bodies,
-        thug2Scripts,
         "thps4_",
         names,
     );
-    assert.deepEqual(out.thug2s, [checksum("thps4_Trick_DarkSlide")]);
     assert.deepEqual(
         [...out.scripts],
         [
+            ...["Trick_Darkslide_BS", "Trick_Darkslide_FS", "Trick_Darkslide_BS_180", "Trick_Darkslide_FS_180"].map(
+                (n): [number, number] => [checksum(n), checksum(`thps4_${n}`)],
+            ),
             [checksum("Trick_SprayPaintGrind2"), checksum("thps4_Trick_SprayPaintGrind2")],
             [checksum("Trick_SprayPaintGrind2_180"), checksum("thps4_Trick_SprayPaintGrind2_180")],
         ],
     );
+    assert.equal(out.prefixes.get(checksum("thps4_Trick_DarkSlide")), "thps4_Trick_Darkslide");
     assert.equal(out.prefixes.get(checksum("thps4_Trick_SprayPaintGrind")), "thps4_Trick_SprayPaintGrind2");
     assert.equal(withPrefix(spray, "thps4_Trick_SprayPaintGrind2").get("Prefix"), "thps4_Trick_SprayPaintGrind2");
 });

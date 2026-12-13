@@ -1053,10 +1053,10 @@ export function cmdConvert(args: Args): void {
         let converted: Struct[];
         let levelSources: scriptPort.Source[] = [];
         let tpGoalNodes: Set<number> | null = null;
-        // (round TETRIS: the free-skate translation's script contexts and the goal commands it left out - PC-THPS4-8 -,
-        // for the career's copies of the level scripts that lost one: thps4_career.ts goalCommandScripts)
+        // (rounds TETRIS, THPS4GOALS3: the free-skate translation's script contexts and the scripts it left a statement
+        // out of, for the career's copies of them: thps4_career.ts droppedLevelScripts)
         let freeSkateContexts: ReadonlyMap<number, ReadonlySet<scriptPort.Context>> = new Map();
-        let freeSkateLeftOut: readonly string[] = [];
+        let freeSkateDropped: ReadonlySet<number> = new Set();
         // (the Vehicles whose THPS4 model THUG2 can have: the level's and its career's - vehicle_models.ts)
         let vehiclePlan = new Map<number, string>();
         let vehicleModels = new Map<number, thps4Scripts.VehicleModel>();
@@ -1122,7 +1122,7 @@ export function cmdConvert(args: Args): void {
             );
             ({ converted, kills, scripts: brought, text: extraText, hasSetup, proxims } = result);
             freeSkateContexts = result.translator.contexts;
-            freeSkateLeftOut = leftOut;
+            freeSkateDropped = result.translator.droppedIn;
             // (round FLOATGOAL: the models' scripts go into the models' files)
             for (const [k, v] of vehicleModels_.takeModelScripts(brought, modelScripts.values()))
                 broughtModelScripts.set(k, v);
@@ -1466,7 +1466,7 @@ export function cmdConvert(args: Args): void {
                 // (round NODROP: the objects the level's own scripts create - they run in the career's world too)
                 levelCreated: scriptPort.objectsCreated(brought.values()),
                 freeSkateContexts, // (round TETRIS)
-                freeSkateLeftOut,
+                freeSkateDropped, // (round THPS4GOALS3)
                 // (round C4GOALS: the THPS4 scripts the level's scripts name that only the career brings)
                 levelNamed: new Set(
                     [...levelDefined.scripts.values()].flatMap((body) =>
