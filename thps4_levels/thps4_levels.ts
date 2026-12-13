@@ -1413,6 +1413,14 @@ export function cmdConvert(args: Args): void {
             }
         };
 
+        // (THPS4's cameras of the level - its LoadCameras: the goals' start / success cameras, the cut scenes' - made
+        // THUG2's, beside the level's files, and loaded by the level's LoadCameras as THPS4's own level loads them in
+        // every mode: free skate's scripts play them too - round LEFTOUT34B; the career's .qb loaded them before)
+        if (port !== null) {
+            const cameras = thps4Cameras.levelCameras(q, folder);
+            text += thps4Cameras.writeCameras(cameras, levelDir, name);
+            if (cameras.length) report.push(`  cameras: ${cameras.length}`);
+        }
         writeQb(text);
         convertGeometry(folder, base, levelDir, name, report, (checksum) => triggers.has(checksum), geometryRead);
         // (THUG2 plays the sounds of the terrains a level's LoadTerrain loads: every terrain the written collision's
@@ -1550,11 +1558,7 @@ export function cmdConvert(args: Args): void {
                     careerResult.report.push(`string prefixes: ${careerResult.stringPrefixes.join(", ")}`);
                 }
                 const careerPath = path.join(levelDir, `${name}_career.qb`);
-                // (THPS4's cameras of the level - the goals' start / success cameras, College's CAM_INTRO - made
-                // THUG2's, beside the level's files, and the career's LoadCameras loading them: thps4_cameras.ts)
-                const cameras = thps4Cameras.levelCameras(q, folder);
-                const camerasText = thps4Cameras.writeCameras(cameras, levelDir, name);
-                if (cameras.length) careerResult.report.push(`career cameras: ${cameras.length}`);
+                // (THPS4's cameras: the level's LoadCameras, above - round LEFTOUT34B)
                 // (round C4GOALS: the goals' voice-overs THPS4 has, and the level's win-line script)
                 thps4Streams ??= thps4Voice.thps4StreamSet(args.thps4);
                 const voice = thps4Voice.voiceNames(careerResult.scripts.values());
@@ -1590,7 +1594,7 @@ export function cmdConvert(args: Args): void {
                         );
                 }
                 // (and THPS4's pause menu items: thps4_pause.ts)
-                common.nsCompile(args.ns, careerText + camerasText + winText + careerResult.pauseText, careerPath);
+                common.nsCompile(args.ns, careerText + winText + careerResult.pauseText, careerPath);
                 for (const c of careerResult.streams) careerStreams.add(c);
                 fs.writeFileSync(
                     careerPath,
