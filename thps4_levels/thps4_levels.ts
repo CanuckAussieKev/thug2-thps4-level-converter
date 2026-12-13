@@ -31,6 +31,7 @@ import type { Proxim } from "thug2-level-converter-core/level_port/proxim_hide.t
 import * as proximHide from "thug2-level-converter-core/level_port/proxim_hide.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { Name, Struct, Vector } from "thug2-level-converter-core/level_port/qb.ts";
+import * as scriptEffects from "thug2-level-converter-core/level_port/script_effects.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 import * as careerTricks from "thug2-level-converter-core/level_port/skater_profile.ts";
 import * as staging from "thug2-level-converter-core/level_port/staging.ts";
@@ -1198,6 +1199,9 @@ export function cmdConvert(args: Args): void {
             }
         }
         // (TP-22 ... TP-27: THUGPRO's hand edits - thugpro_edits.ts; added nodes before the peds and cars too)
+        // (what an edit changes is judged by the level's collision and scripts - round BATCH10, compat's edit_effects)
+        const solid = new Set(col4.objects.filter((o) => o.faces.length).map((o) => o.checksum));
+        const visual = scriptEffects.nonPhysicalScripts([q, ...(levelScripts ? [levelScripts] : [])]);
         thugproEdits.applyEdits(
             base,
             edits,
@@ -1208,6 +1212,7 @@ export function cmdConvert(args: Args): void {
                 scripts: brought,
             },
             report,
+            { collides: (n) => solid.has(n), nonPhysicalScript: (n) => visual.has(n) },
         );
         // (TP-21: the profile's network-game nodes - before the peds and cars, which stay the array's last nodes)
         const netScripts = addNetNodes(base, name, converted, names, report);

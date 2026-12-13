@@ -32,6 +32,7 @@ import * as thug2Col from "thug2-level-converter-core/level_port/thug2_col.ts";
 import { findPath, resolveInstall } from "thug2-level-converter-core/lib/install.ts";
 import { Float, intFromBytesLE } from "thug2-level-converter-core/lib/numbers.ts";
 import { hex8 } from "thug2-level-converter-core/lib/text.ts";
+import * as editEffects from "thug2-thugpro-compat/edit_effects.ts";
 import { maxDiff, nodeArray, position, TOLERANCE } from "thug2-thugpro-compat/thugpro_nodes.ts";
 import * as thps4 from "./thps4.ts";
 
@@ -485,6 +486,11 @@ export interface Applied {
 
 // Our converted nodes (in place) made as THUGPRO's: the level's edits. Added nodes go at the end of `converted`
 // (before the peds and cars, which cmdConvert appends after it). Returns what was done, per category.
+// An edit that changes nothing physical is left out - THPS4's original kept in every mode (thug2-thugpro-compat's
+// edit_effects, round BATCH10): terrains, and CreatedAtStart / places / names / removals / added nodes of particle
+// systems, lights, drawn-only geometry and nodes whose start script only shows, hides or sounds things (`facts`: the
+// level's collision and scripts). Net-only flags (TP-24's AbsentInNetGames / NetEnabled / Permanent, TP-25's trick
+// objects) act only online: applied.
 export function applyEdits(
     base: string,
     edits: LevelEdits,
@@ -492,7 +498,10 @@ export function applyEdits(
     names: Names,
     refs: References,
     report: string[],
+    facts: editEffects.NodeFacts = editEffects.nodeOnlyFacts(converted, names),
 ): Applied[] {
+    const leftOut = new editEffects.LeftOut();
+    const physical = (node: Struct): boolean => editEffects.physicalNode(node, names, facts);
     const byName = new Map<number, Struct>();
     for (const n of converted) {
         const nm = n.get("Name");
@@ -515,16 +524,27 @@ export function applyEdits(
         return r;
     };
     each("moved / turned nodes", "TP-22", edits.moves, (node, m) => {
+        if (!physical(node)) {
+            leftOut.add("moved");
+            return false;
+        }
         if (m.pos) setPlace(node, m.pos, names);
         if (m.angles) node.set("Angles", vector(m.angles));
         if (m.angles) key(names, "Angles");
         return true;
     });
     each("flags (present at the start / online)", "TP-24", edits.flags, (node, f) => {
-        let changed = false;
-        for (const flag of f.add ?? []) changed = setFlag(node, flag, true, names) || changed;
-        for (const flag of f.remove ?? []) changed = setFlag(node, flag, false, names) || changed;
-        return changed || true;
+        const applies = (flag: string): boolean => {
+            const yes = editEffects.flagEditApplies(flag, node, names, facts);
+            if (!yes) leftOut.add("flags");
+            return yes;
+        };
+        const add = (f.add ?? []).filter(applies);
+        const remove = (f.remove ?? []).filter(applies);
+        if (!add.length && !remove.length) return false;
+        for (const flag of add) setFlag(node, flag, true, names);
+        for (const flag of remove) setFlag(node, flag, false, names);
+        return true;
     });
     each("trick objects", "TP-25", edits.tricks, (node, t) => {
         setFlag(node, "TrickObject", t.trick_object, names);
@@ -535,19 +555,18 @@ export function applyEdits(
         }
         return true;
     });
-    each("rail terrains", "TP-26", edits.terrains, (node, t) => {
-        key(names, "TerrainType");
-        node.set("TerrainType", key(names, t.terrain));
-        if (t.type === null) node.remove("Type");
-        else {
-            key(names, "Type");
-            node.set("Type", key(names, t.type));
-        }
-        return true;
+    // (TP-26: a terrain is a grind's sound and sparks - never physical: THPS4's own kept)
+    each("rail terrains", "TP-26", edits.terrains, () => {
+        leftOut.add("terrains");
+        return false;
     });
     // TP-23 last of the shared nodes' edits (the ones above name the nodes by THPS4's names)
     const renamesKept: string[] = [];
     const renames = each("renamed nodes", "TP-23", edits.renames, (node, to, from) => {
+        if (!physical(node)) {
+            leftOut.add("renamed");
+            return false;
+        }
         if (referenced(nameValue(from), node, converted, refs, names)) {
             renamesKept.push(from);
             return false;
@@ -566,6 +585,7 @@ export function applyEdits(
             return nm instanceof Name && nm.value === nameValue(name);
         });
         if (at < 0) removed.absent.push(name);
+        else if (!physical(converted[at]!)) leftOut.add("removed");
         else {
             gone.add(at);
             removed.applied += 1;
@@ -633,7 +653,12 @@ export function applyEdits(
         if (links.some((l) => l === undefined))
             throw new TypeError(`${base}: TP-27 ${a.name} links a node we don't have`);
         if (links.length) entries.push([key(names, "Links"), links as number[]]);
-        converted.push(new Struct(entries));
+        const node = new Struct(entries);
+        if (!physical(node)) {
+            leftOut.add("added");
+            continue;
+        }
+        converted.push(node);
         added.applied += 1;
     }
     results.push(added);
@@ -644,6 +669,7 @@ export function applyEdits(
             `  ${base}: THUGPRO's edits - ${done.map((r) => `${r.register} ${r.category} ${r.applied}${r.kept.length ? ` (${r.kept.length} kept: still named)` : ""}`).join(", ")}`,
         );
     }
+    if (leftOut.total) report.push(`  ${base}: ${leftOut.line()}`);
     return results;
 }
 

@@ -96,7 +96,8 @@ test("TP-22 ... TP-27: applied to our nodes, and the check agrees", () => {
     assert.ok(!by("Box")!.hasFlag("CreatedAtStart"));
     assert.ok(by("Box")!.hasFlag("TrickObject"));
     assert.equal((by("Box")!.get("Cluster") as Name).value, qb.checksum("Rail_A"));
-    assert.equal((by("Rail_A")!.get("TerrainType") as Name).value, qb.checksum("TERRAIN_GRINDWIRE"));
+    // (round BATCH10: a terrain is a grind's sound and sparks - never physical: THPS4's own kept)
+    assert.notEqual((by("Rail_A")!.get("TerrainType") as Name | undefined)?.value, qb.checksum("TERRAIN_GRINDWIRE"));
     // renamed unless still named
     assert.ok(by("New_Restart") && !by("Old_Restart"));
     assert.ok(by("Named_Restart") && !by("Other_Restart"));
@@ -116,8 +117,64 @@ test("TP-22 ... TP-27: applied to our nodes, and the check agrees", () => {
     for (const c of checkEdits(edits(), converted)) {
         if (c.register === "TP-23") assert.deepEqual([c.matching, c.absent], [1, ["Other_Restart"]]);
         else if (c.register === "TP-22") assert.deepEqual([c.matching, c.absent], [2, ["Not_Ours"]]);
+        else if (c.register === "TP-26")
+            assert.equal(c.matching, 0, c.category); // (left out: non-physical)
         else assert.equal(c.matching, c.total, c.category);
     }
+});
+
+test("TP-24 / TP-27 (round BATCH10): a light's or a particle-hiding node's edits left out, THPS4's original kept", () => {
+    const names = new Map<number, string>();
+    const nm = (t: string): Name => {
+        names.set(qb.checksum(t), t);
+        return new Name(qb.checksum(t));
+    };
+    const converted = [
+        new Struct([
+            [nm("Name"), nm("Lamp")],
+            [nm("Class"), nm("LevelLight")],
+            [null, nm("CreatedAtStart")],
+        ]),
+        new Struct([
+            [nm("Name"), nm("Hider")],
+            [nm("Class"), nm("GameObject")],
+            [nm("TriggerScript"), nm("hide_things")],
+            [null, nm("CreatedAtStart")],
+        ]),
+        new Struct([
+            [nm("Name"), nm("Gate")],
+            [nm("Class"), nm("LevelObject")],
+            [null, nm("CreatedAtStart")],
+        ]),
+    ];
+    const e = edits();
+    const report: string[] = [];
+    applyEdits(
+        "T",
+        {
+            ...e,
+            moves: {},
+            flags: {
+                Lamp: { remove: ["CreatedAtStart"] },
+                Hider: { remove: ["CreatedAtStart"], add: ["AbsentInNetGames"] },
+                Gate: { remove: ["CreatedAtStart"] },
+            },
+            tricks: {},
+            terrains: {},
+            renames: {},
+            removed: [],
+            added: [],
+        },
+        converted,
+        names,
+        { text: "", scripts: new Map() },
+        report,
+        { collides: (n) => n === qb.checksum("Gate"), nonPhysicalScript: (s) => s === qb.checksum("hide_things") },
+    );
+    assert.ok(converted[0]!.hasFlag("CreatedAtStart"));
+    assert.ok(converted[1]!.hasFlag("CreatedAtStart") && converted[1]!.hasFlag("AbsentInNetGames"));
+    assert.ok(!converted[2]!.hasFlag("CreatedAtStart")); // (collision: THUGPRO's)
+    assert.ok(report.some((l) => l.includes("non-physical edits left out") && l.includes("2 flags")));
 });
 
 test("--compat none: no edits; TP-29 (the shop's door walls) off in the profile", () => {
