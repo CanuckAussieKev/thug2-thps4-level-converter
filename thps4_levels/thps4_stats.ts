@@ -51,8 +51,11 @@ export interface CareerStats {
 // THPS4's stats screen (gamemenu.qb stats_menu_change_stat) lowers a stat no lower than 0 (`if (<Change> < 0)`, `if
 // (<stat_value> < 1) return`) nor below stats_menu_get_original_stat_value: the pro's own starting stat (master_skater_list),
 // 0 for the custom skater (`if (<name> = custom) return original_stat_value = 0`). The career's stats are its custom
-// skater's (careerStats): 0.
-export const STAT_FLOOR = 0;
+// skater's (careerStats): 0 - THPS4's own floor (SOURCE_STAT_FLOOR).
+export const SOURCE_STAT_FLOOR = 0;
+// The ported career's floor is 5 - the user's choice, a deliberate difference from THPS4's 0 (docs/careers
+// differences.md "Career rules"): no stat of the career, under its game's physics or THUG2's, is lowered below 5.
+export const STAT_FLOOR = 5;
 
 // THPS4's physics.qb: staged as careers/<PHYSICS_FILE> (the career's `physics`).
 export const PHYSICS_QB = "physics.qb";
