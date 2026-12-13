@@ -129,6 +129,13 @@ export const KEPT_IN = [
     "Vibrate",
     "DoFlash",
     "SetMusicVolume",
+    // (round LEFTOUT34B: THPS4's skater member KillSkater [node=] - THPS4.exe 0x004D0F96 in the skater's member function
+    // 0x004D08E0: the skater reset, put at `node`, else at the first restart the script's node links to, else the skate
+    // module's restart - THUG2's (Rider::invoke_method_by_name 0x005835D0) line for line; and SK3_KillSkater, THPS4's
+    // SK4_Scripts.qb script that THUG2 has under the name with the same parameters (NodeName, nomessage, deathsound).
+    // Left out, a pro challenge's out-of-bounds reset did nothing - College's roof ramps)
+    "KillSkater",
+    "SK3_KillSkater",
 ];
 // (the rule and its parts are core script_port's since round LEFTOUT34B - THPS3's too)
 export const MOVES_ON = scriptPort.MOVES_ON;
