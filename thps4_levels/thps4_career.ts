@@ -1096,8 +1096,6 @@ export interface CareerInput {
     // (round WATERKILL) the level's trigger scripts the free-skate level made a kill zone's command line (core
     // nodes.killScripts, THUGPRO's TP-76): the career runs THPS4's own instead - killZoneScripts
     killZones?: ReadonlySet<number> | undefined;
-    // (round WATERKILL) the free-skate level's translated scripts (THUG2 code): goalTricks.stateAnims
-    levelCode?: Iterable<Uint8Array> | undefined;
     // every name the level's .qb scripts name (round C4GOALS: levelHandOffs - the THPS4 scripts they call that only the
     // career brings)
     levelNamed?: ReadonlySet<number> | undefined;
@@ -2104,10 +2102,8 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         ...trickCode.flatMap((c) => goalTricks.codeNames(c)),
     ];
     for (const n of trickNamesUsed) if (thps4SkaterAnims.has(n) && !thug2.anims.has(n)) skaterAnims.add(n);
-    // (round WATERKILL: and the clips of THUG2's skater states the career's and the level's scripts send the skater into
-    // that THUG2's skater hasn't - goalTricks.stateAnims: FlailingFall)
-    for (const n of goalTricks.stateAnims([...out.values(), ...(input.levelCode ?? [])], thug2, thps4SkaterAnims))
-        skaterAnims.add(n);
+    // (round WATERKILL's clips of THUG2's skater states the career's scripts send the skater into - FlailingFall - are
+    // the content pipeline's since round BATCH9, for every career: menu_level/career_anims.ts stateAnims)
     for (const v of broughtTricks.values()) for (const s of goalTricks.streamNames(v)) streams.add(s);
     for (const c of trickCode) for (const s of goalTricks.codeStreams(c)) streams.add(s);
     // (the audit: every THPS4 trick the career's scripts and globals name - THUG2's, brought, or missing)
