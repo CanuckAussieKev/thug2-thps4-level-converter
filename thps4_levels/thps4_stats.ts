@@ -44,7 +44,15 @@ export interface CareerStats {
     start: Record<string, number>;
     points_available: number;
     names: { name: string; label: string; description: string }[];
+    // (round CAREERRULES) the lowest a stat of the career's skater is lowered to on THPS4's stats screen (STAT_FLOOR)
+    floor: number;
 }
+
+// THPS4's stats screen (gamemenu.qb stats_menu_change_stat) lowers a stat no lower than 0 (`if (<Change> < 0)`, `if
+// (<stat_value> < 1) return`) nor below stats_menu_get_original_stat_value: the pro's own starting stat (master_skater_list),
+// 0 for the custom skater (`if (<name> = custom) return original_stat_value = 0`). The career's stats are its custom
+// skater's (careerStats): 0.
+export const STAT_FLOOR = 0;
 
 // THPS4's physics.qb: staged as careers/<PHYSICS_FILE> (the career's `physics`).
 export const PHYSICS_QB = "physics.qb";
@@ -94,7 +102,7 @@ export function careerStats(files: readonly { data: Uint8Array; label: string }[
     };
     const start: Record<string, number> = {};
     for (const stat of THPS4_STATS) start[stat] = number(stat);
-    return { start, points_available: number("points_available"), names: statNames(files) };
+    return { start, points_available: number("points_available"), names: statNames(files), floor: STAT_FLOOR };
 }
 
 // The goals THPS4 rewards with stat points (goal_rewards.qb goal_rewards: <goal id> -> its reward_stat, a bare flag 1),
