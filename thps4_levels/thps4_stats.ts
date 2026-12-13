@@ -75,6 +75,9 @@ export const PHYSICS_ENGINE: readonly string[] = [
     "wallride_while_tricking", // 0x004BE050 / 0x004BF240: the wall ride tried mid-trick or bailing too
     "wall_lean_push_right_time", // 0x004BEDC0: the wall lean push timed from right's press when both are held
     "rail_overshoot_always_carried", // 0x004C4030: past a rail node, the overshoot carried on even onto a shorter segment
+    "same_grind_whole_rail", // 0x004B0DF0 (from 0x0049C9B0): a grind anywhere on the last grind's rail is the same rail
+    "balance_start_by_kind_only", // 0x004D2BB3: DoBalanceTrick reads kind, buttons, tweak and flags only (manual and nose manual two kinds)
+    "balance_cleared_at_reset", // 0x004CEA60: the skater's reset clears every balance
 ];
 
 // THPS4's stats screen's rows (gamemenu.qb stat_names: {name string description}, in its order).
