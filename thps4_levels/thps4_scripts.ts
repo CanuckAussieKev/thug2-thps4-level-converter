@@ -103,7 +103,11 @@ export function nodeScriptFiles(sources: readonly scriptPort.Source[], array: re
 // restart (TRG_SS_Skater01Script) froze the skater under the shop's menu camera and its front end's menu sent him on
 // (startup.qb, MakeSkaterGoto StartSkating1 on leaving the menu), which the port hasn't: kept, the skater stayed frozen
 // at every restart of the playable shop. Every other restart script's state moves on by itself (DropIn).
-export const KEPT_IN = ["MakeSkaterGoto"];
+// (round LEFTOUT34: Vibrate and DoFlash are THUG2's with THPS4's meaning - THPS4.exe's skater member Vibrate
+// 0x004D4751, Actuator / Percent / Duration / Off as THUG2's vibration component reads them; DoFlash 0x0050D450, THUG2's
+// 0x005A0680 line for line - kept where the skater runs them: a member / script_port ON_RUNNING_SKATER; SetMusicVolume
+// [n (100)] 0x00508ED0, THUG2's 0x0044D460)
+export const KEPT_IN = ["MakeSkaterGoto", "Vibrate", "DoFlash", "SetMusicVolume"];
 // (THPS4's skater commands that give the pad back or move the skater on to another state)
 export const MOVES_ON: ReadonlySet<number> = new Set(
     ["EnablePlayerInput", "Goto", "GotoPreserveParams", "GotoRandomScript", "MakeSkaterGoto"].map(checksum),

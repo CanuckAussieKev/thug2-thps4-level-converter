@@ -102,6 +102,10 @@ export const KEPT_IN = [
     // (the career's ped animations: kept only where every object running the script has every animation it names -
     // animRewrites; the others left out and listed)
     ...ANIM_COMMANDS,
+    // (round LEFTOUT34: THPS4's Vibrate, DoFlash and SetMusicVolume, THUG2's own - thps4_scripts.ts KEPT_IN)
+    "Vibrate",
+    "DoFlash",
+    "SetMusicVolume",
 ];
 
 // (round PROGOALS) THPS4's goal tiers after its main goals, in the order a level opens them (the career's goal_tiers -
