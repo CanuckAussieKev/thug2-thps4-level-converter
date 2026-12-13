@@ -55,7 +55,8 @@ test("careerRewrites (round C4GOALUI, C4RULES): MakeSkaterGoto to a brought THPS
     const goto = careerRewrites(new Set([checksum("Skater_GoalInit")]), [], renamed).get(checksum("MakeSkaterGoto"))!;
     const out = goto([name("MakeSkaterGoto", 0), name(`${PREFIX}Skater_GoalInit`, 1)])!;
     assert.equal(out[1]!.name(), checksum("Skater_GoalInit"));
-    // (another brought script is still left out; THUG2's own name is kept)
-    assert.equal(goto([name("MakeSkaterGoto", 0), name(`${PREFIX}Other`, 1)]), null);
+    // (another brought script is kept - THPS4's own state brought along, round LEFTOUT34B; THUG2's own name is kept)
+    const other = [name("MakeSkaterGoto", 0), name(`${PREFIX}Other`, 1)];
+    assert.equal(goto(other), other);
     assert.ok(goto([name("MakeSkaterGoto", 0), name("Skater_GoalInit", 1)]));
 });
