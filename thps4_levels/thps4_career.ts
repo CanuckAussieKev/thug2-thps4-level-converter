@@ -73,30 +73,11 @@ export const ANIM_COMMANDS = thps4Scripts.ANIM_COMMANDS;
 // THPS4 commands script_port leaves out of level scripts that the career's goal scripts keep (THUG2 has them; in the
 // career they are the goals' own: freezing the skater for a goal's intro, the goal panels).
 export const KEPT_IN = [
-    "MakeSkaterGoto",
-    "create_speech_box",
-    "PauseSkaters",
-    "UnPauseSkaters",
-    "DisablePlayerInput",
-    "EnablePlayerInput",
-    "PauseGame",
-    "UnPauseGame",
-    "LaunchPanelMessage",
-    "Goal_GotLetter",
-    // (round C4COMBO: the goals' hand-offs to the skater - goal_skate_letters.qb SkateLetter_GotLetter, goal_combo_scripts
-    // ComboLetter_GotLetter, goal_competition goal_comp_expire, goal_utilities goal_expire / goal_deactivate's
-    // goal_init_after_end_of_run: THUG2's own command, the script run on the skater - runnerContexts. Left out, a letter
-    // touched did nothing: the S-K-A-T-E and C-O-M-B-O letters were never collected)
-    "SpawnSkaterScript",
-    // (round THPS4INTRO: the goals' cameras - their start / success camera animations, College's CAM_INTRO - played on
-    // the converted cameras the career's LoadCameras loads (thps4_cameras.ts); one the level hasn't adds no movie -
-    // CameraAnimMovie::read_in finds no asset - and SkaterCamAnimFinished is then true, as before)
-    "PlaySkaterCamAnim",
-    "KillSkaterCamAnim",
-    "SetSkaterCamAnimSkippable",
-    // (the intro's speech box hands the pause key back - THUG2's restore_start_key_binding, the kill_start_key_binding
-    // it pairs with is brought already)
-    "restore_start_key_binding",
+    // (the goals' own: freezing the skater for a goal's intro, the goal panels, the letters' hand-offs, the cameras, the
+    // intro's speech box - kept in free skate too since round LEFTOUT34B: thps4_scripts.ts KEPT_IN. Earlier rounds: C4COMBO
+    // the letters' SpawnSkaterScript / Goal_GotLetter, THPS4INTRO the cameras, LEFTOUT34 Vibrate / DoFlash /
+    // SetMusicVolume)
+    ...thps4Scripts.KEPT_IN,
     // (the career's object streams - THPS4's own, the converter's stream pack, core stream_pack.ts - are kept by core
     // script_port itself since round NODROP)
     // (the career's ped animations: kept only where every object running the script has every animation it names -
@@ -149,7 +130,8 @@ export const careerMode: Rewrite = (toks) =>
     );
 
 // The career's statement rewrites: MakeSkaterGoto kept for the skater scripts THUG2 has (SkaterInit - goal_start's reset
-// of the skater -, DropIn...), any other target left out; a goal wrapper's call without unlimited_time given
+// of the skater -, DropIn...), any other target THPS4's own state brought along (core script_port skaterGotoRewrite -
+// round LEFTOUT34B; left out before); a goal wrapper's call without unlimited_time given
 // show_goal_timer (round PROGOALS: a pro challenge's call is kept - it was left out before).
 // A MakeSkaterGoto to a THPS4 skater script the career brings under its prefix (`renamed`: THPS4's name -> the career's)
 // whose name THUG2's skater has goes to THUG2's: the same state of the same skater (round C4RULES: a rule - it was a
@@ -170,7 +152,7 @@ export function careerRewrites(
     // state - it plays the same idle, with the pad off - so the goto goes to it)
     const own = new Map<number, number>();
     for (const [from, to] of renamed) if (from !== to && thug2Scripts.has(from)) own.set(to, from);
-    const goto = thps4Scripts.skaterGotoRewrite(thug2Scripts, holds, restarts, current, (state) => {
+    const goto = thps4Scripts.skaterGotoRewrite(holds, restarts, current, (state) => {
         const mine = own.get(state);
         return mine !== undefined && thug2Scripts.has(mine) ? mine : state;
     });
@@ -201,6 +183,7 @@ export function careerRewrites(
         [checksum("MakeSkaterGoto"), goto],
         [checksum("GameModeEquals"), careerMode],
         [checksum("IsCareerMode"), thps4Scripts.isCareerMode],
+        ...thps4Scripts.PAUSE_REWRITES,
         [checksum(`${PREFIX}goal_want_to_save`), saveAsk],
         [checksum("WaitForEvent"), saveWait],
     ]);

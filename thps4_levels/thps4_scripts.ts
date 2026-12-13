@@ -103,49 +103,47 @@ export function nodeScriptFiles(sources: readonly scriptPort.Source[], array: re
 // restart (TRG_SS_Skater01Script) froze the skater under the shop's menu camera and its front end's menu sent him on
 // (startup.qb, MakeSkaterGoto StartSkating1 on leaving the menu), which the port hasn't: kept, the skater stayed frozen
 // at every restart of the playable shop. Every other restart script's state moves on by itself (DropIn).
-export const KEPT_IN = ["MakeSkaterGoto"];
-// (THPS4's skater commands that give the pad back or move the skater on to another state)
-export const MOVES_ON: ReadonlySet<number> = new Set(
-    ["EnablePlayerInput", "Goto", "GotoPreserveParams", "GotoRandomScript", "MakeSkaterGoto"].map(checksum),
-);
-export function holdingStates(sources: readonly scriptPort.Source[]): Set<number> {
-    const disable = checksum("DisablePlayerInput");
-    const out = new Set<number>();
-    for (const s of sources)
-        for (const [name, body] of s.scripts) {
-            const named = body.filter((t) => t.t === 0x16).map((t) => t.name()!);
-            if (named.includes(disable) && !named.some((n) => MOVES_ON.has(n))) out.add(name);
-        }
-    return out;
-}
+// (round LEFTOUT34: Vibrate and DoFlash are THUG2's with THPS4's meaning - THPS4.exe's skater member Vibrate
+// 0x004D4751, Actuator / Percent / Duration / Off as THUG2's vibration component reads them; DoFlash 0x0050D450, THUG2's
+// 0x005A0680 line for line - kept where the skater runs them: a member / script_port ON_RUNNING_SKATER; SetMusicVolume
+// [n (100)] 0x00508ED0, THUG2's 0x0044D460)
+// (round LEFTOUT34B: free skate keeps what the career keeps - THUG2's own commands with THPS4's meaning, run where THPS4
+// runs them: free skate is full gameplay too. The goals' and cut scenes' commands - the skater frozen for an intro, the
+// panels, the cameras the level's LoadCameras loads, the letters' hand-offs (thps4_career.ts KEPT_IN had them alone).
+// SpawnSkaterScript is no longer script_port's LEFT_OUT: its script runs on the skater - SCRIPT_COMMANDS)
+export const KEPT_IN = [
+    "MakeSkaterGoto",
+    "create_speech_box",
+    "PauseSkaters",
+    "UnPauseSkaters",
+    "DisablePlayerInput",
+    "EnablePlayerInput",
+    "PauseGame",
+    "UnPauseGame",
+    "LaunchPanelMessage",
+    "Goal_GotLetter",
+    "PlaySkaterCamAnim",
+    "KillSkaterCamAnim",
+    "SetSkaterCamAnimSkippable",
+    "restore_start_key_binding",
+    "Vibrate",
+    "DoFlash",
+    "SetMusicVolume",
+    // (round LEFTOUT34B: THPS4's skater member KillSkater [node=] - THPS4.exe 0x004D0F96 in the skater's member function
+    // 0x004D08E0: the skater reset, put at `node`, else at the first restart the script's node links to, else the skate
+    // module's restart - THUG2's (Rider::invoke_method_by_name 0x005835D0) line for line; and SK3_KillSkater, THPS4's
+    // SK4_Scripts.qb script that THUG2 has under the name with the same parameters (NodeName, nomessage, deathsound).
+    // Left out, a pro challenge's out-of-bounds reset did nothing - College's roof ramps)
+    "KillSkater",
+    "SK3_KillSkater",
+];
+// (the rule and its parts are core script_port's since round LEFTOUT34B - THPS3's too)
+export const MOVES_ON = scriptPort.MOVES_ON;
+export const holdingStates = scriptPort.holdingStates;
 // The trigger scripts of `array`'s restarts.
-export function restartScripts(array: readonly qb.QbValue[], names: ReadonlyMap<number, string>): Set<number> {
-    const out = new Set<number>();
-    for (const n of array) {
-        const script = n instanceof Struct ? n.get("TriggerScript") : undefined;
-        if (script instanceof Name && nodes.classOf(n as Struct, names) === "restart") out.add(script.value);
-    }
-    return out;
-}
-// The rewrite: `thug2Scripts` THUG2's scripts, `holds` holdingStates, `restarts` restartScripts, `current` the script
-// being translated; `target` maps a state to the one it goes to (the career's renamed ones), else itself.
-export function skaterGotoRewrite(
-    thug2Scripts: ReadonlySet<number>,
-    holds: ReadonlySet<number>,
-    restarts: ReadonlySet<number>,
-    current: () => number | null,
-    target: (state: number) => number = (state) => state,
-): (toks: scriptPort.Tok[]) => scriptPort.Tok[] | null {
-    return (toks) => {
-        const state = toks[1];
-        if (state === undefined || state.t !== 0x16) return null;
-        const to = target(state.name()!);
-        if (!thug2Scripts.has(to)) return null;
-        const script = current();
-        if (holds.has(state.name()!) && script !== null && restarts.has(script)) return null;
-        return to === state.name() ? toks : [toks[0]!, scriptPort.nameTok(to, state.i), ...toks.slice(2)];
-    };
-}
+export const restartScripts = (array: readonly qb.QbValue[], _names?: ReadonlyMap<number, string>): Set<number> =>
+    scriptPort.restartScripts(array);
+export const skaterGotoRewrite = scriptPort.skaterGotoRewrite;
 
 // What a script whose object isn't known (context none) may run on its object: everything THUG2's objects have (every
 // component and object kind a member names) - thps4_career.ts's comment has the history (round C4HIT). THUG2 crashed on
@@ -211,7 +209,16 @@ export function isCareerMode(toks: scriptPort.Tok[]): scriptPort.Tok[] | null {
     return [name("GameModeEquals"), name(IS_PORTED_CAREER)];
 }
 
-export const REWRITES = new Map([[checksum("IsCareerMode"), isCareerMode]]);
+// THPS4's PauseSkaters / UnPauseSkaters (THPS4.exe 0x0050D220 / 0x0050D2B0) pause and resume the run clock as well as
+// the skaters (the byte +0x3C that PauseClock / UnPauseClock, 0x0050D3B0 / 0x0050D3C0, set): THUG2's with the engine's
+// `clock` flag (round LEFTOUT34B). PauseClock / UnPauseClock are the engine's own commands (core ENGINE_CFUNC_NAMES).
+export const PAUSE_REWRITES: ReadonlyMap<number, (toks: scriptPort.Tok[]) => scriptPort.Tok[]> = new Map(
+    ["PauseSkaters", "UnPauseSkaters"].map((m) => [checksum(m), scriptPort.withBareFlag("clock")]),
+);
+export const REWRITES = new Map<number, (toks: scriptPort.Tok[]) => scriptPort.Tok[] | null>([
+    [checksum("IsCareerMode"), isCareerMode],
+    ...PAUSE_REWRITES,
+]);
 // The made peds' trigger script (THUG2's ped AI, standing).
 export const PED_STAND = "thps4_ped_stand";
 // (round C4RULES2: no ped is the career's alone any more - College's intro photographer, TRG_IntroPed, was made only in
@@ -951,12 +958,7 @@ export function convert(
         ...REWRITES,
         [
             checksum("MakeSkaterGoto"),
-            skaterGotoRewrite(
-                port.thug2.scripts,
-                holdingStates(port.sources),
-                restartScripts(array, names),
-                () => tr?.translating ?? null,
-            ),
+            skaterGotoRewrite(holdingStates(port.sources), restartScripts(array, names), () => tr?.translating ?? null),
         ],
     ]);
     // geometry nodes the converted scene has no sector for (script_port's undrawn: Visible / Kill... of them crash)

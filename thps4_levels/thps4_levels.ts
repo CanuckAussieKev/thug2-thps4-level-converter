@@ -72,6 +72,16 @@ export const LEVELS = ["Alc", "Cnv", "Hof", "Jnk", "Kon", "Lon", "SF2", "Sch", "
 // The level select's numbers for the signs (each sign needs its own; none of them has career records - the info
 // panel skips them, as make_menu_level.ts's SKATE SHOP / TEST LEVEL at 18 / 21).
 export const SIGN_NUMBERS = [19, 20, 22, 23, 24, 25, 26, 27, 28, 29, 31];
+// A level's sign number: by its place in LEVELS, so a partial convert numbers a level as a full one does (round
+// LEFTOUT34B: `convert zoo` numbered Zoo 19, Alcatraz's); a level outside LEVELS takes the numbers after them.
+export const signNumber = (folderName: string, wanted: readonly string[]): number => {
+    const known = LEVELS.findIndex((l) => l.toLowerCase() === folderName.toLowerCase());
+    const extra = wanted
+        .filter((l) => !LEVELS.some((k) => k.toLowerCase() === l.toLowerCase()))
+        .findIndex((l) => l.toLowerCase() === folderName.toLowerCase());
+    const index = known >= 0 ? known : LEVELS.length + Math.max(extra, 0);
+    return SIGN_NUMBERS[index % SIGN_NUMBERS.length]!;
+};
 // Every level's peds and cars are brought over (thug2-level-converter-core/level_port/peds_cars.ts): the skate shop's pros on the
 // halfpipe, the people walking by and the cars on the road (also the front end's: make_menu_level.ts copies them);
 // every level's walkers and Car_Generic01 cars - but where a port change (rule peds_cars) leaves them out (none since
@@ -967,7 +977,7 @@ export function cmdConvert(args: Args): void {
     // (round C4GOALS: the goals' voice-overs - the name THUG2 asks for -> THPS4's stream: thps4_voice.ts)
     const voiceStreams = new Map<number, number>();
     let thps4Streams: Set<number> | null = null;
-    wanted.forEach((folderName, index) => {
+    wanted.forEach((folderName) => {
         const folder = findFolder(levelsDir, folderName);
         if (!folder) {
             report.push(`${folderName}: not found in ${levelsDir}`);
@@ -1403,6 +1413,14 @@ export function cmdConvert(args: Args): void {
             }
         };
 
+        // (THPS4's cameras of the level - its LoadCameras: the goals' start / success cameras, the cut scenes' - made
+        // THUG2's, beside the level's files, and loaded by the level's LoadCameras as THPS4's own level loads them in
+        // every mode: free skate's scripts play them too - round LEFTOUT34B; the career's .qb loaded them before)
+        if (port !== null) {
+            const cameras = thps4Cameras.levelCameras(q, folder);
+            text += thps4Cameras.writeCameras(cameras, levelDir, name);
+            if (cameras.length) report.push(`  cameras: ${cameras.length}`);
+        }
         writeQb(text);
         convertGeometry(folder, base, levelDir, name, report, (checksum) => triggers.has(checksum), geometryRead);
         // (THUG2 plays the sounds of the terrains a level's LoadTerrain loads: every terrain the written collision's
@@ -1540,11 +1558,7 @@ export function cmdConvert(args: Args): void {
                     careerResult.report.push(`string prefixes: ${careerResult.stringPrefixes.join(", ")}`);
                 }
                 const careerPath = path.join(levelDir, `${name}_career.qb`);
-                // (THPS4's cameras of the level - the goals' start / success cameras, College's CAM_INTRO - made
-                // THUG2's, beside the level's files, and the career's LoadCameras loading them: thps4_cameras.ts)
-                const cameras = thps4Cameras.levelCameras(q, folder);
-                const camerasText = thps4Cameras.writeCameras(cameras, levelDir, name);
-                if (cameras.length) careerResult.report.push(`career cameras: ${cameras.length}`);
+                // (THPS4's cameras: the level's LoadCameras, above - round LEFTOUT34B)
                 // (round C4GOALS: the goals' voice-overs THPS4 has, and the level's win-line script)
                 thps4Streams ??= thps4Voice.thps4StreamSet(args.thps4);
                 const voice = thps4Voice.voiceNames(careerResult.scripts.values());
@@ -1580,7 +1594,7 @@ export function cmdConvert(args: Args): void {
                         );
                 }
                 // (and THPS4's pause menu items: thps4_pause.ts)
-                common.nsCompile(args.ns, careerText + camerasText + winText + careerResult.pauseText, careerPath);
+                common.nsCompile(args.ns, careerText + winText + careerResult.pauseText, careerPath);
                 for (const c of careerResult.streams) careerStreams.add(c);
                 fs.writeFileSync(
                     careerPath,
@@ -1661,7 +1675,7 @@ export function cmdConvert(args: Args): void {
             game: "THPS4",
             location,
             icon,
-            level_num: SIGN_NUMBERS[index % SIGN_NUMBERS.length],
+            level_num: signNumber(folderName, wanted),
             default_stats: typeof defaultStats === "number" ? defaultStats : 6,
             lighting: struct ? common.lighting(struct) : {},
         };
