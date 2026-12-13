@@ -39,6 +39,7 @@ import * as thps4Pause from "./thps4_pause.ts";
 import * as thps4Pictures from "./thps4_pictures.ts";
 import * as thps4Points from "./thps4_points.ts";
 import * as thps4Prefixes from "./thps4_prefixes.ts";
+import * as thps4ProTricks from "./thps4_pro_tricks.ts";
 import * as thps4Races from "./thps4_races.ts";
 import * as thps4Rides from "./thps4_rides.ts";
 import { spawnOnObjects } from "./thps4_run_on_object.ts";
@@ -1627,6 +1628,45 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         names,
     );
     report.push(`goal casts: ${cast.goals} goals, ${cast.names} objects`);
+    // (round BATCH9: a pro challenge played with the player's own key map - every trick it checks required, its panel
+    // spelling each trick from the player's binding: thps4_pro_tricks.ts. The level's scripts: its own files' and the
+    // level designers' shared ones - thps4_scripts SOURCES: Kona's trick checker is CPF_Scripts.qb's)
+    const proLevelBodies = new Map<number, scriptPort.Tok[]>();
+    const proLevelGlobals = new Map<number, qb.QbValue>();
+    for (const s of sources)
+        if (s.label === "level" || thps4Scripts.SOURCES.includes(s.label)) {
+            for (const [k, v] of s.scripts) proLevelBodies.set(k, v);
+            for (const [k, v] of s.globals) proLevelGlobals.set(k, v);
+        }
+    const nodeTexts = new Map<number, string>();
+    for (const [node] of nodeTriggers) if (names.has(node)) nodeTexts.set(node, names.get(node)!);
+    for (const node of nodeClass.keys()) if (names.has(node)) nodeTexts.set(node, names.get(node)!);
+    const proTricks = thps4ProTricks.proChallengeTricks(
+        {
+            root: checksum(goalsScript),
+            bodies: runnerBodies,
+            globals: runnerGlobals,
+            wrappers: new Set(wrapperTypes.keys()),
+            texts: thps4ProTricks.trickTexts(thps4Tricks, sourceGlobals, (n) => names.get(n) ?? ""),
+            levelBodies: proLevelBodies,
+            levelGlobals: proLevelGlobals,
+            nodeTriggers: new Map(nodeTriggers),
+            nodeTexts,
+        },
+        names,
+    );
+    report.push(
+        `pro challenges' tricks: ${proTricks.challenges} challenges; checked tricks not all required ${proTricks.unrequiredBefore} -> ${proTricks.unrequiredAfter}; panel lines with presses before a binding ${proTricks.pressedBefore} -> ${proTricks.pressedAfter}`,
+    );
+    for (const line of [...proTricks.added.map((a) => `required: ${a}`), ...proTricks.respelled])
+        report.push(`  ${line}`);
+    for (const script of new Set(proTricks.changed)) {
+        if (!input.levelScripts.has(script) || rootSet.has(script)) continue;
+        provided.delete(script);
+        const [first, ...more] = [...(freeSkateContexts.get(script) ?? [])];
+        addRoot(script, first ?? scriptPort.NONE);
+        for (const context of more) roots.push([script, context]);
+    }
     const globals = new Set<number>();
     const rounds = (): void => {
         runnersSettled();
