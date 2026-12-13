@@ -936,12 +936,7 @@ export function convert(
         ...REWRITES,
         [
             checksum("MakeSkaterGoto"),
-            skaterGotoRewrite(
-                port.thug2.scripts,
-                holdingStates(port.sources),
-                restartScripts(array, names),
-                () => tr?.translating ?? null,
-            ),
+            skaterGotoRewrite(holdingStates(port.sources), restartScripts(array, names), () => tr?.translating ?? null),
         ],
     ]);
     // geometry nodes the converted scene has no sector for (script_port's undrawn: Visible / Kill... of them crash)

@@ -130,7 +130,8 @@ export const careerMode: Rewrite = (toks) =>
     );
 
 // The career's statement rewrites: MakeSkaterGoto kept for the skater scripts THUG2 has (SkaterInit - goal_start's reset
-// of the skater -, DropIn...), any other target left out; a goal wrapper's call without unlimited_time given
+// of the skater -, DropIn...), any other target THPS4's own state brought along (core script_port skaterGotoRewrite -
+// round LEFTOUT34B; left out before); a goal wrapper's call without unlimited_time given
 // show_goal_timer (round PROGOALS: a pro challenge's call is kept - it was left out before).
 // A MakeSkaterGoto to a THPS4 skater script the career brings under its prefix (`renamed`: THPS4's name -> the career's)
 // whose name THUG2's skater has goes to THUG2's: the same state of the same skater (round C4RULES: a rule - it was a
@@ -151,7 +152,7 @@ export function careerRewrites(
     // state - it plays the same idle, with the pad off - so the goto goes to it)
     const own = new Map<number, number>();
     for (const [from, to] of renamed) if (from !== to && thug2Scripts.has(from)) own.set(to, from);
-    const goto = thps4Scripts.skaterGotoRewrite(thug2Scripts, holds, restarts, current, (state) => {
+    const goto = thps4Scripts.skaterGotoRewrite(holds, restarts, current, (state) => {
         const mine = own.get(state);
         return mine !== undefined && thug2Scripts.has(mine) ? mine : state;
     });

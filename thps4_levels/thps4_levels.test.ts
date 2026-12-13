@@ -61,20 +61,15 @@ test("only THUG2's game-mode flag names are kept", () => {
 
 const name = (text: string): Tok => new Tok(0x16, pack("<I", qb.checksum(text)), 0);
 
-test("MakeSkaterGoto: kept where THUG2 has the state, a holding state not in a restart's script (round C4RULES2)", () => {
+test("MakeSkaterGoto: kept (the state THUG2's or brought - round LEFTOUT34B), a holding state not in a restart's script (round C4RULES2)", () => {
     const c = qb.checksum;
-    const thug2 = new Set(["DropIn", "FreezeSkater", "OnGroundAi"].map(c));
     let current: number | null = c("TRG_Restart01Script");
-    const goto = skaterGotoRewrite(
-        thug2,
-        new Set([c("FreezeSkater")]),
-        new Set([c("TRG_Restart01Script")]),
-        () => current,
-    );
+    const goto = skaterGotoRewrite(new Set([c("FreezeSkater")]), new Set([c("TRG_Restart01Script")]), () => current);
     const dropIn = [name("MakeSkaterGoto"), name("DropIn")];
     assert.equal(goto(dropIn), dropIn);
     assert.equal(goto([name("MakeSkaterGoto"), name("FreezeSkater")]), null);
-    assert.equal(goto([name("MakeSkaterGoto"), name("Spasmodic")]), null);
+    const own = [name("MakeSkaterGoto"), name("Spasmodic")];
+    assert.equal(goto(own), own);
     current = c("TRG_ElevatorScript");
     const freeze = [name("MakeSkaterGoto"), name("FreezeSkater")];
     assert.equal(goto(freeze), freeze);
