@@ -535,8 +535,24 @@ test("namedAnims / animRewrites (round C4ANIM): random choices checked, passed-i
     const S = (n: string) => checksum(n);
     const words = ["Clap", "Cheer", "Talk", "Obj_PlayAnim", "anim", "Pro", "Car", "Ghost", "element"];
     const text = (n: number) => words.find((w) => S(w) === n) ?? String(n);
-    const randomPlay = [nm("Obj_PlayAnim"), nm("anim"), EQ, op(0x2f), nm("Clap"), op(0x2e), nm("Cheer"), NL];
+    // (a random's choices are the tokens its jumps go to: `targets`, by the tokens' source indices)
+    const indexed = (toks: Tok[]): Tok[] =>
+        toks.map((t, i) => new Tok(t.t, t.p, i, t.t === 0x2f ? [i + 1, i + 3] : null));
+    const randomPlay = indexed([nm("Obj_PlayAnim"), nm("anim"), EQ, op(0x2f), nm("Clap"), op(0x2e), nm("Cheer"), NL]);
     assert.deepEqual(namedAnims(randomPlay, text), [S("Clap"), S("Cheer")]);
+    // (round BATCH10: a bare flag after the random is a flag, not a choice - core's animValue)
+    const flagAfter = indexed([
+        nm("Obj_PlayAnim"),
+        nm("anim"),
+        EQ,
+        op(0x2f),
+        nm("Clap"),
+        op(0x2e),
+        nm("Cheer"),
+        nm("Cycle"),
+        NL,
+    ]);
+    assert.deepEqual(namedAnims(flagAfter, text), [S("Clap"), S("Cheer")]);
     const passed = [nm("Obj_PlayAnim"), nm("anim"), EQ, ...local("element")];
     assert.equal(namedAnims(passed, text), null);
     const leftOut = new Map<number, Set<string>>();

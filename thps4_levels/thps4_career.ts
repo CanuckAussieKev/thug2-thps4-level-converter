@@ -765,20 +765,12 @@ export function namedAnims(toks: readonly scriptPort.Tok[], text: (n: number) =>
         const t = toks[k]!;
         if (t.t !== 0x16 || toks[k + 1]!.t !== 0x07 || !text(t.name()!).toLowerCase().includes("anim")) continue;
         const v = toks[k + 2]!;
-        if (scriptPort.RANDOMS.includes(v.t)) {
-            // (the choices: the names up to the next parameter)
-            let j = k + 3;
-            for (; j < toks.length; j++) {
-                const c = toks[j]!;
-                if (c.t === 0x16 && toks[j + 1]?.t === 0x07) break;
-                if (c.t === 0x16) out.push(c.name()!);
-                else if (c.t === 0x2d) return null;
-            }
-            k = j - 1;
-            continue;
-        }
-        if (v.t !== 0x16) return null;
-        out.push(v.name()!);
+        if (v.t !== 0x16 && !scriptPort.RANDOMS.includes(v.t)) return null;
+        // (the one value - a name or a random's choices; bare flags after it are flags: core's animValue, round BATCH10.
+        // Every name up to the next parameter was read as a choice: JKU_Ped_SkateShop01's flag after its random.)
+        const value = scriptPort.animValue(toks, k + 2, scriptPort.randomChoices(toks));
+        if (value.params.length || !value.names.length) return null;
+        out.push(...value.names);
         k += 2;
     }
     return out;
