@@ -50,6 +50,15 @@ export interface CareerStats {
 export const PHYSICS_QB = "physics.qb";
 export const PHYSICS_FILE = "thps4_physics.qb";
 
+// (round PHYSDIFF) Where THPS4's engine itself - its code, not its physics.qb's values - worked differently from
+// THUG2's: the career's `physics.engine`, flags the engine's career_physics.h EngineDifference reads while the career
+// runs. Each is THPS4.exe's code at the address beside it.
+export const PHYSICS_ENGINE: readonly string[] = [
+    "no_robot_rail", // 0x0049C9B0: a grind's start without a robot rail's time and nudge
+    "bash_counts_every_press", // 0x004D8210: the bash counts Triangle's presses too
+    "no_brake_while_turning", // 0x004BFE30: down and left / right never brakes above 50
+];
+
 // THPS4's stats screen's rows (gamemenu.qb stat_names: {name string description}, in its order).
 function statNames(files: readonly { data: Uint8Array; label: string }[]): CareerStats["names"] {
     const file = files.find((f) => f.label === "gamemenu.qb");

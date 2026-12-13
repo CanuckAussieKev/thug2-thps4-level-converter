@@ -1704,7 +1704,11 @@ export function cmdConvert(args: Args): void {
         career.music = thps4Music.writeMusic(args.thps4, out, report);
         fs.mkdirSync(path.join(out, "careers"), { recursive: true });
         fs.writeFileSync(path.join(out, "careers", thps4Stats.PHYSICS_FILE), physics.data);
-        career.physics = { qb: thps4Stats.PHYSICS_FILE, source: "THPS4 data\\scripts\\physics.qb" };
+        career.physics = {
+            qb: thps4Stats.PHYSICS_FILE,
+            source: "THPS4 data\\scripts\\physics.qb",
+            engine: thps4Stats.PHYSICS_ENGINE,
+        };
         // (round CAREERMOVES) THPS4's scripts beside the career - the pipeline makes its trick set from them - and its
         // skaters' default key bindings, the career profile's (core skater_profile.ts)
         const scriptsDir = path.join(resolveInstall(args.thps4, "thps4"), "data", "scripts");
