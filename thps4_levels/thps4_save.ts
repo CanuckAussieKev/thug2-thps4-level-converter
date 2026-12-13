@@ -1,10 +1,10 @@
 // NOT ORIGINAL (round SAVEIMPORT) - THPS4's career save imported into the ported career: the careers json's
-// `save_import` (career_save.ts) made from THPS4's own scripts, and a command that shows what a save would import.
+// `save_import` (core's level_port/career_save.ts) made from THPS4's own scripts, and a command that shows what a save would import.
 //
 // THPS4's save (Save\<name>.CAR in the game's folder - THPS4.exe's path builder 0x00513FF0, written by 0x00512EE0, listed
 // and checked by 0x00515270): a 20-byte header (its CRC with its own word zeroed, the summary's CRC, the summary's size,
 // the size used, the version - memcard.qb VERSION_OPTIONSANDPROS), the summary structure (cash, goals beaten, the file
-// name), then the contents (save_buffer.ts) - options, records, one structure per pro (appearance, info with its stats,
+// name), then the contents (core's level_port/save_buffer.ts) - options, records, one structure per pro (appearance, info with its stats,
 // trick_mapping and specials), CurrentSkater, the career (0x004DCBC0: GoalFlags / LevelFlags 16 levels x 8 words,
 // GlobalFlags 16 words, gap checklists, visited levels) and GoalManagerParams (0x004EB9C0: GoalManager_Params -
 // goalPoints, totalGoalPointsEarned, cash... - and one record per goal by its id, 0x004E8CE0: levelNum, isLocked,
@@ -20,8 +20,14 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import {
+    importSave,
+    importText,
+    openFlag,
+    type SaveConstants,
+    type SaveImport,
+} from "thug2-level-converter-core/level_port/career_save.ts";
 import { exitWith, isMain, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
-import { importSave, importText, openFlag, type SaveConstants, type SaveImport } from "./career_save.ts";
 import type { Thps4LevelInfo } from "./thps4_career.ts";
 
 export const SAVE_FOLDER = "Save";

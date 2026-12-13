@@ -17,6 +17,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { FormatError } from "thug2-level-converter-core/level_port/binio.ts";
+import * as careerSave from "thug2-level-converter-core/level_port/career_save.ts";
 import * as common from "thug2-level-converter-core/level_port/common.ts";
 import { setDropScope } from "thug2-level-converter-core/level_port/drop_audit.ts";
 import * as geometry from "thug2-level-converter-core/level_port/geometry.ts";
@@ -47,7 +48,6 @@ import * as compat from "thug2-thugpro-compat/profile.ts";
 import * as thugproGoals from "thug2-thugpro-compat/thugpro_goals.ts";
 import * as thugproKills from "thug2-thugpro-compat/thugpro_kills.ts";
 import { nodeArray } from "thug2-thugpro-compat/thugpro_nodes.ts";
-import * as careerSave from "./career_save.ts";
 import * as thps4 from "./thps4.ts";
 import { Thps4Animals } from "./thps4_animals.ts";
 import * as thps4Cameras from "./thps4_cameras.ts";

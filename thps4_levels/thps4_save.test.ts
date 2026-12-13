@@ -5,9 +5,20 @@
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import { test } from "node:test";
+import {
+    crc,
+    importSave,
+    readSave,
+    SaveConstants,
+    type SaveImport,
+} from "thug2-level-converter-core/level_port/career_save.ts";
 import { checksum, QbFile } from "thug2-level-converter-core/level_port/qb.ts";
-import { crc, importSave, readSave, SaveConstants, type SaveImport } from "./career_save.ts";
-import { SaveFormatError, type SaveStruct, type SaveValue, writeStruct } from "./save_buffer.ts";
+import {
+    SaveFormatError,
+    type SaveStruct,
+    type SaveValue,
+    writeStruct,
+} from "thug2-level-converter-core/level_port/save_buffer.ts";
 import { goalScriptFiles, levelInfo } from "./thps4_career.ts";
 import { saveImport } from "./thps4_save.ts";
 

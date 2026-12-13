@@ -108,5 +108,5 @@ converted from - the newest is imported) and how they map onto the career - the 
 pro challenge or Master goal only when won: the career's tiers open them), its goal points and cash, and the global
 flags the scripts and the level list use (a level's unlock flag as the level's open flag). The game's IMPORT THPS4 SAVE
 item reads it. `node thps4_levels/thps4_save.ts <name.CAR | Save folder> <careers/thps4.json>` shows what a save would
-import (read only). The format and the mapping: the decomp's docs/careers/save-import.md. save_buffer.ts /
-career_save.ts are the same files as the THPS3 converter's.
+import (read only). The format and the mapping: the decomp's docs/careers/save-import.md. The save's format and the
+import mapping are the converter core's (level_port/save_buffer.ts, career_save.ts), shared with the THPS3 converter.
