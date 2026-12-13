@@ -15,6 +15,7 @@ import {
     resolveTrickRefs,
     roleOf,
     sameTrick,
+    stateAnims,
     streamNames,
     templateScripts,
     trickNames,
@@ -358,5 +359,33 @@ test("assignableTricks: the brought tricks a goal looks up that THUG2 has no tri
             new Set([shove]),
         ),
         [brought],
+    );
+});
+
+test("stateAnims: the clips of THUG2's skater states the scripts send the skater into that THUG2 hasn't (round WATERKILL)", () => {
+    const name = (n: string): Buffer => {
+        const b = Buffer.alloc(5);
+        b[0] = 0x16;
+        b.writeUInt32LE(checksum(n), 1);
+        return b;
+    };
+    // (alc_LongFall: `MakeSkaterGoto FlailingFall`; THUG2's FlailingFall plays StretchtoFlailingFall / FlailingFall and
+    // calls SwitchOffBoard)
+    const code = Buffer.concat([name("MakeSkaterGoto"), name("FlailingFall"), Buffer.from([0x01])]);
+    const thug2 = {
+        scripts: new Set([checksum("FlailingFall"), checksum("SwitchOffBoard"), checksum("GetUp")]),
+        anims: new Set([checksum("Ollie")]),
+        bodies: new Map([
+            [
+                checksum("FlailingFall"),
+                new Set(["StretchtoFlailingFall", "FlailingFall", "SwitchOffBoard", "Ollie", "GetUp"].map(checksum)),
+            ],
+        ]),
+    };
+    // (GetUp: a goto in THUG2's script, a clip in THPS4's set - taken too: an animation namespace of its own)
+    const set = new Set(["StretchtoFlailingFall", "FlailingFall", "Ollie", "GetUp"].map(checksum));
+    assert.deepEqual(
+        [...stateAnims([code], thug2, set)].sort(),
+        [checksum("StretchtoFlailingFall"), checksum("FlailingFall"), checksum("GetUp")].sort(),
     );
 });

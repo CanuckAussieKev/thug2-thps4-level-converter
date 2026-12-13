@@ -162,6 +162,36 @@ export function skaterAnimSet(sources: readonly scriptPort.Source[]): Set<number
     return out;
 }
 
+// (round WATERKILL) The skater animations of THUG2's own skater states the translated scripts send the skater into that
+// THUG2's skater hasn't: a `MakeSkaterGoto` / `Goto` / `GotoPreserveParams <state>` naming a THUG2 script keeps
+// THUG2's state (core script_port's rule), and THUG2's state plays its animations by name - THUG2's FlailingFall
+// (tricks.qb) plays StretchtoFlailingFall / FlailingFall, clips THUG2 PC never shipped: the skater fell into
+// Alcatraz's bay in the bind pose (alc_LongFall's `MakeSkaterGoto FlailingFall`; THPS3's restarts and trigger planes
+// over a drop send the skater there too). THPS4's skater set has those clips under the same names - the ones THPS4's
+// own FlailingFall played: they join skaterAnims (the content pipeline's thps4_skater retargets and loads them into
+// THUG2's skater set under THPS4's names). The state's names are read whole (THUG2's scripts are known by the names
+// they use, not by key): a name it uses that THUG2's skater set hasn't and THPS4's has is taken as its clip - the
+// FlailingFall clip shares its state's name.
+const STATE_GOTOS: ReadonlySet<number> = new Set(["MakeSkaterGoto", "Goto", "GotoPreserveParams"].map(checksum));
+export function stateAnims(
+    code: Iterable<Uint8Array>,
+    thug2: Pick<scriptPort.Thug2, "scripts" | "anims" | "bodies">,
+    skaterSet: ReadonlySet<number>,
+): Set<number> {
+    const out = new Set<number>();
+    for (const c of code) {
+        const toks = [...scriptPort.plainTokens(c)];
+        toks.forEach(([t, p], k) => {
+            const next = toks[k + 1];
+            if (t !== 0x16 || !STATE_GOTOS.has(scriptPort.u32(p)) || next?.[0] !== 0x16) return;
+            const state = scriptPort.u32(next[1]);
+            if (!thug2.scripts.has(state)) return;
+            for (const n of thug2.bodies.get(state) ?? []) if (skaterSet.has(n) && !thug2.anims.has(n)) out.add(n);
+        });
+    }
+    return out;
+}
+
 // The names a value or script code uses.
 export function valueNames(value: QbValue, out: number[] = []): number[] {
     if (value instanceof Name) out.push(value.value);

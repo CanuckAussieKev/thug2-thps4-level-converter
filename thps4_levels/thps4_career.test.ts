@@ -16,6 +16,8 @@ import {
     goalCommandScripts,
     goalWrapperCallFlags,
     goalWrapperCalls,
+    KEPT_IN,
+    killZoneScripts,
     namedAnims,
     PREFIX,
     proAnimLists,
@@ -698,4 +700,13 @@ test("callLocalCommands: THPS4's AddTextureToVram / RemoveTextureFromVram as the
     assert.equal(callLocalCommands(body), 2);
     assert.equal(body[0]!.name(), checksum("PortedCareer_LoadTexture"));
     assert.equal(body[2]!.name(), checksum("PortedCareer_UnloadTexture"));
+});
+
+test("killZoneScripts: the kill zones THPS4 defines run as THPS4's in the career; THUGPRO's own stay the level's (round WATERKILL)", () => {
+    // (Alcatraz: agt_WaterKill01Script -> ALC_KillWater; a kill zone THUGPRO added has no THPS4 body)
+    const water = checksum("agt_WaterKill01Script");
+    const added = checksum("THUGPRO_KillZone01Script");
+    const bodies = new Map<number, Tok[]>([[water, []]]);
+    assert.deepEqual(killZoneScripts(new Set([water, added]), bodies), [water]);
+    for (const m of ["KillSkater", "SK3_KillSkater", "SK3_KillSkater_Water"]) assert.ok(KEPT_IN.includes(m), m);
 });
