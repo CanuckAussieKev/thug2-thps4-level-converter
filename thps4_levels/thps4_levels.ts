@@ -1713,15 +1713,17 @@ export function cmdConvert(args: Args): void {
             path.join(out, "careers", careerTricks.SCRIPTS_FOLDER("thps4")),
         );
         career.trick_set = { scripts: careerTricks.SCRIPTS_FOLDER("thps4"), source: "THPS4 data\\scripts" };
+        // (the scripts this reader can't read - cas_skater_*.qb - aren't the skater profiles': named in the report)
+        const read = careerTricks.readScripts(
+            (careerFiles as ReturnType<typeof thps4Career.goalScriptFiles> | null) ?? [],
+        );
         const profile = careerTricks.skaterProfile(
-            ((careerFiles as ReturnType<typeof thps4Career.goalScriptFiles> | null) ?? []).map(
-                (f) => new qb.QbFile(f.data, f.label),
-            ),
+            read.files,
             "THPS4 data\\scripts\\skater_profile.qb master_skater_list (default_trick_mapping, specials)",
         );
         if (profile !== undefined) career.skater_profile = profile;
         print(
-            `career: THPS4's tricks - ${staged} scripts staged; skater profile ${profile === undefined ? "NONE (no custom skater)" : `${Object.keys(profile.trick_mapping).length} keys, ${profile.specials.length} specials, ${Object.keys(profile.skaters).length} pros`}`,
+            `career: THPS4's tricks - ${staged} scripts staged (${read.unread.length ? `not read for the profile: ${read.unread.join(", ")}` : "all read"}); skater profile ${profile === undefined ? "NONE (no custom skater)" : `${Object.keys(profile.trick_mapping).length} keys, ${profile.specials.length} specials, ${Object.keys(profile.skaters).length} pros`}`,
         );
         fs.writeFileSync(path.join(out, "careers", "thps4.json"), `${JSON.stringify(career, null, 2)}\n`);
         print(`career: careers/thps4.json - ${(career.levels as unknown[]).length} levels`);
