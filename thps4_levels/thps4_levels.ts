@@ -31,6 +31,7 @@ import * as proximHide from "thug2-level-converter-core/level_port/proxim_hide.t
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { Name, Struct, Vector } from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
+import * as careerTricks from "thug2-level-converter-core/level_port/skater_profile.ts";
 import * as staging from "thug2-level-converter-core/level_port/staging.ts";
 import * as streamPack from "thug2-level-converter-core/level_port/stream_pack.ts";
 import * as tex from "thug2-level-converter-core/level_port/tex.ts";
@@ -57,7 +58,6 @@ import * as thps4Prefixes from "./thps4_prefixes.ts";
 import * as thps4Rides from "./thps4_rides.ts";
 import * as thps4Scripts from "./thps4_scripts.ts";
 import * as thps4Stats from "./thps4_stats.ts";
-import * as thps4Tricks from "./thps4_tricks.ts";
 import * as thps4Voice from "./thps4_voice.ts";
 import * as thps4Walkers from "./thps4_walkers.ts";
 import * as thugproEdits from "./thugpro_edits.ts";
@@ -1706,14 +1706,14 @@ export function cmdConvert(args: Args): void {
         fs.writeFileSync(path.join(out, "careers", thps4Stats.PHYSICS_FILE), physics.data);
         career.physics = { qb: thps4Stats.PHYSICS_FILE, source: "THPS4 data\\scripts\\physics.qb" };
         // (round CAREERMOVES) THPS4's scripts beside the career - the pipeline makes its trick set from them - and its
-        // skaters' default key bindings, the career profile's (thps4_tricks.ts)
+        // skaters' default key bindings, the career profile's (core skater_profile.ts)
         const scriptsDir = path.join(resolveInstall(args.thps4, "thps4"), "data", "scripts");
-        const staged = thps4Tricks.stageScripts(
+        const staged = careerTricks.stageScripts(
             scriptsDir,
-            path.join(out, "careers", thps4Tricks.SCRIPTS_FOLDER("thps4")),
+            path.join(out, "careers", careerTricks.SCRIPTS_FOLDER("thps4")),
         );
-        career.trick_set = { scripts: thps4Tricks.SCRIPTS_FOLDER("thps4"), source: "THPS4 data\\scripts" };
-        const profile = thps4Tricks.skaterProfile(
+        career.trick_set = { scripts: careerTricks.SCRIPTS_FOLDER("thps4"), source: "THPS4 data\\scripts" };
+        const profile = careerTricks.skaterProfile(
             ((careerFiles as ReturnType<typeof thps4Career.goalScriptFiles> | null) ?? []).map(
                 (f) => new qb.QbFile(f.data, f.label),
             ),
