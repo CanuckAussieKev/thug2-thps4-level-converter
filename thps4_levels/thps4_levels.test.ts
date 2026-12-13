@@ -26,6 +26,7 @@ import {
     portChange,
     setCompat,
     setPortChanges,
+    signNumber,
     skyName,
 } from "./thps4_levels.ts";
 import { GAME_MODE_NAMES, isEmptyScript, Nodes, setupName, skaterGotoRewrite } from "./thps4_scripts.ts";
@@ -409,4 +410,12 @@ test("boned: a node with a skeleton or an animation set has an animated model; a
     assert.equal(boned(node(["Class", n("Pedestrian")], ["SkeletonName", n("human")])), true);
     assert.equal(boned(node(["Class", n("GameObject")], ["AnimName", n("animload_anl_pigeon")])), true);
     assert.equal(boned(node(["Class", n("GameObject")], ["Model", "stat_point"])), false);
+});
+
+test("a level's sign number doesn't depend on which levels are converted (round LEFTOUT34B)", () => {
+    const all = ["Alc", "Cnv", "Hof", "Jnk", "Kon", "Lon", "SF2", "Sch", "Zoo", "SkateShop", "Motox"];
+    const full = all.map((l) => signNumber(l, all));
+    assert.equal(new Set(full).size, all.length);
+    assert.equal(signNumber("zoo", ["zoo"]), full[8]);
+    assert.equal(signNumber("Zoo", ["Sch", "Zoo"]), full[8]);
 });

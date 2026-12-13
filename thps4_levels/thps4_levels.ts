@@ -72,6 +72,16 @@ export const LEVELS = ["Alc", "Cnv", "Hof", "Jnk", "Kon", "Lon", "SF2", "Sch", "
 // The level select's numbers for the signs (each sign needs its own; none of them has career records - the info
 // panel skips them, as make_menu_level.ts's SKATE SHOP / TEST LEVEL at 18 / 21).
 export const SIGN_NUMBERS = [19, 20, 22, 23, 24, 25, 26, 27, 28, 29, 31];
+// A level's sign number: by its place in LEVELS, so a partial convert numbers a level as a full one does (round
+// LEFTOUT34B: `convert zoo` numbered Zoo 19, Alcatraz's); a level outside LEVELS takes the numbers after them.
+export const signNumber = (folderName: string, wanted: readonly string[]): number => {
+    const known = LEVELS.findIndex((l) => l.toLowerCase() === folderName.toLowerCase());
+    const extra = wanted
+        .filter((l) => !LEVELS.some((k) => k.toLowerCase() === l.toLowerCase()))
+        .findIndex((l) => l.toLowerCase() === folderName.toLowerCase());
+    const index = known >= 0 ? known : LEVELS.length + Math.max(extra, 0);
+    return SIGN_NUMBERS[index % SIGN_NUMBERS.length]!;
+};
 // Every level's peds and cars are brought over (thug2-level-converter-core/level_port/peds_cars.ts): the skate shop's pros on the
 // halfpipe, the people walking by and the cars on the road (also the front end's: make_menu_level.ts copies them);
 // every level's walkers and Car_Generic01 cars - but where a port change (rule peds_cars) leaves them out (none since
@@ -967,7 +977,7 @@ export function cmdConvert(args: Args): void {
     // (round C4GOALS: the goals' voice-overs - the name THUG2 asks for -> THPS4's stream: thps4_voice.ts)
     const voiceStreams = new Map<number, number>();
     let thps4Streams: Set<number> | null = null;
-    wanted.forEach((folderName, index) => {
+    wanted.forEach((folderName) => {
         const folder = findFolder(levelsDir, folderName);
         if (!folder) {
             report.push(`${folderName}: not found in ${levelsDir}`);
@@ -1661,7 +1671,7 @@ export function cmdConvert(args: Args): void {
             game: "THPS4",
             location,
             icon,
-            level_num: SIGN_NUMBERS[index % SIGN_NUMBERS.length],
+            level_num: signNumber(folderName, wanted),
             default_stats: typeof defaultStats === "number" ? defaultStats : 6,
             lighting: struct ? common.lighting(struct) : {},
         };
