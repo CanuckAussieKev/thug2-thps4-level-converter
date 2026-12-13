@@ -54,3 +54,44 @@ export function careerModelStrings(
     }
     return [...used.values()].sort();
 }
+
+// --- the career's goal objects' own models (round GOALITEMS) ----------------------------------------------------------
+//
+// THPS4's goal pick-ups are GameObjects with a model of THPS4's (Alcatraz's TRG_G_Counter_Key01..16: Type Icon_Key,
+// model "gameobjects\levels\alc\icon_key\icon_key.mdl" - Alc.qb; the cash icons' gameobjects\goal_money\goal_money.mdl;
+// College's race arrows' bare "goalarrow"). The rule: a career GameObject draws THPS4's model wherever THPS4's install
+// has the file, converted as the vehicles' (vehicle_models.ts writeModel) and named by its THUG2 path; a bare name is
+// <name>\<name> (THPS4's and THUG2's make_model_file_name alike). The models a level's career names are written once.
+
+// The model file (vehicle_models' form) of a node's model value: a path as it is, a bare name <name>/<name>.mdl.
+export function nodeModelFile(model: string): string {
+    const text = model.replace(/\0+$/, "");
+    return /[\\/]/.test(text) ? text : modelFile(text);
+}
+
+export class OwnModels {
+    readonly models: vehicleModels.VehicleModels;
+    readonly used = new Map<string, string>(); // THUG2 path (lower case) -> the model file
+    constructor(models: vehicleModels.VehicleModels) {
+        this.models = models;
+    }
+
+    // THUG2's path of the node model's THPS4 file, or null when THPS4 hasn't it.
+    path(model: string): string | null {
+        const file = nodeModelFile(model);
+        if (model.toLowerCase() === "none" || this.models.model(file) === null) return null;
+        const to = vehicleModels.thug2ModelName(file);
+        if (!this.used.has(to.toLowerCase())) this.used.set(to.toLowerCase(), file);
+        return to;
+    }
+
+    // The model files the written nodes name (their model strings, any case), sorted.
+    files(nodeModels: Iterable<string>): string[] {
+        const out = new Set<string>();
+        for (const m of nodeModels) {
+            const f = this.used.get(m.toLowerCase());
+            if (f !== undefined) out.add(f);
+        }
+        return [...out].sort();
+    }
+}

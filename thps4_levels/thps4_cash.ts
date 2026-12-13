@@ -92,7 +92,6 @@ export function goalCash(goals: readonly string[], rewards: ReadonlyMap<number, 
 // ported_career_cash_icon, params flag / flags / amount): the engine's career flags keep which are taken (a flag per
 // icon, <level>'s own: ported_cash_<level>_<n>), PortedCareer_AddCash pays.
 export const ICON_PREFIX = "trg_cash_icon_";
-export const ICON_MODEL = "gameobjects/goal_money/goal_money.mdl";
 export const ICON_SCRIPT = "ported_career_cash_icon";
 const ICON_NAME = /^trg_cash_icon_(\d\d)$/i;
 

@@ -349,6 +349,9 @@ export class Nodes {
     goalObjects: ReadonlySet<number> = new Set();
     // the career's nodes (thps4_career.ts)
     career = false;
+    // (round GOALITEMS) a THPS4 node's model as THUG2's path to THPS4's own model (thps4_career_models.ownModels), null
+    // when THPS4's install hasn't the file
+    ownModel: ((model: string) => string | null) | null = null;
     // (round C4RULES2) the scripts that hand their object to THPS4's generic ped AI (thps4_walkers.genericAiScripts): a
     // ped whose trigger script is one is THUG2's ped AI, every other ped runs its own trigger script
     genericAi: ReadonlySet<number> = new Set();
@@ -557,7 +560,12 @@ export class Nodes {
                 this.count("goal objects (THUGPRO's goals)");
                 this.gameModeObjects.add(name.value);
                 const m = node.get("model") ?? node.get("Model");
-                const kept = typeof m === "string" && this.assets.modelExists(m) ? m : "none";
+                // (round GOALITEMS: a career's pick-up draws THPS4's own model - ownModel, thps4_career_models.ts -
+                // wherever THPS4 has the file; only a model THUG2 alone has stays THUG2's. Kept only where THUG2 had the
+                // path, the THPS4-only ones - Alcatraz's keys and escape tools, Hollywood's pizzas, the Junkyard's
+                // rivets, College's garbage-day cash and race arrows - were made "none": collected, never seen)
+                const own = this.career && typeof m === "string" && this.ownModel !== null ? this.ownModel(m) : null;
+                const kept = own ?? (typeof m === "string" && this.assets.modelExists(m) ? m : "none");
                 const type = node.get("Type");
                 return this.made(
                     node,

@@ -1252,6 +1252,9 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         input.vehicleModels ?? new Map(),
     );
     made.career = true;
+    // (round GOALITEMS: the goal objects draw THPS4's own models - thps4_career_models.ts OwnModels)
+    const ownModels = new thps4CareerModels.OwnModels(port.vehicles);
+    made.ownModel = (m) => ownModels.path(m);
     thps4Scripts.useAnimals(made, input.animals); // (round C4ANIMALS)
     const gameObjects = new Set<number>();
     for (const n of array) {
@@ -1933,9 +1936,8 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
                 thps4Cash.iconFlag(level, names.get(name)!)!,
                 flags,
                 iconAmount!,
-                port.vehicles.model(thps4Cash.ICON_MODEL) !== null
-                    ? vehicleModels.thug2ModelName(thps4Cash.ICON_MODEL)
-                    : "none",
+                // (the icon's model as every goal object's - made: THPS4's own where its install has it, OwnModels)
+                typeof node.get("model") === "string" ? (node.get("model") as string) : "none",
                 names,
             );
             const rest = filtered.filter(([k]) => k === null || !own.drop.has(k.value));
@@ -1977,7 +1979,13 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         for (const [t, p] of scriptPort.plainTokens(code))
             if (t === 0x1b || t === 0x1c) strings.add(decodeLatin1(qb.rstripNul(p)).toLowerCase());
     const models = careerModels.filter((f) => strings.has(vehicleModels.thug2ModelName(f)));
-    if (iconPrefix.length > 0 && port.vehicles.model(thps4Cash.ICON_MODEL) !== null) models.push(thps4Cash.ICON_MODEL);
+    // (round GOALITEMS: and the THPS4 models the written nodes draw - the goal objects', the cash icons' among them)
+    const nodeModels: string[] = [];
+    for (const n of careerNodes) {
+        const m = n.get("model") ?? n.get("Model");
+        if (typeof m === "string") nodeModels.push(m);
+    }
+    for (const f of ownModels.files(nodeModels)) if (!models.includes(f)) models.push(f);
     if (models.length) report.push(`career models (THPS4's): ${models.join(", ")}`);
     // the streams the scripts play on objects (Obj_PlayStream <name>: the first name after it)
     const streams = new Set<number>();
