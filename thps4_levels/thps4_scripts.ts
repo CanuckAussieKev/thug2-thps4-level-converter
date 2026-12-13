@@ -48,6 +48,7 @@ import type { Animal, Thps4Animals } from "./thps4_animals.ts";
 import { fixGlyphs } from "./thps4_glyphs.ts";
 import { spawnOnObjects } from "./thps4_run_on_object.ts";
 import { startRunsWhereReset } from "./thps4_run_state.ts";
+import * as thps4Sounds from "./thps4_sounds.ts";
 import * as thps4Walkers from "./thps4_walkers.ts";
 import { MODEL_SCRIPTS, type ModelScripts, VehicleModels } from "./vehicle_models.ts";
 
@@ -969,6 +970,7 @@ export function convert(
     for (const n of array) if (n instanceof Struct && nameOf(n) !== null) allNames.add(nameOf(n)!);
     const rewrites = new Map([
         ...REWRITES,
+        ...thps4Sounds.soundRewrites(thps4Sounds.brought), // (round T3GLASS: LoadSound's file is THPS4's own - thps4_sounds.ts)
         [
             checksum("MakeSkaterGoto"),
             skaterGotoRewrite(holdingStates(port.sources), restartScripts(array, names), () => tr?.translating ?? null),

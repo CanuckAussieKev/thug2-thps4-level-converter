@@ -45,6 +45,7 @@ import * as thps4Rides from "./thps4_rides.ts";
 import { spawnOnObjects } from "./thps4_run_on_object.ts";
 import { startRunsWhereReset } from "./thps4_run_state.ts";
 import * as thps4Scripts from "./thps4_scripts.ts";
+import * as thps4Sounds from "./thps4_sounds.ts";
 import * as thps4Stats from "./thps4_stats.ts";
 import * as thps4Voice from "./thps4_voice.ts";
 import * as thps4Walkers from "./thps4_walkers.ts";
@@ -1311,6 +1312,8 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         thps4Scripts.restartScripts(array, names),
         () => translator?.translating ?? null,
     );
+    // (round T3GLASS: LoadSound's file is THPS4's own - thps4_sounds.ts)
+    for (const [k, v] of thps4Sounds.soundRewrites(thps4Sounds.brought)) rewrites.set(k, v);
     // (round C4GOALS: the win line - THPS4's endgoal line, else a random Success line: thps4_voice.ts)
     const [winStream, winRewrite] = thps4Voice.winStreamRewrite(level);
     rewrites.set(winStream, winRewrite);
