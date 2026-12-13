@@ -57,6 +57,7 @@ import * as thps4Peds from "./thps4_peds.ts";
 import * as thps4Prefixes from "./thps4_prefixes.ts";
 import * as thps4Rides from "./thps4_rides.ts";
 import * as thps4Scripts from "./thps4_scripts.ts";
+import * as thps4Sounds from "./thps4_sounds.ts";
 import * as thps4Stats from "./thps4_stats.ts";
 import * as thps4Voice from "./thps4_voice.ts";
 import * as thps4Walkers from "./thps4_walkers.ts";
@@ -941,6 +942,7 @@ const NEW_FILES = new Map<string, Buffer | string>();
 export function cmdConvert(args: Args): void {
     const levelsDir = path.join(resolveInstall(args.thps4, "thps4"), "data", "levels");
     const out = args.out || path.join(args.thug2, STAGING);
+    thps4Sounds.brought.paths.clear(); // (round T3GLASS: the sounds this convert's scripts load)
     args.ns = requireNs(args.ns); // (--ns, NEVERSCRIPT, ... or `npx thug2-neverscript fetch` - lib/neverscript.ts)
     const structs = levelStructs(args.thps4);
     const thug2 = new pedsCars.Thug2Assets(args.thug2);
@@ -1705,6 +1707,8 @@ export function cmdConvert(args: Args): void {
     // the pack to the game's stream index. A partial convert keeps the pack's other streams.
     if (careerStreams.size || voiceStreams.size)
         report.push(writeStreams(args.thps4, args.thug2, out, careerStreams, voiceStreams));
+    // (round T3GLASS) THPS4's sounds the scripts load: .snd files under sounds\thps4 (thps4_sounds.ts)
+    if (thps4Sounds.brought.size) thps4Sounds.writeSounds(args.thps4, out, thps4Sounds.brought, report);
     // THPS4's career (thps4_career.ts): careers/thps4.json, for make_menu_level - written for a full convert (every
     // level of the career converted)
     if (careerLevels.length && !args.levels.length) {
