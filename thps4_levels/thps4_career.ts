@@ -34,6 +34,7 @@ import * as thps4Cash from "./thps4_cash.ts";
 import { fixGlyphs } from "./thps4_glyphs.ts";
 import * as thps4GoalCast from "./thps4_goal_cast.ts";
 import * as goalTricks from "./thps4_goal_tricks.ts";
+import * as thps4Handoff from "./thps4_handoff.ts";
 import * as thps4Pause from "./thps4_pause.ts";
 import * as thps4Pictures from "./thps4_pictures.ts";
 import * as thps4Points from "./thps4_points.ts";
@@ -1307,6 +1308,16 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         gotoKey,
         rides.gotoRewrite(rewrites.get(gotoKey)!, (n) => names.get(n) ?? ""),
     );
+    // (round PROVIDEO: a call of a THUG2 script that runs Cleanup - which unloads this career file and so stopped the
+    // calling script half-way: the pro challenges' movie left a blank loading screen up - run as a script of its own:
+    // thps4_handoff.ts)
+    const handedOff = new Set<string>();
+    for (const [k, v] of thps4Handoff.handOffRewrites(
+        thps4Handoff.thug2LevelUnloaders(port.thug2.root),
+        () => translator?.translating ?? null,
+        handedOff,
+    ))
+        rewrites.set(k, v);
     const runners = runnerContexts(sources.flatMap((s) => [...s.scripts.values()]));
     // (round C4ANIM: THPS4's pro animation scripts - pro_anims.qb's - run on the goals' pros, peds: their animations,
     // turns and jumps kept - as objects' they were left out, and the pros stood still)
@@ -1627,6 +1638,8 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         }
     };
     rounds();
+    if (handedOff.size)
+        report.push(`calls that unload the career's file run as scripts of their own: ${handedOff.size}`);
     // (round BATCH6) Every translation whose scripts the career writes contributes the globals its scripts name - the
     // career's own rule above (a name that is a global of the translation's sources, not THUG2's, not a script), followed
     // through the globals' values. The career tricks' and the rides' scripts are translated apart (their own sources):
