@@ -13,9 +13,10 @@
 //   - otherwise (THUG2 has none - SF2's Darkslide, London's Ghetto Tag Grind, Kona's Misty Flip - or one that is
 //     another trick) the career brings THPS4's structure under PREFIX + its name (trickRenames: so it can't take the
 //     place of a THUG2 global), with what it needs:
-//       - a grind's scripts (its Prefix + the Template's suffixes): THUG2's where THUG2 has every one of them (SF2's
-//         Trick_Darkslide_BS / _FS / _BS_180 / _FS_180 - the same grind, the same animations), else THPS4's own,
-//         translated for the skater under PREFIX + their names and the Prefix text changed to match (prefixScripts);
+//       - a grind's scripts (its Prefix + the Template's suffixes): THPS4's own, translated for the skater under PREFIX
+//         + their names and the Prefix text changed to match (prefixScripts). (Round THPS4GOALS3: before, THUG2's
+//         where THUG2 had every one of them - but THUG2's Trick_Darkslide_BS / _FS are grind taps (IsATap: no balance
+//         of their own), THPS4's a special grind with its balance; SF2's Darkslide goal ran a grind that never fell.)
 //       - the skater animations those name that THUG2's skater hasn't (skaterAnims: THPS4's skater set - allanims.qb
 //         animload_human - less THUG2's): the content pipeline's thps4_skater retargets them onto THUG2's skeleton
 //         from the career's skater_anims list, the level's load_level_anims loads them (thps4_rides.ts rideAnims);
@@ -112,28 +113,22 @@ export interface PrefixScripts {
     scripts: Map<number, number>;
     // the brought structures whose Prefix text changes: structure -> the new Prefix
     prefixes: Map<number, string>;
-    // the grinds that keep THUG2's scripts (structure name)
-    thug2s: number[];
 }
 
-// The scripts of the brought grind structures (`brought`: the career's names of them, their values): THUG2's when it
-// has every one of them, else THPS4's own (in `bodies`), under PREFIX + their names - the Prefix text changed to match.
+// The scripts of the brought grind structures (`brought`: the career's names of them, their values): THPS4's own (in
+// `bodies`), under PREFIX + their names - the Prefix text changed to match. A trick's own scripts are the trick: a
+// THUG2 script of the same name may be another trick (round THPS4GOALS3).
 export function prefixScripts(
     brought: ReadonlyMap<number, Struct>,
     globals: ReadonlyMap<number, QbValue>,
     bodies: ReadonlyMap<number, unknown>,
-    thug2Scripts: ReadonlySet<number>,
     prefix: string,
     names: Map<number, string>,
 ): PrefixScripts {
-    const out: PrefixScripts = { scripts: new Map(), prefixes: new Map(), thug2s: [] };
+    const out: PrefixScripts = { scripts: new Map(), prefixes: new Map() };
     for (const [name, value] of brought) {
         const scripts = templateScripts(value, globals);
         if (scripts === null) continue;
-        if (scripts.every((s) => thug2Scripts.has(checksum(s)))) {
-            out.thug2s.push(name);
-            continue;
-        }
         if (!scripts.every((s) => bodies.has(checksum(s)))) continue; // (THPS4 hasn't them either: left as they are)
         for (const s of scripts) {
             out.scripts.set(checksum(s), checksum(prefix + s));

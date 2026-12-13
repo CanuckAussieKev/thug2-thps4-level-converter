@@ -1016,33 +1016,22 @@ export function levelHandOffs(
     return [...out].sort((a, b) => a - b);
 }
 
-// (round TETRIS) The level's scripts whose free-skate translation left out a command the career keeps: the free-skate
-// level leaves THPS4's goal commands out of every script it brings (PC-THPS4-8's left_out_commands - free skate has
-// no THPS4 goals), and the career used the level's translations as they were. San Francisco's ledge and rail triggers
-// call SF2_Tetris_TrickCheck, whose `GoalManager_EditGoal params={trick_flag=1}` tells the trick-list goal a trick
-// went into or off the ledge (THUG2's trick-list goal checks the landed tricks only while its trick_flag is set -
-// skate/trick_goals.cpp FallingTricksGoal::check_tricks); without it no trick ever counted. Every script the
-// free-skate translation brought (`contexts`) with a statement of one of those commands (`leftOut`), in THPS4's
-// `bodies`: the career translates it again, in the contexts the level ran it in, and its copy replaces the level's
-// in the career only.
-export function goalCommandScripts(
+// (rounds TETRIS, THPS4GOALS3) The level's scripts whose free-skate translation left a statement out: the free-skate
+// translation is made for a world without the career - THPS4's goal commands left out of every script it brings
+// (PC-THPS4-8's left_out_commands), a statement passing a node only the career makes left out ("node not converted") -
+// and the career used the level's translations as they were. San Francisco's ledge and rail triggers call
+// SF2_Tetris_TrickCheck, whose `GoalManager_EditGoal params={trick_flag=1}` tells the trick-list goal a trick went into
+// or off the ledge (THUG2's trick-list goal checks the landed tricks only while its trick_flag is set -
+// skate/trick_goals.cpp FallingTricksGoal::check_tricks); its tackle boxes' trigger scripts (TRGP_Fisherman0n_BoxScript)
+// were empty, their call passing the closed box the seal goal creates. Every script the free-skate translation
+// brought (`contexts`) and left something out of (`dropped`: thps4_scripts.ts DropRecordingTranslator): the career
+// translates it again, in the contexts the level ran it in, and its copy replaces the level's in the career only.
+// (Before, round TETRIS took only the scripts with a statement of a PC-THPS4-8 command - goalCommandScripts.)
+export function droppedLevelScripts(
     contexts: ReadonlyMap<number, ReadonlySet<scriptPort.Context>>,
-    bodies: ReadonlyMap<number, readonly scriptPort.Tok[]>,
-    leftOut: readonly string[],
+    dropped: ReadonlySet<number>,
 ): number[] {
-    const commands = new Set(leftOut.map(checksum));
-    const out: number[] = [];
-    for (const script of contexts.keys()) {
-        const body = bodies.get(script) ?? [];
-        const uses = body.some((t, k) => {
-            if (t.t !== 0x16 || !commands.has(t.name()!)) return false;
-            const before = k > 0 ? body[k - 1]! : null;
-            // (a statement's command, or an object's: `<object>:<command>`)
-            return before === null || scriptPort.EOL.includes(before.t) || before.t === 0x42;
-        });
-        if (uses) out.push(script);
-    }
-    return out.sort((a, b) => a - b);
+    return [...contexts.keys()].filter((s) => dropped.has(s)).sort((a, b) => a - b);
 }
 
 // The level's peds running their own THPS4 trigger script (the free-skate level's node carries THPS4's TriggerScript:
@@ -1099,10 +1088,10 @@ export interface CareerInput {
     levelScripts: ReadonlySet<number>; // the scripts the level's .qb defines (used as they are)
     // (round NODROP) the objects those scripts create (script_port objectsCreated): `name:` statements on them are kept
     levelCreated?: { names: Iterable<number>; prefixes: Iterable<string> } | undefined;
-    // (round TETRIS) the free-skate translation's scripts with their contexts, and the THPS4 commands it left out
-    // besides script_port's (PC-THPS4-8's goal commands): goalCommandScripts
+    // (rounds TETRIS, THPS4GOALS3) the free-skate translation's scripts with their contexts, and those it left a
+    // statement out of: droppedLevelScripts
     freeSkateContexts?: ReadonlyMap<number, ReadonlySet<scriptPort.Context>> | undefined;
-    freeSkateLeftOut?: readonly string[] | undefined;
+    freeSkateDropped?: ReadonlySet<number> | undefined;
     // every name the level's .qb scripts name (round C4GOALS: levelHandOffs - the THPS4 scripts they call that only the
     // career brings)
     levelNamed?: ReadonlySet<number> | undefined;
@@ -1525,20 +1514,21 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         report.push(
             `level scripts' hand-offs brought: ${handOffs.map((n) => names.get(n) ?? n.toString(16)).join(", ")}`,
         );
-    // (round TETRIS: the level's scripts that lost a goal command in free skate, the career's own - goalCommandScripts)
+    // (rounds TETRIS, THPS4GOALS3: the level's scripts that lost a statement in free skate, the career's own -
+    // droppedLevelScripts)
     const freeSkateContexts = input.freeSkateContexts ?? new Map<number, ReadonlySet<scriptPort.Context>>();
-    const goalCommandLevel = goalCommandScripts(freeSkateContexts, bodies, input.freeSkateLeftOut ?? []).filter(
+    const droppedLevel = droppedLevelScripts(freeSkateContexts, input.freeSkateDropped ?? new Set()).filter(
         (s) => input.levelScripts.has(s) && !rootSet.has(s),
     );
-    for (const script of goalCommandLevel) {
+    for (const script of droppedLevel) {
         provided.delete(script);
         const [first, ...more] = [...(freeSkateContexts.get(script) ?? [])];
         addRoot(script, first ?? scriptPort.NONE);
         for (const context of more) roots.push([script, context]);
     }
-    if (goalCommandLevel.length)
+    if (droppedLevel.length)
         report.push(
-            `level scripts with goal commands translated again: ${goalCommandLevel
+            `level scripts free skate left a statement out of, translated again: ${droppedLevel
                 .map((n) => names.get(n) ?? n.toString(16))
                 .sort()
                 .join(", ")}`,
@@ -1995,7 +1985,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         const value = tr.globals.get(g);
         if (goalTricks.isTrickStructure(value)) broughtTricks.set(g, value);
     }
-    const grindScripts = goalTricks.prefixScripts(broughtTricks, tr.globals, bodies, thug2.scripts, PREFIX, names);
+    const grindScripts = goalTricks.prefixScripts(broughtTricks, tr.globals, bodies, PREFIX, names);
     for (const [g, text] of grindScripts.prefixes) {
         const changed = goalTricks.withPrefix(broughtTricks.get(g)!, text);
         tr.globals.set(g, changed);
@@ -2085,9 +2075,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     );
     if (broughtTricks.size)
         report.push(
-            `tricks brought (THPS4's, not THUG2's): ${[...broughtTricks.keys()].map(nameText).join(", ")}; grind scripts THUG2's: ${
-                grindScripts.thug2s.map(nameText).join(", ") || "none"
-            }, THPS4's: ${[...grindScripts.scripts.values()].map(nameText).join(", ") || "none"}; skater animations to retarget: ${
+            `tricks brought (THPS4's, not THUG2's): ${[...broughtTricks.keys()].map(nameText).join(", ")}; grind scripts (THPS4's): ${[...grindScripts.scripts.values()].map(nameText).join(", ") || "none"}; skater animations to retarget: ${
                 [...skaterAnims].map(nameText).join(", ") || "none"
             }`,
         );

@@ -824,8 +824,23 @@ export interface ConvertResult {
     text: string;
     hasSetup: boolean;
     report: string;
-    translator: scriptPort.Translator;
+    translator: DropRecordingTranslator;
     proxims: Proxim[]; // (the proximity watchers: node, THPS4 script, Links - for proxim_hide)
+}
+
+// (round THPS4GOALS3) The free-skate translator, recording which scripts lost a statement (any reason the translator
+// notes: a command THUG2 lacks, a goal command, a node free skate doesn't make...). The career translates each of those
+// again in its own world (thps4_career.ts freeSkateDropped) - the free-skate translation is made for a world without
+// the career's objects and goals, and the career ran it as it was: SF2's tackle boxes' trigger scripts
+// (TRGP_Fisherman0n_BoxScript) were empty there - their call passes the closed box only the goal creates - and grinding
+// a box did nothing in the career.
+export class DropRecordingTranslator extends scriptPort.Translator {
+    readonly droppedIn = new Set<number>();
+
+    override note(reason: string): void {
+        if (this.translating !== null) this.droppedIn.add(this.translating);
+        super.note(reason);
+    }
 }
 
 // This project's own choices in convert() (port changes - thug2-thugpro-compat/thugpro/thps4_levels.json port_changes, README
@@ -963,7 +978,7 @@ export function convert(
     let provided = new Set<number>();
     let starts: number[] = [];
     let out = new Map<number, Buffer>();
-    let tr: scriptPort.Translator | null = null;
+    let tr: DropRecordingTranslator | null = null;
     let spawnPlans: pathSpawns.SpawnPlan[] = [];
     let killReport: string[] = [];
     // (round C4ANIMALS: the ped animation commands kept for the objects that have the animations - options.animCommands)
@@ -1006,7 +1021,7 @@ export function convert(
             ...kills.keys(),
             ...["LoadTerrain", PED_STAND, ...made.proximWatchers.map(([, w]) => w)].map(checksum),
         ]);
-        const translator = new scriptPort.Translator(
+        const translator = new DropRecordingTranslator(
             sources,
             port.thug2,
             (label) => allowed.has(label),
