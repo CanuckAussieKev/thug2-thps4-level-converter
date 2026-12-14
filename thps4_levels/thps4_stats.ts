@@ -82,6 +82,7 @@ export const PHYSICS_ENGINE: readonly string[] = [
     "ground_turn_float_rate", // 0x004B7DA0: the ground turn's rate a float, the velocity turned by rate x frame unrounded
     "ground_snap_acos_unclamped", // 0x004BBD40 (acos 0x00574AD0): kept to the ground when the turn's acos is past [-1, 1]
     "spine_lean", // 0x004B8B90 (axis set by 0x004B93A0): a spine transfer leans at Physics_Spine_Lean_stat, no slerp
+    "turns_before_grind", // 0x004C8ED0: a script's Rotate turns (0x004C5970) right after the state, before try_grind (0x004C6270)
 ];
 
 // THPS4's stats screen's rows (gamemenu.qb stat_names: {name string description}, in its order).
