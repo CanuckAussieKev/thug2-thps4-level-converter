@@ -21,7 +21,7 @@ Each pinned to a tagged commit in package.json (`git+https://git@github.com/...#
 
 ## Public API
 
-None: nothing here is imported by another repository (package.json exports no module). The converter is used through its commands.
+`thps4_levels/thps4_peds.ts` - THPS4's skinned models (a CAS part's or a ped's `<name>skin.dat` / `tex.dat` / `cas.dat`, found by its model path: `modelFilesIn`) made THUG2's on THPS4's own skeleton (`convertModel`). The content pipeline's career Create-a-Skater reads THPS4's skater parts with it and re-skins them onto THUG2's skater skeleton (round CAREERCAS). Nothing else is exported; the converter is otherwise used through its commands.
 
 Commands (package.json's `commands`: the tools with a command line - importing a module never runs one): `thps4_levels/migrate_layouts.ts`, `thps4_levels/model_triggers.ts` (the audit of THPS4's model TriggerScripts and what a conversion keeps of them), `thps4_levels/thps4_levels.ts`, `thps4_levels/thps4_save.ts` (what a THPS4 save would import into the career), `thps4_levels/thps4_run_state.ts` (the audit of the skater's run state at each timed goal's start), `thps4_levels/thugpro_compare.ts`, `thps4_levels/thugpro_inventory.ts`.
 
