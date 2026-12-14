@@ -84,6 +84,7 @@ export const PHYSICS_ENGINE: readonly string[] = [
     "spine_lean", // 0x004B8B90 (axis set by 0x004B93A0): a spine transfer leans at Physics_Spine_Lean_stat, no slerp
     "turns_before_grind", // 0x004C8ED0: a script's Rotate turns (0x004C5970) right after the state, before try_grind (0x004C6270)
     "turn_fixed_rate", // 0x004C5970: a Rotate turn steps (degrees / duration) x frame x pi / 180 each frame until its time is up - no last step cut
+    "flip_mirrors_pose", // 0x00478C50: the pose mirrored by the channel's flip bit (set by 0x00479570) each frame, the playing animation too
 ];
 
 // THPS4's stats screen's rows (gamemenu.qb stat_names: {name string description}, in its order).
