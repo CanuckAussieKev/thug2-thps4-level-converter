@@ -91,6 +91,7 @@ export const PHYSICS_ENGINE: readonly string[] = [
     "cheat_frame_time", // 0x004C99A0-0x004C9A5D: the skater's frame times Matrix_speed in the air (CheatMatrix / CHEAT_MATRIX), times Sim_speed with CHEAT_SIM
     "cheat_slomo", // 0x004C98CE-0x004C996A: CHEAT_SLOMO on - the game's slow motion at slomo_speed (back to 1 when off), the skater's frame with it
     "script_after_tricks", // 0x004C8ED0: the skater's script (0x00412B90) after the trick checks (0x004B6B70 / 0x004B66E0 / 0x004B6950 / 0x004B72E0), before the bash and the state's step
+    "wait_whole_ms", // 0x00507340 (Wait) -> 0x00412F70: a timed wait counted down in whole ms, each Update its frame time truncated (0x00411B60 case 2)
 ];
 
 // THPS4's stats screen's rows (gamemenu.qb stat_names: {name string description}, in its order).
