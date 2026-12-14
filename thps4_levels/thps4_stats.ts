@@ -79,6 +79,8 @@ export const PHYSICS_ENGINE: readonly string[] = [
     "balance_start_by_kind_only", // 0x004D2BB3: DoBalanceTrick reads kind, buttons, tweak and flags only (manual and nose manual two kinds)
     "balance_cleared_at_reset", // 0x004CEA60: the skater's reset clears every balance
     "exception_ends_balance", // 0x004B5CF0: an exception the skater takes ends its balance trick, but SetExceptionThatPreservesBalanceTrick's
+    "ground_turn_float_rate", // 0x004B7DA0: the ground turn's rate a float, the velocity turned by rate x frame unrounded
+    "ground_snap_acos_unclamped", // 0x004BBD40 (acos 0x00574AD0): kept to the ground when the turn's acos is past [-1, 1]
 ];
 
 // THPS4's stats screen's rows (gamemenu.qb stat_names: {name string description}, in its order).
