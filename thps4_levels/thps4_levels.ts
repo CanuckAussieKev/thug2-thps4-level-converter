@@ -60,6 +60,7 @@ import * as thps4Prefixes from "./thps4_prefixes.ts";
 import * as thps4Rides from "./thps4_rides.ts";
 import * as thps4Save from "./thps4_save.ts";
 import * as thps4Scripts from "./thps4_scripts.ts";
+import * as thps4Shop from "./thps4_shop.ts";
 import * as thps4Sounds from "./thps4_sounds.ts";
 import * as thps4Stats from "./thps4_stats.ts";
 import * as thps4Voice from "./thps4_voice.ts";
@@ -1725,6 +1726,36 @@ export function cmdConvert(args: Args): void {
             careerLevels,
             thps4Career.levelPrices(careerFiles ?? []),
         );
+        // (round CAREERUI: what THPS4's menus showed besides the goals - thps4_shop.ts: each level's cash icons and its
+        // level select's PreReq_message, the pro challenge's opening, the secrets shop)
+        {
+            const messages = thps4Shop.prereqMessages(careerFiles ?? []);
+            const byName = new Map(careerLevels.map((l) => [l.name, l]));
+            for (const level of career.levels as Record<string, unknown>[]) {
+                const converted = byName.get(level.level as string);
+                if (converted?.result.cashIcons?.length) level.cash_icons = converted.result.cashIcons;
+                const message = messages.get((level.load_script as string).toLowerCase());
+                const unlock = level.unlock as { kind: string; of?: { kind: string }[] };
+                if (message !== undefined && unlock.of?.some((p) => p.kind === "levels_open"))
+                    level.locked_text = message;
+            }
+            const opening = thps4Shop.proChallengeOpening(careerFiles ?? []);
+            const tiers = career.goal_tiers as Record<string, unknown>[];
+            const skaterTier = tiers.find((tier) => tier.skater_param !== undefined);
+            if (opening !== null && skaterTier !== undefined) Object.assign(skaterTier, opening);
+            const levelOf = new Map(
+                thps4Career.levelInfo(careerFiles ?? []).flatMap((info) => {
+                    const level = careerLevels.find((l) => `load_${l.base.toLowerCase()}` === info.load);
+                    return level === undefined ? [] : [[info.flag.toLowerCase(), level.name] as [string, string]];
+                }),
+            );
+            const shop = thps4Shop.secretsShop(
+                careerFiles ?? [],
+                levelOf,
+                career.left_out as { what: string; reason: string; source: string }[],
+            );
+            if (shop !== null) career.shop = shop;
+        }
         // (round C4GOALS: the career owns its stats - THPS4's custom skater's: thps4_stats.ts)
         if (careerFiles) {
             const { skaters, ...stats } = thps4Stats.careerStats(careerFiles);

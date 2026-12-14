@@ -1127,6 +1127,8 @@ export interface CareerLevel {
     // (round PROGOALS) the goals of each tier after the main one (GOAL_TIERS' order); the rest are main goals
     tierGoals: string[][];
     goalCash: Record<string, number>; // (round C4CASH) what each of them pays in cash (goal_rewards.qb reward_cash)
+    // (round CAREERUI) the level's cash icons' career flags, in icon order (THPS4's game progress: CASH ICONS n / total)
+    cashIcons?: string[];
     text: string; // NeverScript: the globals and the career nodes
     scripts: Map<number, Buffer>;
     names: Map<number, string>;
@@ -2238,6 +2240,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         goals: [...new Set(goals)],
         tierGoals: tierGoals.map((ids) => [...new Set(ids)]),
         goalCash: thps4Cash.goalCash([...new Set(goals)], cashRewards),
+        cashIcons: iconPrefix.length > 0 ? icons.map((n) => thps4Cash.iconFlag(level, names.get(n)!)!) : [],
         text,
         scripts: out,
         names,
