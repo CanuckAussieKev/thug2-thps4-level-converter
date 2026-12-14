@@ -64,7 +64,14 @@ export function saveImport(
         global_flags: globalFlags,
         goal_records: true,
         tier_goals: [...new Set(tierGoals)].sort(),
-        params: { goal_points: "goalPoints", total_goal_points: "totalGoalPointsEarned", cash: "cash" },
+        // (round PERSKATER: THPS4's own steps to its pro challenges and Master goals as the career's tier flags - GOAL_TIERS open_flag)
+        params: {
+            goal_points: "goalPoints",
+            total_goal_points: "totalGoalPointsEarned",
+            cash: "cash",
+            PRO_CHALLENGES_UNLOCKED: "proChallengesUnlocked",
+            TURNED_PRO: "isPro",
+        },
         source: "THPS4.exe 0x00512EE0 / 0x00515270 (the file), 0x004DCBC0 (the career), 0x004EB9C0 / 0x004E8CE0 (the goal manager's records); scripts/global_flags.qb, memcard.qb, compress.qb",
     };
 }

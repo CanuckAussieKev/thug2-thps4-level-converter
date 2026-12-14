@@ -46,6 +46,9 @@ export interface CareerStats {
     names: { name: string; label: string; description: string }[];
     // (round CAREERRULES) the lowest a stat of the career's skater is lowered to on THPS4's stats screen (STAT_FLOOR)
     floor: number;
+    // (round PERSKATER) each skater's own starting stats and points (master_skater_list: every pro's own `info`, the
+    // custom skater's) by its name - THPS4 kept each skater's stats apart (its profiles), the career's the same
+    skaters: Record<string, Record<string, number>>;
 }
 
 // THPS4's stats screen (gamemenu.qb stats_menu_change_stat) lowers a stat no lower than 0 (`if (<Change> < 0)`, `if
@@ -108,6 +111,24 @@ function statNames(files: readonly { data: Uint8Array; label: string }[]): Caree
     return out;
 }
 
+// (round PERSKATER) Every skater of master_skater_list's own starting stats and points_available, by its name (the file's
+// own spelling, lower case).
+function skaterStats(q: qb.QbFile, list: readonly qb.QbValue[]): Record<string, Record<string, number>> {
+    const out: Record<string, Record<string, number>> = {};
+    for (const s of list) {
+        const name = s instanceof Struct ? s.get("name") : undefined;
+        const text = name instanceof Name ? q.nameOf(name.value) : undefined;
+        if (!(s instanceof Struct) || text === undefined) continue;
+        const own: Record<string, number> = {};
+        for (const stat of [...THPS4_STATS, "points_available"]) {
+            const v = s.get(stat);
+            if (typeof v === "number" && Number.isInteger(v)) own[stat] = v;
+        }
+        out[text.toLowerCase()] = own;
+    }
+    return out;
+}
+
 // The career's starting stats: THPS4's custom skater's (skater_profile.qb master_skater_list `name=custom`).
 export function careerStats(files: readonly { data: Uint8Array; label: string }[]): CareerStats {
     const file = files.find((f) => f.label === "skater_profile.qb");
@@ -130,7 +151,36 @@ export function careerStats(files: readonly { data: Uint8Array; label: string }[
     };
     const start: Record<string, number> = {};
     for (const stat of THPS4_STATS) start[stat] = number(stat);
-    return { start, points_available: number("points_available"), names: statNames(files), floor: STAT_FLOOR };
+    return {
+        start,
+        points_available: number("points_available"),
+        names: statNames(files),
+        floor: STAT_FLOOR,
+        skaters: skaterStats(q, list as qb.QbValue[]),
+    };
+}
+
+// (round PERSKATER) What THPS4 kept per skater, as the career's per_skater (the engine's ported_career.h): one career for
+// every skater - a save's .CAR held one `career` and one GoalManagerParams (written 0x004DCBC0 / 0x004EB9C0: goals won,
+// goal points, cash, the levels bought, isPro, proChallengesUnlocked), whoever skated -, but each skater its own stats and
+// stat points (each profile's `info`; a pro starts from its own master_skater_list stats - `start`), and a stat point
+// given to every skater (goal_award_stat_point over master_skater_list - points_to_all). (Each pro's own pro challenge -
+// the goal tiers' skater_param - is the career's goal_tiers.)
+export interface PerSkater {
+    progress: boolean;
+    stats: boolean;
+    points_to_all: boolean;
+    start: Record<string, Record<string, number>>;
+    source: string;
+}
+export function perSkater(skaters: Record<string, Record<string, number>>): PerSkater {
+    return {
+        progress: false,
+        stats: true,
+        points_to_all: true,
+        start: skaters,
+        source: "THPS4.exe 0x004DCBC0 / 0x004EB9C0 (one career a save); skater_profile.qb master_skater_list; goal_utilities.qb goal_award_stat_point",
+    };
 }
 
 // The goals THPS4 rewards with stat points (goal_rewards.qb goal_rewards: <goal id> -> its reward_stat, a bare flag 1),

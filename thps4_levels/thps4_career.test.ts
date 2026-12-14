@@ -100,17 +100,28 @@ test("careerJson: THPS4's order and costs, cash levels at the shop's price, PreR
     const unpriced = careerJson(info, levels) as { left_out: { what: string }[] };
     assert.ok(unpriced.left_out.some((l) => l.what === "level Carnival"));
     assert.ok(!json.left_out.some((l) => l.what.includes("PreReq_flags")));
-    // (round PROGOALS: the pro challenges are ported - not left out; the tiers after the main goals, in order, paying no
-    // spendable points)
+    // (round PROGOALS: the pro challenges are ported - not left out; the tiers after the main goals, in order - round
+    // PERSKATER: paying spendable points as every THPS4 goal, opened by the career's flags THPS4's goal_give_rewards sets,
+    // the pro challenges each its own pro's)
     assert.ok(!json.left_out.some((l) => l.what.includes("pro challenge")));
+    type Tier = { flag: string; spendable: boolean; open_flag: string; skater_param?: string; skater_names?: string };
     assert.deepEqual(
-        (json as unknown as { goal_tiers: { flag: string; spendable: boolean }[] }).goal_tiers.map((t) => [
+        (json as unknown as { goal_tiers: Tier[] }).goal_tiers.map((t) => [
             t.flag,
             t.spendable,
+            t.open_flag,
+            t.skater_param ?? null,
+            t.skater_names ?? null,
         ]),
         [
-            ["pro_specific_challenge", false],
-            ["pro_goal", false],
+            [
+                "pro_specific_challenge",
+                true,
+                "PRO_CHALLENGES_UNLOCKED",
+                "pro_challenge_pro_name",
+                "thps4_goal_pro_last_name_checksums",
+            ],
+            ["pro_goal", true, "TURNED_PRO", null, null],
         ],
     );
 });

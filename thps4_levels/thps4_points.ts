@@ -18,20 +18,15 @@
 //   - THPS4's global flags (GetGlobalFlag / SetGlobalFlag - a level bought, GOT_ALL_GOALS) as the career's flags
 //     (PortedCareer_GetFlag / SetFlag: named, saved with the career); THUG2's take numbers and ignore a name;
 //   - `IsDemo` false (a command THUG2 hasn't: it left `if ! IsDemo` - the whole level check - as never true);
-//   - GoalManager_ProSpecificChallengesUnlocked true (the pro challenges aren't ported: the dialog that sends the player to
-//     a pro challenge never shows - what it checks is the pro challenges THUG2 has none of);
-//   - (round PROGOALS) THPS4's own steps to its pro challenges and Master goals left to the career's goal tiers
-//     (thps4_career.ts GOAL_TIERS, the engine's ported_career::open_goal_tiers - a level's pro goals once its main goals
-//     are all won, its Master goals once its pro goals are): the 90-point step that turns the skater pro (GoalManager_TurnPro
-//     0x004F0440 when the goal won with the 90 goal points behind it - points_to_pro_challenge - is the skater's pro
-//     challenge: `if GotParam pro_specific_challenge { GoalManager_TurnPro ... just_turned_pro }`) never taken - that
-//     guard NEVER (proGuardEdits; round GOALOUTRO had made it ALWAYS, turning the career pro at its 90th point, before
-//     the pro challenges were ported) - and the one that unlocks the pro challenges never reached (ProSpecificChallengesUnlocked
-//     ALWAYS, above);
-//   - (round PROGOALS) the pro challenges playable by any skater: THPS4 showed a pro challenge's trigger only to the
-//     skater whose pro it is (GoalManager_InitGoalTrigger / goal_deactivate: the pro's last name from
-//     goal_pro_last_name_checksums against the skater profile's name - return, or kill the trigger, when they differ).
-//     The statements that look that name up are left out (pairingEdits), so the test that follows never holds;
+//   - (round PERSKATER) THPS4's own steps to its pro challenges and Master goals, as THPS4 took them, on the career's goal
+//     tiers (thps4_career.ts GOAL_TIERS, the engine's ported_career::open_goal_tiers): goal_give_rewards' 90-point step
+//     (points_to_pro_challenge) unlocks the pro challenges - each skater's own pro's only (GoalManager_UnlockProSpecificChallenges
+//     0x004F1E70) - and, once they are, the skater's own pro challenge won with those points behind it turns the career pro,
+//     opening the Master goals (GoalManager_TurnPro 0x004F0440). Their commands are the career's (TIER_COMMANDS:
+//     PortedCareer_OpenGoalTier / GoalTierOpen tier=1 the pro challenges, tier=2 the Master goals; MarkProSpecificChallengeBeaten
+//     PortedCareer_MarkSkaterWon). THPS4's showing a pro challenge's trigger only to the skater whose pro it is
+//     (GoalManager_InitGoalTrigger / goal_deactivate: goal_pro_last_name_checksums against the skater profile's name) is
+//     kept as THPS4's. (Rounds PROGOALS / GOALOUTRO had opened the tiers level by level, for any skater: reverted.)
 //   - the dialog's Change Level the career's own level list with its Back handing the goal flow back
 //     (ported_career_new_level_accept) - THUG2's launch_level_select_menu there ends in the career's menu, which would
 //     leave the goal waiting for the dialog to finish for ever;
@@ -52,6 +47,9 @@ export const GET_GOAL_TOTAL = "PortedCareer_GetGoalTotal";
 // The engine's and the overlay's names the translated scripts now call (the translator takes them as provided).
 export const PROVIDED: readonly number[] = [
     GET_FLAG,
+    "PortedCareer_OpenGoalTier",
+    "PortedCareer_GoalTierOpen",
+    "PortedCareer_MarkSkaterWon",
     SET_FLAG,
     NEW_LEVEL_ACCEPT,
     GET_GOAL_TOTAL,
@@ -64,7 +62,6 @@ export const NAME_EDITS: ReadonlyMap<number, string> = new Map([
     [checksum("GetGlobalFlag"), GET_FLAG],
     [checksum("SetGlobalFlag"), SET_FLAG],
     [checksum("IsDemo"), scriptPort.NEVER],
-    [checksum("GoalManager_ProSpecificChallengesUnlocked"), scriptPort.ALWAYS],
     [checksum("thps4_goal_new_level_accept"), NEW_LEVEL_ACCEPT],
 ]);
 
@@ -125,37 +122,43 @@ export function levelTable(
 
 // The edits to goal_utilities.qb's source (after the career's renames - THPS4's own names then carry the career's
 // prefix): the names above, the HUD scripts' bodies, and the level table global. Returns how many names were replaced.
-// The guard of each GoalManager_TurnPro (the nearest `GotParam pro_specific_challenge` before it in its script) made
-// NEVER - the career's goal tiers open the Master goals (above). Returns how many guards were changed.
-const TURN_PRO = checksum("GoalManager_TurnPro");
-const GOT_PARAM = checksum("GotParam");
-const PRO_CHALLENGE = checksum("pro_specific_challenge");
-export function proGuardEdits(body: scriptPort.Tok[]): number {
+// (round PERSKATER) THPS4's pro-challenge commands as the career's goal-tier commands (the engine's ported_career.h): each
+// command's name replaced, and `tier=<n>` given after it where it names a tier. THPS4's commands kept their state in its
+// goal manager (isPro / proChallengesUnlocked, saved in GoalManagerParams); THUG2's commands of those names are THUG2's
+// own (GoalManager_TurnPro its "unlock everything" cheat), so the career's take their place.
+export const TIER_COMMANDS: ReadonlyMap<number, { to: string; tier: number | null }> = new Map([
+    [checksum("GoalManager_UnlockProSpecificChallenges"), { to: "PortedCareer_OpenGoalTier", tier: 1 }],
+    [checksum("GoalManager_ProSpecificChallengesUnlocked"), { to: "PortedCareer_GoalTierOpen", tier: 1 }],
+    [checksum("GoalManager_TurnPro"), { to: "PortedCareer_OpenGoalTier", tier: 2 }],
+    [checksum("GoalManager_IsPro"), { to: "PortedCareer_GoalTierOpen", tier: 2 }],
+    [checksum("GoalManager_MarkProSpecificChallengeBeaten"), { to: "PortedCareer_MarkSkaterWon", tier: null }],
+]);
+const TIER_KEY = "tier";
+// Returns how many commands were replaced.
+export function tierEdits(body: scriptPort.Tok[], names: Map<number, string>): number {
     let changed = 0;
     for (let k = 0; k < body.length; k++) {
-        if (body[k]!.t !== 0x16 || body[k]!.name() !== TURN_PRO) continue;
-        for (let j = k - 1; j > 0; j--) {
-            const arg = body[j]!;
-            const command = body[j - 1]!;
-            if (arg.t !== 0x16 || arg.name() !== PRO_CHALLENGE) continue;
-            if (command.t !== 0x16 || command.name() !== GOT_PARAM) continue;
-            body.splice(j - 1, 2, scriptPort.nameTok(checksum(scriptPort.NEVER), command.i));
-            k -= 1;
-            changed += 1;
-            break;
+        const tok = body[k]!;
+        const edit = TIER_COMMANDS.get(tok.name() ?? -1);
+        if (edit === undefined || body[k + 1]?.t === 0x07) continue;
+        names.set(checksum(edit.to), edit.to);
+        body[k] = scriptPort.nameTok(checksum(edit.to), tok.i);
+        if (edit.tier !== null) {
+            names.set(checksum(TIER_KEY), TIER_KEY);
+            const value = Buffer.alloc(4);
+            value.writeInt32LE(edit.tier, 0);
+            body.splice(
+                k + 1,
+                0,
+                scriptPort.nameTok(checksum(TIER_KEY), tok.i),
+                new scriptPort.Tok(0x07, Buffer.alloc(0), tok.i),
+                new scriptPort.Tok(0x17, value, tok.i),
+            );
+            k += 3;
         }
+        changed += 1;
     }
     return changed;
-}
-
-// The statements of a script that read THPS4's pro pairing table (goal_utilities.qb goal_pro_last_name_checksums: a pro's
-// first name -> the skater name of that pro; under the career's prefix, as every goal_utilities global) left out (above).
-const CAREER_PREFIX = "thps4_"; // (thps4_career.ts PREFIX - not imported: that module imports this one)
-const PRO_PAIRING = checksum(`${CAREER_PREFIX}goal_pro_last_name_checksums`);
-export function pairingEdits(body: scriptPort.Tok[]): scriptPort.Tok[] | null {
-    const all = scriptPort.statements(body);
-    const kept = all.filter((st) => !st.some((t) => t.t === 0x16 && t.name() === PRO_PAIRING));
-    return kept.length === all.length ? null : kept.flat();
 }
 
 export function editGoalUtilities(
@@ -166,16 +169,8 @@ export function editGoalUtilities(
     let changed = 0;
     const text = (n: number): string => names.get(n) ?? source.names.get(n) ?? "";
     for (const [script, body] of source.scripts) {
-        const guards = proGuardEdits(body);
-        if (guards) names.set(checksum(scriptPort.NEVER), scriptPort.NEVER);
-        changed += guards;
+        changed += tierEdits(body, names);
         changed += goalTotalEdits(source, body, names);
-        const unpaired = pairingEdits(body);
-        if (unpaired !== null) {
-            body.length = 0;
-            body.push(...unpaired);
-            changed += 1;
-        }
         for (let k = 0; k < body.length; k++) {
             const tok = body[k]!;
             const value = tok.name();

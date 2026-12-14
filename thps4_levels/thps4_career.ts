@@ -88,24 +88,33 @@ export const KEPT_IN = [
     ...ANIM_COMMANDS,
 ];
 
-// (round PROGOALS) THPS4's goal tiers after its main goals, in the order a level opens them (the career's goal_tiers -
-// the engine's ported_career::open_goal_tiers): its pro challenges (a registration with pro_specific_challenge, e.g.
-// Alcatraz's "Bam's Pro Specific Challenge"), then its Master goals (pro_goal, e.g. College's "Get all 4 Master's Lip
-// Gaps"). THPS4's goal constructor 0x004E5C10 locked both kinds; it opened its pro challenges at 90 goal points
-// (goal_give_rewards' points_to_pro_challenge: GoalManager_UnlockProSpecificChallenges 0x004F1E70 - the skater's own
-// pro's only) and its Master goals when the skater's pro challenge was won after that (GoalManager_TurnPro 0x004F0440).
-// The ported career's rule (the user's, 2026-12-12): a level's pro goals open when all its main goals are won, its
-// Master goals when all its pro goals are - every pro challenge, for any skater -, and neither pays spendable points
-// (THPS4 reached them after 90 points, when every level bought with points - 6 x 8 = 48 - was affordable): they count
-// as won goals only.
+// (rounds PROGOALS, PERSKATER) THPS4's goal tiers after its main goals (the career's goal_tiers - the engine's
+// ported_career::open_goal_tiers): its pro challenges (a registration with pro_specific_challenge, e.g. Alcatraz's "Bam's
+// Pro Specific Challenge"), then its Master goals (pro_goal, e.g. College's "Get all 4 Master's Lip Gaps"). THPS4's goal
+// constructor 0x004E5C10 locked both kinds. Its goal_give_rewards opened them (thps4_points.ts TIER_COMMANDS): the pro
+// challenges at 90 goal points (points_to_pro_challenge: GoalManager_UnlockProSpecificChallenges 0x004F1E70 - its flag
+// proChallengesUnlocked, here the career's flag open_flag), each only for the skater whose pro it is (the goal's
+// pro_challenge_pro_name, its last name in goal_pro_last_name_checksums against the skater's name - skater_param /
+// skater_names); the Master goals when the skater's own pro challenge was won after that (GoalManager_TurnPro 0x004F0440:
+// isPro). Every first win paid a goal point (0x004E9A10), these goals' too: spendable.
 export interface GoalTier {
     flag: string;
     title: string;
     spendable: boolean;
+    open_flag: string;
+    skater_param?: string;
+    skater_names?: string;
 }
 export const GOAL_TIERS: readonly GoalTier[] = [
-    { flag: "pro_specific_challenge", title: "PRO GOALS", spendable: false },
-    { flag: "pro_goal", title: "MASTER GOALS", spendable: false },
+    {
+        flag: "pro_specific_challenge",
+        title: "PRO GOALS",
+        spendable: true,
+        open_flag: "PRO_CHALLENGES_UNLOCKED",
+        skater_param: "pro_challenge_pro_name",
+        skater_names: `${PREFIX}goal_pro_last_name_checksums`,
+    },
+    { flag: "pro_goal", title: "MASTER GOALS", spendable: true, open_flag: "TURNED_PRO" },
 ];
 // A wrapper call's tier: 1 + the first of GOAL_TIERS whose flag it passes, else 0 (a main goal).
 export function callTier(flags: readonly number[]): number {
@@ -2419,7 +2428,10 @@ export function careerJson(
             flag: t.flag,
             title: t.title,
             spendable: t.spendable,
-            source: "scripts/goal_utilities.qb (the goal constructor 0x004E5C10 locks both flags)",
+            open_flag: t.open_flag,
+            ...(t.skater_param !== undefined ? { skater_param: t.skater_param } : {}),
+            ...(t.skater_names !== undefined ? { skater_names: t.skater_names } : {}),
+            source: "scripts/goal_utilities.qb (the goal constructor 0x004E5C10 locks both flags; goal_give_rewards opens them)",
         })),
         // (round C4CASH: THPS4's goal_rewards.qb reward_cash per goal - the engine's cash, the HUD's and the progress screen's)
         cash: { goals: goalCash, source: "scripts/goal_rewards.qb reward_cash" },

@@ -1726,7 +1726,12 @@ export function cmdConvert(args: Args): void {
             thps4Career.levelPrices(careerFiles ?? []),
         );
         // (round C4GOALS: the career owns its stats - THPS4's custom skater's: thps4_stats.ts)
-        if (careerFiles) career.stats = thps4Stats.careerStats(careerFiles);
+        if (careerFiles) {
+            const { skaters, ...stats } = thps4Stats.careerStats(careerFiles);
+            career.stats = stats;
+            // (round PERSKATER: what THPS4 kept per skater - thps4_stats.ts perSkater)
+            career.per_skater = thps4Stats.perSkater(skaters);
+        }
         // (round CAREERPHYSICS: THPS4's skater physics - its physics.qb, staged beside the career)
         // (careerFiles is set in a callback above: its declared type, not the narrowed null)
         const physics = (careerFiles as ReturnType<typeof thps4Career.goalScriptFiles> | null)?.find(
