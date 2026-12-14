@@ -87,6 +87,8 @@ export const PHYSICS_ENGINE: readonly string[] = [
     "spine_lean", // 0x004B8B90 (axis set by 0x004B93A0): a spine transfer leans at Physics_Spine_Lean_stat, no slerp
     "turns_before_grind", // 0x004C8ED0: a script's Rotate turns (0x004C5970) right after the state, before try_grind (0x004C6270)
     "turn_fixed_rate", // 0x004C5970: a Rotate turn steps (degrees / duration) x frame x pi / 180 each frame until its time is up - no last step cut
+    "cheat_frame_time", // 0x004C99A0-0x004C9A5D: the skater's frame times Matrix_speed in the air (CheatMatrix / CHEAT_MATRIX), times Sim_speed with CHEAT_SIM
+    "cheat_slomo", // 0x004C98CE-0x004C996A: CHEAT_SLOMO on - the game's slow motion at slomo_speed (back to 1 when off), the skater's frame with it
 ];
 
 // THPS4's stats screen's rows (gamemenu.qb stat_names: {name string description}, in its order).
