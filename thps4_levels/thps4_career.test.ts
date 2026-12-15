@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checksum, Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
-import { type Source, Thug2, Tok } from "thug2-level-converter-core/level_port/script_port.ts";
+import { type Context, type Source, Thug2, Tok } from "thug2-level-converter-core/level_port/script_port.ts";
 import {
     animRewrites,
     anyRunner,
@@ -13,6 +13,7 @@ import {
     callTier,
     careerJson,
     careerMode,
+    careerProvided,
     droppedLevelScripts,
     goalWrapperCallFlags,
     goalWrapperCalls,
@@ -26,6 +27,7 @@ import {
     runnerContexts,
     SCREEN_ELEMENT,
     scriptRunners,
+    skaterStateAnims,
     TAKEN_SUFFIX,
     type Thps4LevelInfo,
     wrapperGoalType,
@@ -42,7 +44,6 @@ const level = (goals: string[]): CareerLevel => ({
     scripts: new Map(),
     names: new Map(),
     nodeCount: 0,
-    leftOutGoals: [],
     leftOutAnims: new Map(),
     animNames: [],
     streams: [],
@@ -373,7 +374,7 @@ test("scriptRunners (round C4TPOSE): a statement on another object runs the scri
         [S("react"), [NL]],
     ]);
     const nodes = new Set(["Left", "Right", "Cop", "Wife"].map(S));
-    const runners = scriptRunners(bodies, new Map(), [[S("Left"), S("leftScript")]], new Map(), new Set(), nodes);
+    const runners = scriptRunners(bodies, new Map(), [[S("Left"), S("leftScript")]], new Map(), nodes);
     assert.deepEqual([...runners.get(S("dodge"))!], [S("Right")]);
     assert.deepEqual([...runners.get(S("active"))!], [S("Cop")]);
     assert.deepEqual([...runners.get(S("check"))!], [S("Cop")]); // (its exception: on its own object)
@@ -528,18 +529,18 @@ test("scriptRunners (round C4ANIM): scr= / Obj_SpawnScript hand-offs, <param> ca
             [S("Guard"), S("guard")],
         ],
         new Map(),
-        new Set([S("AddMinigame")]),
         null,
         goalObjects,
     );
-    // (round PROGOALS: every goal's trigger object handed back - the career keeps its commands as an at-start object's)
-    assert.deepEqual([...goalObjects], [S("Pro")]);
+    // (round PROGOALS: every goal's trigger object handed back - the career keeps its commands as an at-start object's;
+    // round T4MINI2: a minigame's too - no goal kind is left out)
+    assert.deepEqual([...goalObjects], [S("Pro"), S("Counter")]);
     assert.deepEqual([...runners.get(S("alerted"))!], [S("Friend1")]);
     assert.deepEqual([...runners.get(S("vo"))!], [S("Guard")]);
-    // (the goals' trigger objects - not a left-out minigame's)
-    assert.deepEqual([...runners.get(S("waiting"))!], [S("Pro")]);
-    assert.deepEqual([...runners.get(S("cheer"))!], [S("Pro")]);
-    assert.deepEqual([...runners.get(S("ollie"))!], [S("Pro")]);
+    // (every goal's trigger object)
+    assert.deepEqual([...runners.get(S("waiting"))!], [S("Pro"), S("Counter")]);
+    assert.deepEqual([...runners.get(S("cheer"))!], [S("Pro"), S("Counter")]);
+    assert.deepEqual([...runners.get(S("ollie"))!], [S("Pro"), S("Counter")]);
 });
 
 test("namedAnims / animRewrites (round C4ANIM): random choices checked, passed-in kept for THPS4 people", () => {
@@ -702,7 +703,7 @@ test("animRewrites (round GOALOUTRO): a runner with no animated model doesn't de
 
 test("droppedLevelScripts: the brought scripts free skate left a statement out of (round THPS4GOALS3)", () => {
     const S = (n: string) => checksum(n);
-    const contexts = new Map(["box", "tetris", "plain"].map((n) => [S(n), new Set(["skater" as const])]));
+    const contexts = new Map(["box", "tetris", "plain"].map((n) => [S(n), new Set<Context>(["skater"])]));
     // (a script not brought in free skate isn't the level's: the career brings it anyway)
     const dropped = new Set([S("box"), S("tetris"), S("notBrought")]);
     assert.deepEqual(
@@ -726,4 +727,55 @@ test("killZoneScripts: the kill zones THPS4 defines run as THPS4's in the career
     const bodies = new Map<number, Tok[]>([[water, []]]);
     assert.deepEqual(killZoneScripts(new Set([water, added]), bodies), [water]);
     for (const m of ["KillSkater", "SK3_KillSkater", "SK3_KillSkater_Water"]) assert.ok(KEPT_IN.includes(m), m);
+});
+
+test("careerProvided (round T4MINI2): a level script that is THUGPRO's is not taken where THPS4 has its own", () => {
+    const S = (n: string) => checksum(n);
+    const level = [S("Jnk_AddGoal_Skate"), S("Jnk_Trashcan"), S("thugpro_helper")];
+    const thugpro = new Set([S("Jnk_AddGoal_Skate"), S("thugpro_helper")]);
+    const thps4 = new Map([
+        [S("Jnk_AddGoal_Skate"), []],
+        [S("Jnk_Trashcan"), []],
+    ]);
+    const shadowed: number[] = [];
+    const provided = careerProvided(level, thugpro, thps4, shadowed);
+    // (THUGPRO's Jnk_AddGoal_Skate: THPS4's translated by the career; THUGPRO's own helper, which THPS4 hasn't, stays)
+    assert.deepEqual([...provided], [S("Jnk_Trashcan"), S("thugpro_helper")]);
+    assert.deepEqual(shadowed, [S("Jnk_AddGoal_Skate")]);
+});
+
+test("skaterStateAnims (round T4MINI2): the THPS4 clips the skater's scripts play, and PlayAnim another object may run", () => {
+    // (minigame_pong.qb Pong_Playing: `PlayAnim Anim = Ped_TP_SkaterIdle Cycle`, run by the skater; MG_TP_TakeShot,
+    // spawned on it by the ball, `PlayAnim Anim = Ped_TP_SkaterRunningHit`; a ped's Obj_PlayAnim of a tennis clip)
+    const tok = (t: number, payload: Buffer = Buffer.alloc(0)) => Buffer.from([t, ...payload]);
+    const nm = (n: string) => tok(0x16, Buffer.from(Uint32Array.of(checksum(n)).buffer));
+    const eq = tok(0x07);
+    const eol = tok(0x01);
+    const out = new Map<number, Uint8Array>([
+        [
+            checksum("Pong_Playing"),
+            Buffer.concat([nm("PlayAnim"), nm("Anim"), eq, nm("Ped_TP_SkaterIdle"), nm("Cycle"), eol]),
+        ],
+        [
+            checksum("MG_TP_TakeShot"),
+            Buffer.concat([nm("PlayAnim"), nm("Anim"), eq, nm("Ped_TP_SkaterRunningHit"), eol]),
+        ],
+        [checksum("MG_TennisPlayer"), Buffer.concat([nm("Obj_PlayAnim"), nm("Anim"), eq, nm("Ped_TP_Idle"), eol])],
+        [checksum("Deactivate"), Buffer.concat([nm("Skater"), tok(0x42), nm("SetRollingFriction"), eol])],
+    ]);
+    const contexts = new Map<number, ReadonlySet<Context>>([
+        [checksum("Pong_Playing"), new Set<Context>(["skater"])],
+        [checksum("MG_TP_TakeShot"), new Set<Context>(["none"])],
+        [checksum("MG_TennisPlayer"), new Set<Context>(["object"])],
+        [checksum("Deactivate"), new Set<Context>(["none"])],
+    ]);
+    const human = new Set(
+        ["Ped_TP_SkaterIdle", "Ped_TP_SkaterRunningHit", "Ped_TP_Idle", "Cycle"].map((n) => checksum(n)),
+    );
+    const text = (n: number) => (n === checksum("Anim") ? "Anim" : "x");
+    const got = skaterStateAnims(out, contexts, human, new Set(), text);
+    assert.deepEqual([...got.anims], [checksum("Ped_TP_SkaterIdle"), checksum("Ped_TP_SkaterRunningHit")]);
+    assert.equal(got.statements, 3);
+    // (TakeShot's runner isn't known; the deactivate names the skater)
+    assert.deepEqual(got.notSkater, [checksum("MG_TP_TakeShot")]);
 });
