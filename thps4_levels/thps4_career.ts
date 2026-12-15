@@ -1765,6 +1765,9 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
                 scopeGlobals: "thps4", // (round CAREERGLOBALS: a global of THUG2's name is THPS4's own copy)
                 provided,
                 auditPart: "career",
+                // (round PUSHPED, D-108: THPS4's skater states - Ped_FallDownState's SkaterPushPed - are the career's
+                // skater layer's, by name - core skaterGotoRewrite's comment)
+                skaterLayer: true,
                 objects,
                 created: input.levelCreated,
                 full: true,
@@ -2214,6 +2217,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
             keptIn: [...KEPT_IN, ...thps4Rides.RIDE_KEPT_IN],
             provided: called,
             auditPart: "career tricks",
+            skaterLayer: true, // (round PUSHPED: the career's skater layer holds THPS4's skater states)
         });
         const roots = [...grindScripts.scripts.values()].map((n): [number, scriptPort.Context] => [
             n,
