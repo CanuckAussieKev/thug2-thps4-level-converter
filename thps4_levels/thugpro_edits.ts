@@ -501,7 +501,11 @@ export function applyEdits(
     facts: editEffects.NodeFacts = editEffects.nodeOnlyFacts(converted, names),
 ): Applied[] {
     const leftOut = new editEffects.LeftOut();
-    const physical = (node: Struct): boolean => editEffects.physicalNode(node, names, facts);
+    // (round CAREERSHOP3: and nothing of a node a network game never has - AbsentInNetGames, as THPS4 or TP-24 above left
+    // it - is physical there: THUGPRO's removal of the Zoo's TRG_meerkat_10 and Hoffman's TRG_G_HighCombo_Pro, both
+    // AbsentInNetGames in THPS4, changed no network game and took them out of free skate and the career)
+    const physical = (node: Struct): boolean =>
+        editEffects.physicalNode(node, names, facts) && !node.hasFlag("AbsentInNetGames");
     const byName = new Map<number, Struct>();
     for (const n of converted) {
         const nm = n.get("Name");

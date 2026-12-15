@@ -1771,6 +1771,10 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         reached.set(script, out);
         return out;
     };
+    const thps4Named = thps4Scripts.namedByThps4([...port.sources, ...sources], array, names);
+    const objectClasses = new Set(["gameobject", "levelobject", "pedestrian", "vehicle"]);
+    const isObject = (name: number): boolean =>
+        objectClasses.has(nodes.classOf(array[sourceIndex.get(name)!] as Struct, names));
     const atStartTalksToKept = (name: number): boolean => {
         const source = array[sourceIndex.get(name)!] as Struct;
         const trigger = source.get("TriggerScript");
@@ -1882,6 +1886,12 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
             // awning, set the tour's counter's flags - tpo_Race2_SeagullCounter. No goal names or creates them, so they
             // were left out and the tour's first stop never ended)
             else if (atStartTalksToKept(name)) todo.push(name);
+            // (round CAREERSHOP3: and every other node THPS4 creates at the start or names anywhere - a minigame's or a
+            // left-out goal's objects, named by their own goal's parameters and scripts: Alcatraz's baseball, College's
+            // basketball and betting counters, Carnival's balloon - namedByThps4. Ported though their goal isn't; only
+            // what THPS4 names nowhere stays out. Objects: a waypoint THPS4 marks CreatedAtStart creates nothing - the
+            // paths come with the objects that walk them, through their Links, below)
+            else if (isObject(name) && thps4Named(array[sourceIndex.get(name)!] as Struct)) todo.push(name);
         }
         while (todo.length) {
             const name = todo.pop()!;

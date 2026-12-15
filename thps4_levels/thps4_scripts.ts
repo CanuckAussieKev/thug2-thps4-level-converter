@@ -210,6 +210,8 @@ const fmtFeet = (feet: number): string => (Number.isInteger(feet) ? `${feet}.0` 
 // and a prefix made from one by FormatText (goal_utilities.qb `FormatText TextName=geo_trigger_prefix "TRG_%p"
 // p=<geo_prefix>`: its TRG_ objects). A prefix creates every node whose name starts with it (THPS4's Create prefix=,
 // case aside, as script_port's createdPrefixes).
+// A node of a node array: a structure with a Position or a Class (its Name is its own, not a mention of it).
+const isNodeStruct = (s: Struct): boolean => s.get("Position") !== undefined || s.get("Class") !== undefined;
 export interface GameCreated {
     names: Set<number>;
     prefixes: Set<string>; // (lower case)
@@ -288,11 +290,14 @@ export function createdByName(sources: readonly scriptPort.Source[]): GameCreate
             formats.push([scriptPort.u32(line[at + 2]!.p), text(format), reads]);
         }
     }
+    // (round CAREERSHOP3: a node's own Name is no parameter's value - London's Lon_CarCreate_Wait creates name=<name>,
+    // and every node of Lon.qb's node array counted as created by it)
     const visit = (v: qb.QbValue): void => {
         if (Array.isArray(v)) for (const x of v) visit(x);
         else if (v instanceof Struct) {
+            const node = isNodeStruct(v);
             for (const [k, x] of v.entries) {
-                if (k !== null) add(k.value, x);
+                if (k !== null && !(node && k.value === nameKey)) add(k.value, x);
                 visit(x);
             }
         }
@@ -321,6 +326,45 @@ export function isGameCreated(created: GameCreated, name: number, text: string):
     const low = text.toLowerCase();
     for (const p of created.prefixes) if (low.startsWith(p)) return true;
     return false;
+}
+
+// (round CAREERSHOP3) The nodes THPS4 creates or names: a node THPS4 creates at the start (CreatedAtStart) or that
+// anything of THPS4's data names - a statement of any script of the sources (every THPS4 script file and the level's
+// own), a global's value (a goal's or minigame's parameters: minigame_bet.qb's trigger_obj_id=TRG_MG_RoundCounter02),
+// another node's field (a waypoint's spawn params), a `create prefix=` its name starts with (createdByName) - is ported
+// (the user, 2026-12-15: whatever its class or flags; only what THPS4 names nowhere stays out). `array`: the level's
+// THPS4 node array (a node's own Name is not a mention of it).
+export function namedByThps4(
+    sources: readonly scriptPort.Source[],
+    array: readonly qb.QbValue[],
+    names: ReadonlyMap<number, string>,
+): (node: Struct) => boolean {
+    const named = new Set<number>();
+    const nameKey = checksum("Name");
+    // (a node - in any node array - doesn't name itself by its Name: isNodeStruct)
+    const visit = (v: qb.QbValue): void => {
+        if (v instanceof Name) named.add(v.value);
+        else if (v instanceof Struct) {
+            const node = isNodeStruct(v);
+            for (const [k, x] of v.entries) if (!(node && k !== null && k.value === nameKey)) visit(x);
+        } else if (Array.isArray(v)) for (const x of v) visit(x);
+    };
+    for (const s of sources) {
+        for (const body of s.scripts.values())
+            for (const tok of body) if (tok.t === 0x16 && tok.p.length >= 4) named.add(scriptPort.u32(tok.p));
+        for (const v of s.globals.values()) visit(v);
+    }
+    visit([...array]);
+    const created = createdByName(sources);
+    return (node) => {
+        const name = node.get("Name");
+        if (!(name instanceof Name)) return false;
+        return (
+            node.hasFlag("CreatedAtStart") ||
+            named.has(name.value) ||
+            isGameCreated(created, name.value, names.get(name.value) ?? "")
+        );
+    };
 }
 
 export function isEmptyScript(code: Uint8Array): boolean {
@@ -493,6 +537,8 @@ export class Nodes {
     // (round CAREERSHOP2) a node of THPS4's whose model is a skin on one of its skeletons, as its skin on that skeleton
     // (thps4_animals.ts Thps4Animals.skinned), null when it isn't one or doesn't convert
     skinned: ((node: Struct) => Omit<Animal, "set"> | null) | null = null;
+    // (round CAREERSHOP3) whether THPS4 creates the node at the start or names it anywhere (namedByThps4)
+    thps4Named: (node: Struct) => boolean = (node) => node.hasFlag("CreatedAtStart");
     readonly counts = new Map<string, number>();
     private index: Map<qb.QbValue, number> | null = null;
 
@@ -632,7 +678,17 @@ export class Nodes {
             [key(n, "lod_dist2"), 10001],
         ];
         if (cls === "levelobject") {
-            if (!this.sectors.has(name.value)) return this.leftOut("level objects without a sector");
+            if (!this.sectors.has(name.value)) {
+                // (round CAREERSHOP3: a level object with collision and nothing drawn - the Zoo's LionCollision, THPS4's
+                // wall round the lions, created at the start - is THPS4's collision object: kept as the level's
+                // geometry node of its collision when THPS4 creates or names it (namedByThps4); left out only when
+                // THPS4 names it nowhere, or when it has neither)
+                if (this.collides.has(name.value) && this.thps4Named(node)) {
+                    this.count("collision-only level objects (geometry nodes)");
+                    return null;
+                }
+                return this.leftOut("level objects without a sector");
+            }
             if (node.hasFlag("Bouncy")) {
                 // (round FIX: THPS4's bouncy props - cans, cones, signs, hurdles - stay THUG2's bouncy objects, as THUGPRO's
                 // ports have them: THUG2 makes a LevelObject with the Bouncy flag a rigid body - composite object +
@@ -723,10 +779,10 @@ export class Nodes {
                 // Sch_CarGenerator_North / _South create the random traffic (Sch_Scripts.qb 2589-2653): made the script
                 // object a Ghost is. Not the cash icons: THPS4's load_level runs initialize_cash_icons (Levels.qb 464),
                 // which kills TRG_CASH_ICON_01..25 outside career (cash_icons.qb 39-60). The others stay goal objects.)
-                const atStart =
-                    node.hasFlag("CreatedAtStart") &&
-                    node.get("TriggerScript") instanceof Name &&
-                    !CASH_ICONS.test(qb.nameText(name.value, n));
+                // (round CAREERSHOP3: with a trigger script or without - THPS4 creates it at the start either way: College's
+                // TRG_MG_Sch_GarbageDay, the garbage-day minigame's holder of the SkaterLanded exception CPF_Scripts.qb sets,
+                // was left out as a goal object)
+                const atStart = node.hasFlag("CreatedAtStart") && !CASH_ICONS.test(qb.nameText(name.value, n));
                 if (!atStart) return this.leftOut("goal objects");
                 this.count("script objects (other types, created at the start)");
             } else this.count("script objects");
@@ -1089,6 +1145,7 @@ export function convert(
         collides,
     );
     made.goalObjects = options.goalObjects ?? new Set();
+    made.thps4Named = namedByThps4([...port.sources, ...levelSources], array, names); // (round CAREERSHOP3)
     // (round C4RULES2: a ped runs its own trigger script unless it hands him to THPS4's generic ped AI)
     made.genericAi = thps4Walkers.genericAiScripts([...port.sources, ...levelSources]);
     useAnimals(made, options.animals);
