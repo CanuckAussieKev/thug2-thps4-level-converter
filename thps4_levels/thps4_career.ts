@@ -1770,6 +1770,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         runnersSettled();
         for (let round = 0; round < 20; round++) {
             translator = new scriptPort.Translator(sources, thug2, translatable, nodeNames, allNames, names, {
+                scopeGlobals: "thps4", // (round CAREERGLOBALS: a global of THUG2's name is THPS4's own copy)
                 provided,
                 auditPart: "career",
                 objects,
@@ -1791,10 +1792,12 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
             });
             out = translator.run(roots);
             let grew = false;
-            const visit = (name: number): void => {
+            const visit = (name: number, scopedUse = false): void => {
                 if (globals.has(name)) return;
                 const value = translator!.globals.get(name);
-                if (value === undefined || thug2.globals.has(name) || translator!.where.has(name)) {
+                // (round CAREERGLOBALS: a global of THUG2's name the translation scoped - THPS4's own copy, a name it read - is brought)
+                const scoped = scopedUse && value !== undefined && translator!.scopeOf(name) !== null;
+                if (!scoped && (value === undefined || thug2.globals.has(name) || translator!.where.has(name))) {
                     if (translator!.canBring(name) && !rootSet.has(name)) {
                         rootSet.add(name);
                         roots.push([name, runners.get(name) ?? scriptPort.NONE]);
@@ -1807,6 +1810,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
             };
             for (const n of proLists.keys()) visit(n);
             for (const code of out.values()) for (const n of namesIn(code)) visit(n);
+            for (const n of translator.usedGlobals) visit(n, true); // (the scoped ones: their names are THPS4's in the source)
             if (!grew) break;
         }
     };
@@ -1818,7 +1822,11 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     // through the globals' values. The career tricks' and the rides' scripts are translated apart (their own sources):
     // before, their globals were never written - the same gap THPS3GOALS part 3 closed for THPS3's goal peds.
     const separateGlobals: number[] = [];
-    const bringGlobals = (code: Iterable<Uint8Array>, own: ReadonlyMap<number, qb.QbValue>): void => {
+    const bringGlobals = (
+        code: Iterable<Uint8Array>,
+        own: ReadonlyMap<number, qb.QbValue>,
+        scopedBy: scriptPort.Translator | null = null,
+    ): void => {
         const tr = translator!;
         const visit = (name: number): void => {
             if (globals.has(name)) return;
@@ -1830,6 +1838,16 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
             for (const n of valueNames(value)) visit(n);
         };
         for (const c of code) for (const n of namesIn(c)) visit(n);
+        // (round CAREERGLOBALS: the globals the apart translation scoped - THPS4's own copies of THUG2's names)
+        for (const name of scopedBy?.usedGlobals ?? []) {
+            const value = tr.globals.get(name) ?? own.get(name);
+            if (value === undefined || globals.has(name)) continue;
+            if (!tr.globals.has(name)) tr.globals.set(name, value);
+            if (tr.scopeOf(name) === null) continue;
+            globals.add(name);
+            separateGlobals.push(name);
+            for (const n of valueNames(value)) visit(n);
+        }
     };
     // the career nodes: the candidates the scripts and globals name (or create by prefix), with the waypoints their
     // links reach - and their trigger scripts brought too (a pick-up's, a ped's, a car's), on their objects; to a fixed
@@ -2184,6 +2202,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
             for (const t of copy.scripts.get(n) ?? [])
                 if (t.t === 0x16 && thug2.scripts.has(t.name()!)) called.add(t.name()!);
         const trickTranslator = new scriptPort.Translator([copy], thug2, () => true, [], [], names, {
+            scopeGlobals: "thps4", // (round CAREERGLOBALS)
             objects: new Map([[checksum("Skater"), [scriptPort.SKATER, true]]]),
             full: true,
             keptIn: [...KEPT_IN, ...thps4Rides.RIDE_KEPT_IN],
@@ -2198,7 +2217,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
             out.set(k, v);
             trickCode.push(v);
         }
-        bringGlobals(trickCode, trickTranslator.globals);
+        bringGlobals(trickCode, trickTranslator.globals, trickTranslator);
         if (trickTranslator.leftOut.size)
             report.push(
                 `trick scripts: left out ${[...trickTranslator.leftOut].map(([k, v]) => `${k} x${v}`).join(", ")}`,
@@ -2289,7 +2308,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     // (round C4LUGE: the ride scripts - thps4_end_ride, THPS4's ride states for the skater)
     const rideScripts = rides.scripts(thug2, names, [...KEPT_IN, ...thps4Rides.RIDE_KEPT_IN]);
     for (const [k, v] of rideScripts.scripts) out.set(k, v);
-    bringGlobals(rideScripts.scripts.values(), rideScripts.globals);
+    bringGlobals(rideScripts.scripts.values(), rideScripts.globals, rideScripts.translator);
     for (const g of separateGlobals) for (const n of valueNames(tr.globals.get(g)!)) animNames.add(n);
     report.push(
         `separate translations' own globals: ${separateGlobals.length}${

@@ -1202,6 +1202,7 @@ export function convert(
             allNames,
             names,
             {
+                scopeGlobals: "thps4", // (round CAREERGLOBALS: a global of THUG2's name is THPS4's own copy)
                 provided,
                 undrawn,
                 leftOut: options.leftOut ?? [],
