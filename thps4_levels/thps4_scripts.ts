@@ -144,6 +144,11 @@ export const KEPT_IN = [
     // parameters. Left out, Alcatraz's alc_KillSkater2 Water - the skater's fall into the bay - did nothing: the goal's
     // restart node never reached. SK3_KillSkater_Pungee was never left out)
     "SK3_KillSkater_Water",
+    // (round T4GOALS: and SetState, THPS4's skater member - its state by name, ground / air / lip; THUG2's
+    // SetState (SkaterCorePhysics: change_phase 0x00509A80) takes the same names. Left out, Alcatraz's baseball minigame
+    // (minigame_baseball.qb Baseball_start's SetState Lip) left the skater skating on the ground: the swing's X an
+    // ollie; and the out-of-bounds scripts' SetState ground before their kill (San Francisco, College) did nothing)
+    "SetState",
 ];
 // (the rule and its parts are core script_port's since round LEFTOUT34B - THPS3's too)
 export const MOVES_ON = scriptPort.MOVES_ON;
@@ -1266,6 +1271,7 @@ export function convert(
                 auditPart: "free skate",
                 objects,
                 full: true,
+                railTriggers: true, // (round T4GOALS: THPS4 rail nodes' TRIGGER_LAND_ON / _SKATE_ONTO / _SKATE_OFF_EDGE - core RAIL_TRIGGER_ARRAYS)
                 rewrites,
                 keptIn,
                 // (round NODROP: a game object's stream commands kept - nodes.supportStreams gives the objects that run them

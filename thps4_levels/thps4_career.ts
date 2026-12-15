@@ -1776,6 +1776,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
                 objects,
                 created: input.levelCreated,
                 full: true,
+                railTriggers: true, // (round T4GOALS: THPS4 rail nodes' TRIGGER_LAND_ON / _SKATE_ONTO / _SKATE_OFF_EDGE - core RAIL_TRIGGER_ARRAYS)
                 rewrites,
                 // (round T4MINI2: and the skater's own animation and friction commands - THPS4 runs PlayAnim /
                 // SetRollingFriction only on its skater: its minigame states (minigame_pong.qb Pong_OnGround's
@@ -2215,6 +2216,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
             scopeGlobals: "thps4", // (round CAREERGLOBALS)
             objects: new Map([[checksum("Skater"), [scriptPort.SKATER, true]]]),
             full: true,
+            railTriggers: true, // (round T4GOALS: THPS4 rail nodes' TRIGGER_LAND_ON / _SKATE_ONTO / _SKATE_OFF_EDGE - core RAIL_TRIGGER_ARRAYS)
             keptIn: [...KEPT_IN, ...thps4Rides.RIDE_KEPT_IN],
             provided: called,
             auditPart: "career tricks",
@@ -2252,10 +2254,24 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         nameText,
     );
     for (const n of stateAnims.anims) skaterAnims.add(n);
+    // (round T4GOALS) and the clips the career's globals name for its skater: a minigame's trick list hands its clip
+    // to the script as a parameter (minigame_baseball.qb Baseball_swings' `params = { Anim = Ped_MLB_Hit }`, played by
+    // swing's PlayAnim Anim = <Anim>) - the same test (THPS4's clips on the skater's skeleton THUG2's skater hasn't)
+    const humanAnims = goalTricks.humanSkeletonAnims(sources);
+    let globalClips = 0;
+    for (const g of globals) {
+        const value = translator!.globals.get(g);
+        if (value === undefined) continue;
+        for (const n of goalTricks.valueNames(value))
+            if (humanAnims.has(n) && !thug2.anims.has(n) && !skaterAnims.has(n)) {
+                skaterAnims.add(n);
+                globalClips++;
+            }
+    }
     report.push(
         `the skater's scripts' THPS4 clips (minigames, outros): ${stateAnims.anims.size} kept${
             stateAnims.anims.size ? ` (${[...stateAnims.anims].map(nameText).join(", ")})` : ""
-        }; PlayAnim / SetRollingFriction kept: ${stateAnims.statements}, ${stateAnims.notSkater.length} scripts with one another object may run${
+        }, ${globalClips} more its globals name; PlayAnim / SetRollingFriction kept: ${stateAnims.statements}, ${stateAnims.notSkater.length} scripts with one another object may run${
             stateAnims.notSkater.length
                 ? ` (${stateAnims.notSkater.map((n) => `${nameText(n)} [${[...(translator!.contexts.get(n) ?? [])].join("/")}]`).join(", ")})`
                 : ""
