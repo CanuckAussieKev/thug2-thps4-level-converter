@@ -13,10 +13,13 @@
 //     (rideAnims) - as THPS4's levels load animload_skater_luge through their race checker's Extra_Anims;
 //   - THPS4's other ride states a goal sends the skater to (College's outro: LugeBrake, the luge's full stop) are
 //     THPS4's own scripts of skater_shoppingcart.qb, translated for the skater under thps4_<name> (rideScripts);
-//   - THPS4's SkaterInit ended a ride (the ride's state lived in the skater's script and flags); THUG2's ride is a
-//     vehicle flag SkaterInit leaves on (its skater_vehicle kill_all_vehicles turns it off), and THUG2's goals refuse
-//     to start on a vehicle - so in a career with a ride, `MakeSkaterGoto SkaterInit` goes through thps4_end_ride
-//     (kill_all_vehicles, then SkaterInit): a goal's deactivate, a retry's goal_start.
+//   - THPS4's SkaterInit ended a ride (the ride's state lived in the skater's script and tags); THUG2's ride is a
+//     vehicle flag THUG2's SkaterInit leaves on (its skater_vehicle kill_all_vehicles turns it off), and THUG2's goals
+//     refuse to start on a vehicle - so while a ported career runs, the skater's reset its skater layer installs over
+//     SkaterInit ends a vehicle ride first (the content pipeline's career_tricks.ts layerRideEnd, round PUSHPED2):
+//     every way there - a goal's deactivate, a retry's goal_start, the brake states' `Goto SkaterInit` (London's
+//     BigBrake, Kona's SlalomBrake, College's LugeBrake). (Before, only a plain `MakeSkaterGoto SkaterInit` of the
+//     career's scripts went through a script of the career's, thps4_end_ride.)
 // The races' gates are THPS4's goal geometry (`geo_prefix`: goal_utilities' goal_start runs `create prefix=<geo_prefix>`
 // and `create prefix=TRG_<geo_prefix>`): College's checkpoint sectors G_RACE3_CHECKPOINT_01..15 (LevelGeometry with
 // TriggerScripts - sch_race_checkpoint: the flag, GoalManager_NextRaceWaypoint, "Missed a Checkpoint" and the loss),
@@ -41,8 +44,6 @@ export const RIDE_PARAMS: Readonly<Record<string, string>> = {
     slalom: "slalom_params",
     shoppingcart: "shoppingcart_params",
 };
-export const END_RIDE = "thps4_end_ride";
-export const SKATER_INIT = checksum("SkaterInit");
 export const RIDE_PREFIX = "thps4_";
 // the pipeline's load script of the retargeted animations (thug2-content-pipeline thps4_skater/convert.ts LOAD_SCRIPT)
 export const LOAD_SCRIPT = "animload_thps4_skater_vehicles";
@@ -154,30 +155,24 @@ export class Rides {
             const target = toks[1]?.name();
             if (target !== undefined && target !== null && this.states.has(target))
                 return [toks[0]!, nameTok(checksum(this.stateName(target, text)), toks[1]!.i), ...toks.slice(2)];
-            const plain = toks.slice(2).every((t) => scriptPort.EOL.includes(t.t));
-            if (this.any && target === SKATER_INIT && plain)
-                return [toks[0]!, nameTok(checksum(END_RIDE), toks[1]!.i), ...toks.slice(2)];
             return base(toks);
         };
     }
 
-    // The career's ride scripts: thps4_end_ride (NeverScript), and THPS4's ride states translated for the skater
-    // (bytes, under their career names). `names` gets the new names.
+    // The career's ride scripts: THPS4's ride states translated for the skater (bytes, under their career names).
+    // `names` gets the new names.
     scripts(
         thug2: scriptPort.Thug2,
         names: Map<number, string>,
         keptIn: readonly string[],
     ): {
-        ns: string;
         scripts: Map<number, Buffer>;
         leftOut: Map<string, number>;
         globals: ReadonlyMap<number, qb.QbValue>; // (the translator's: the globals the ride scripts may name - round BATCH6)
         translator: scriptPort.Translator | null; // (its usedGlobals: THPS4's own copies of THUG2's names - round CAREERGLOBALS)
     } {
-        let ns = "";
         if (this.any) {
-            for (const n of [END_RIDE, VEHICLE_START, ...Object.values(RIDE_PARAMS)]) names.set(checksum(n), n);
-            ns += `script ${END_RIDE} {\n    kill_all_vehicles \n    goto SkaterInit \n}\n`;
+            for (const n of [VEHICLE_START, ...Object.values(RIDE_PARAMS)]) names.set(checksum(n), n);
         }
         const scripts = new Map<number, Buffer>();
         let leftOut = new Map<string, number>();
@@ -208,7 +203,7 @@ export class Rides {
             globals = translator.globals;
             used = translator;
         }
-        return { ns, scripts, leftOut, globals, translator: used };
+        return { scripts, leftOut, globals, translator: used };
     }
 }
 

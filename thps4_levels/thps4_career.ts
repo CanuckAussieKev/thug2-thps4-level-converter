@@ -2329,7 +2329,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     const animNames = new Set<number>();
     for (const code of out.values()) for (const n of namesIn(code)) animNames.add(n);
     for (const g of globals) for (const n of valueNames(tr.globals.get(g)!)) animNames.add(n);
-    // (round C4LUGE: the ride scripts - thps4_end_ride, THPS4's ride states for the skater)
+    // (round C4LUGE: the ride scripts - THPS4's ride states for the skater)
     const rideScripts = rides.scripts(thug2, names, [...KEPT_IN, ...thps4Rides.RIDE_KEPT_IN]);
     for (const [k, v] of rideScripts.scripts) out.set(k, v);
     bringGlobals(rideScripts.scripts.values(), rideScripts.globals, rideScripts.translator);
@@ -2359,7 +2359,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     names.set(checksum(thps4Pictures.UNLOAD_TEXTURE), thps4Pictures.UNLOAD_TEXTURE);
     names.set(checksum("reward_cash"), "reward_cash");
     // (round SPECIALTRICK: and the globals holding a local string - THPS4's trick structures -, which globalsNs leaves out)
-    let text = tr.globalsNs() + goalTricks.localGlobalsNs(globals, tr.globals, names) + rideScripts.ns;
+    let text = tr.globalsNs() + goalTricks.localGlobalsNs(globals, tr.globals, names);
     text += `${nodesName} = [\n${careerNodes.map((n) => `    ${qb.toNs(n, names, 1)}`).join("\n")}\n]\n`;
     let bytes = 0;
     for (const code of out.values()) bytes += code.length;
