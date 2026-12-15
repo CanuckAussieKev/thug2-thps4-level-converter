@@ -2670,6 +2670,10 @@ export function careerJson(
         // meta_button_map_xbox, beside its ButtonsXbox font, as its IsXBOX is true; THUG2's array of that name has
         // gamemenu.qb's values for every tag THPS4's text uses, \m0-\mc. Port decision D-102)
         meta_button_map: "meta_button_map_xbox",
+        // (round T4GOALS4: THPS4's VIEW GOALS - GoalManager_AddViewGoalsList 0x004EC440 adding each goal through
+        // view_goals_menu_add_item, create_view_goals_menu around it - listed the goals with their records, no count of
+        // those won)
+        view_goals_count: false,
         // (round SPECIALTRICK: THPS4's skater animations the career's tricks play that THUG2's skater hasn't - the
         // content pipeline's thps4_skater retargets them onto THUG2's skeleton: thps4_goal_tricks.ts)
         skater_anims: [...new Set(levels.flatMap((l) => l.result.skaterAnims))].sort(),
