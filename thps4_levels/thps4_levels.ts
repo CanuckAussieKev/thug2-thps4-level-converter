@@ -902,7 +902,7 @@ export function convertGeometry(
     const [scene4, textures, col4] = read ?? readGeometry(folder, base);
     // THPS4's vertex colours are 255 = full (rgb; alpha 128 = full), levels and skies alike: halved for THUG2.
     const scene = geometry.convertScene(scene4, warnings, scene4.materials.map(thps4.toThug2Material), true);
-    const [converted, unswizzled] = thps4.toThug2Textures(textures);
+    const [converted, unswizzled] = tex.toThug2Textures(textures);
     let col = geometry.convertCol(col4, keepTriggers, warnings, collisionFlags, collisionFormat(base));
     // (TP-37 / TP-38 / TP-39: THUGPRO's per-face edits of this level's collision, hand_edits.ts)
     const colEdits = handEdits.levelColEdits(COLLISION.edits, outName);
@@ -916,7 +916,7 @@ export function convertGeometry(
     if (biased) report.push(`  ${biased} layer materials given a z bias over the surfaces under them`);
     common.writeLevel(outDir, outName, scene, textures, col);
     common.reportLevel(report, outName, scene, textures, col, warnings, converted);
-    if (unswizzled) report.push(`  ${unswizzled} 32-bit textures unswizzled (thps4.toThug2Textures)`);
+    if (unswizzled) report.push(`  ${unswizzled} 32-bit textures unswizzled (tex.toThug2Textures)`);
     return files;
 }
 
@@ -1753,6 +1753,17 @@ export function cmdConvert(args: Args): void {
     // to a parameter is in the pack too (core streamsPlayed); a partial convert's other levels kept in the folder count
     // as well. Before, only the scripts each level brought were read.
     for (const c of streamPack.streamsPlayed(stagedLevelCode(out))) careerStreams.add(c);
+    // (round SKATERUI) the career's skaters' own voices - THPS4's PlaySkaterStream lines of each skater of its roster
+    // (thps4_voice.ts skaterVoiceStreams; the career's entry says how THPS4 names them: skater_voice below)
+    if (careerLevels.length) {
+        thps4Streams ??= thps4Voice.thps4StreamSet(args.thps4);
+        const skaterVoices = thps4Voice.skaterVoiceStreams(
+            careerFiles ?? thps4Career.goalScriptFiles(args.thps4),
+            thps4Streams,
+        );
+        for (const c of skaterVoices.streams) careerStreams.add(c);
+        report.push(skaterVoices.report);
+    }
     if (careerStreams.size || voiceStreams.size)
         report.push(writeStreams(args.thps4, args.thug2, out, careerStreams, voiceStreams));
     // (round T3GLASS) THPS4's sounds the scripts load: .snd files under sounds\thps4 (thps4_sounds.ts)
@@ -1795,6 +1806,8 @@ export function cmdConvert(args: Args): void {
             );
             if (shop !== null) career.shop = shop;
         }
+        // (round SKATERUI) how THPS4 named a skater's voice streams - the engine's PlaySkaterStream follows it
+        career.skater_voice = thps4Voice.SKATER_VOICE;
         // (round C4GOALS: the career owns its stats - THPS4's custom skater's: thps4_stats.ts)
         if (careerFiles) {
             const { skaters, ...stats } = thps4Stats.careerStats(careerFiles);

@@ -1,6 +1,6 @@
 // THPS4 PC level files (Game\data\levels\<Lvl>\): <lvl>scn.dat (scene) and <lvl>col.dat (collision, version 8).
 // The texture dictionary <lvl>tex.dat is THUG2's format already (thug2-level-converter-core/level_port/tex.ts), but its
-// uncompressed textures' texels are stored swizzled: toThug2Textures.
+// uncompressed textures' texels are stored swizzled: tex.toThug2Textures.
 
 import { FormatError, Reader } from "thug2-level-converter-core/level_port/binio.ts";
 import type { SourceColObject, SourceSector } from "thug2-level-converter-core/level_port/geometry.ts";
@@ -268,36 +268,6 @@ export function readCol(data: Uint8Array, name = "col"): ColFile {
 }
 
 // --- to THUG2 ---------------------------------------------------------------------------------------------------
-
-// (round T4FACE) A THPS4 texture dictionary's texels as THUG2's loader reads them. THPS4.exe's loader (0x00439F20)
-// unswizzles every level of every uncompressed texture after reading it (0x00439E20: x's and y's bits interleaved, x
-// first - tex.unswizzleOrder; an 8-bit one after its palette lookup); THUG2's (0x004CAE90) copies the levels into the
-// surface as rows. So both kinds are written as rows: the paletted ones by core's depalettise (which unswizzles them),
-// the 32-bit ones here. DXT levels are blocks in rows in both games: kept. Without this THPS4's 32-bit textures drew
-// as horizontal bands - all 21 in THPS4's install: ten pros' Create-a-Skater heads, Eddie's hair, Campbell's shirt,
-// the watches and wristbands, the park editor's two skies. Returns [depalettised, unswizzled].
-export function toThug2Textures(textures: tex.TexFile): [number, number] {
-    let unswizzled = 0;
-    for (const t of textures.textures) {
-        if (t.dxt !== 0 || t.palette.length) continue;
-        if (t.texelDepth !== 32)
-            throw new FormatError(`texture ${hex8(t.checksum)}: ${t.texelDepth}-bit, uncompressed`);
-        t.levels = t.levels.map((level, n) => {
-            const w = Math.max(1, Math.floor(t.width / 2 ** n));
-            const h = Math.max(1, Math.floor(t.height / 2 ** n));
-            if (level.length !== w * h * 4) {
-                throw new FormatError(`texture ${hex8(t.checksum)} level ${n}: ${level.length} bytes for ${w}x${h}`);
-            }
-            const out = Buffer.alloc(level.length);
-            tex.unswizzleOrder(w, h).forEach((i, k) => {
-                level.copy(out, k * 4, i * 4, i * 4 + 4);
-            });
-            return out;
-        });
-        unswizzled += 1;
-    }
-    return [tex.depalettise(textures), unswizzled];
-}
 
 export function toThug2Material(m: Material): thug2Scene.Material {
     // THUG2's material: THPS4's without the passes' lighting colours, with THUG2's name checksum, z bias, no
