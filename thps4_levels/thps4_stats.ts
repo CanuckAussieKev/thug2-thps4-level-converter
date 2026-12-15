@@ -94,6 +94,7 @@ export const PHYSICS_ENGINE: readonly string[] = [
     "cheat_slomo", // 0x004C98CE-0x004C996A: CHEAT_SLOMO on - the game's slow motion at slomo_speed (back to 1 when off), the skater's frame with it
     "script_after_tricks", // 0x004C8ED0: the skater's script (0x00412B90) after the trick checks (0x004B6B70 / 0x004B66E0 / 0x004B6950 / 0x004B72E0), before the bash and the state's step
     "wait_whole_ms", // 0x00507340 (Wait) -> 0x00412F70: a timed wait counted down in whole ms, each Update its frame time truncated (0x00411B60 case 2)
+    "jump_speed_before_take_off", // 0x004BCAF0: the Jump member adds its speed (pushed off along the drawn normal +0x3770 in vert air going down) before the take-off - from the ground the jump trigger (0x004B90B0) and the vert air start 0x004B9170
     "turn_angle_acos_unclamped", // 0x00405730 (acos 0x00574AD0 = _CIacos, unclamped): the turn about an axis NaN when its unit vectors' dot product came out past 1 by rounding - the slope turn 0x004BA620 (0x004BA72D), the side collisions' turn along the wall 0x004BF940 (0x004BFD55, the SetExtraPush rate +0x3768) and the vert air turn 0x004B80E0 (0x004B85F1) then take the sign +1 (0x004BA749 / 0x004BFD65 / 0x004B860D) and the whole step (|angle| < step unordered: 0x004BA790 / 0x004BFDA3 / 0x004B8653)
 ];
 
