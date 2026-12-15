@@ -27,6 +27,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { FormatError } from "thug2-level-converter-core/level_port/binio.ts";
+import * as pedRigs from "thug2-level-converter-core/level_port/ped_rigs.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { checksum, Name, type Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import { untableAnim } from "thug2-level-converter-core/level_port/thug2_skeleton.ts";
@@ -46,6 +47,7 @@ import {
     Thps4Peds,
     writeModel,
 } from "./thps4_peds.ts";
+import { BONES } from "./thps4_skin.ts";
 
 // THPS4's people's skeleton: human (skeleton.qb's first LoadSkeleton, skeletons/human.ske - the skater's, and the one
 // thps4_peds.ts brings THPS4's people on: ped_rigs.ts THPS4_MALE). Every skeleton whose file is that one byte for byte
@@ -309,6 +311,49 @@ export class Thps4Animals {
             this.failures.set(label, e.message);
             return null;
         }
+    }
+
+    // (round CAREERSHOP2) THPS4's node of another class (a GameObject: the skate shop's TRG_Deck_MainTrucks / MainJets,
+    // the deck page's trucks - Type Ghost, model "levels\\skateshop\\mdl_trucks\\mdl_trucks.skin", SkeletonName=human,
+    // AnimName=animload_human) whose model is a skin on one of THPS4's skeletons: THPS4 drew the skin on its skeleton
+    // (the trucks' vertices on the human skeleton's board bones 47-49, in its rest pose). The skin converted on that
+    // skeleton's bones as a person's or an animal's is (convertModel); the names its THUG2 node carries - THUG2's
+    // gameobj_add_components gives a GameObject with a skeletonName an animblender and that skeleton, and its model
+    // component reads the model as a skin (0x0041FE40, model_component_init.cpp). A people skeleton's is ours of THPS4's
+    // human skeleton (pedRigs.THPS4_MALE / THPS4_FEMALE: THPS4_human, the set by the node's - THPS4's women's
+    // animload_Ped_F, else its men's); an animal's as the animals' (make). Null: not one, or it doesn't convert (why in
+    // failures).
+    skinned(node: Struct): Omit<Animal, "set"> | null {
+        const cls = node.get("Class");
+        if (cls instanceof Name && cls.value === checksum("Pedestrian")) return null;
+        const skeleton = node.get("SkeletonName") ?? node.get("skeletonName");
+        const model = node.get("model") ?? node.get("Model");
+        if (!(skeleton instanceof Name) || !this.skeletons.has(skeleton.value)) return null;
+        if (typeof model !== "string" || !/\.skin\0*$/i.test(model)) return null;
+        const set = node.get("AnimName");
+        if (!this.people.has(skeleton.value)) return this.make(skeleton.value, set, model);
+        const label = `${this.text(skeleton.value)} / ${String(model)}`;
+        const rel = model
+            .replace(/\0+$/, "")
+            .replaceAll("\\", "/")
+            .replace(/^models\//i, "")
+            .replace(/\.skin$/i, "")
+            .toLowerCase();
+        const mesh = `models/${MODELS}/${rel}.skin`;
+        try {
+            if (!this.models.has(mesh)) {
+                const files = modelFilesIn(this.data, rel);
+                if (files === null) throw new FormatError(`${model}: its files aren't in THPS4's models folder`);
+                this.models.set(mesh, convertModel(files, model, BONES));
+            }
+        } catch (e) {
+            if (!(e instanceof FormatError)) throw e;
+            this.failures.set(label, e.message);
+            return null;
+        }
+        const female = set instanceof Name && set.value === checksum("animload_Ped_F");
+        const rig = female ? pedRigs.THPS4_FEMALE : pedRigs.THPS4_MALE;
+        return { skeleton: rig.skeleton, anims: rig.anims, model: `${MODELS}\\${rel.replaceAll("/", "\\")}.skin` };
     }
 
     // The animations an animal can play (its set's names).

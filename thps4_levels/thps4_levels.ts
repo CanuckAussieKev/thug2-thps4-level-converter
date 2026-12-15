@@ -1328,6 +1328,7 @@ export function cmdConvert(args: Args): void {
         }
         // (the career's peds' animation sets too: only the level's load_level_anims loads them)
         if (own !== null && port !== null && !args.noCareer) thps4Peds.arrayNeeds(peds!, array, base, own);
+        if (own !== null) thps4Peds.skinnedObjectNeeds(array, own); // (round CAREERSHOP2: the skinned objects' sets)
         const rigs = pedRigs.fixPedRigs(
             [...converted, ...moving],
             names,

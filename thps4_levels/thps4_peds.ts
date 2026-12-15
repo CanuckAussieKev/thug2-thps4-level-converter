@@ -828,6 +828,22 @@ export function arrayNeeds(peds: Thps4Peds, array: readonly qb.QbValue[], level:
     }
 }
 
+// (round CAREERSHOP2) The sets THPS4's skinned objects on its people's skeleton need (thps4_animals.ts Thps4Animals.skinned:
+// a GameObject drawn as its skin, its AnimName our set of its sex's) added to `out`: the level loads them as its people's.
+export function skinnedObjectNeeds(array: readonly qb.QbValue[], out: OwnPeople): void {
+    for (const n of array) {
+        if (!(n instanceof Struct)) continue;
+        const cls = n.get("Class");
+        if (cls instanceof Name && cls.value === checksum("Pedestrian")) continue;
+        const skeleton = n.get("SkeletonName") ?? n.get("skeletonName");
+        const model = n.get("model") ?? n.get("Model");
+        if (!(skeleton instanceof Name && HUMAN_SOURCE.has(skeleton.value))) continue;
+        if (typeof model !== "string" || !/\.skin\0*$/i.test(model)) continue;
+        const anims = n.get("AnimName");
+        out.sexes.add(anims instanceof Name && anims.value === checksum("animload_ped_f"));
+    }
+}
+
 // The level's animation scripts of its THPS4 people (NeverScript) and the names load_level_anims runs. `more`: names
 // whose THPS4 animations the base sets load besides (the career's - thps4_career.ts CareerLevel.animNames; a name that
 // isn't one of the sex's animations is skipped).
