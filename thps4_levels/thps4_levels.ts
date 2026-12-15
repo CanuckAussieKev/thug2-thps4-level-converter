@@ -65,7 +65,6 @@ import * as thps4Shop from "./thps4_shop.ts";
 import * as thps4Sounds from "./thps4_sounds.ts";
 import * as thps4Stats from "./thps4_stats.ts";
 import * as thps4Voice from "./thps4_voice.ts";
-import * as thps4Walkers from "./thps4_walkers.ts";
 import * as thugproEdits from "./thugpro_edits.ts";
 import * as thugproNew from "./thugpro_new.ts";
 import * as vehicleModels_ from "./vehicle_models.ts";
@@ -88,10 +87,10 @@ export const signNumber = (folderName: string, wanted: readonly string[]): numbe
     const index = known >= 0 ? known : LEVELS.length + Math.max(extra, 0);
     return SIGN_NUMBERS[index % SIGN_NUMBERS.length]!;
 };
-// Every level's peds and cars are brought over (thug2-level-converter-core/level_port/peds_cars.ts): the skate shop's pros on the
-// halfpipe, the people walking by and the cars on the road (also the front end's: make_menu_level.ts copies them);
-// every level's walkers and Car_Generic01 cars - but where a port change (rule peds_cars) leaves them out (none since
-// PC-THPS4-4, College's, was retired in round C4PEDS).
+// Every level's cars are brought over (thug2-level-converter-core/level_port/peds_cars.ts): the cars on the road (also the
+// front end's: make_menu_level.ts copies them); every level's Car_Generic01 cars - but where a port change (rule
+// peds_cars) leaves them out (none since PC-THPS4-4, College's, was retired in round C4PEDS). Its people are THPS4's
+// own, running their own scripts (thps4_scripts.ts Nodes; round T4PEDS: THPS4's generic ped - thps4_ped_scripts.ts).
 export const pedsCarsWanted = (base: string): boolean => !portChanges("peds_cars", base).length;
 // For the level select: where each level is, and a THUG2 sign that suits it.
 export const INFO: Readonly<Record<string, readonly [string, string]>> = {
@@ -380,9 +379,9 @@ export function addThugproGoalNodes(
 }
 
 // (round C4RULES) The links of the converted nodes (`converted`: Links as indices of the final array) to the waypoints
-// peds_cars / thps4_walkers made again after them (`moving`, its Links already offset by converted.length): THPS4's node
+// peds_cars made again after them (`moving`, its Links already offset by converted.length): THPS4's node
 // (`array`, by Name) links a node no longer in `converted` - left out there, made again in `moving` -, so the link goes to
-// the copy. One waypoint line THPS4's cars and walkers share is made again for the walker, and nodes.convertNodes then
+// the copy. One waypoint line THPS4's cars and walkers shared was made again for the walker, and nodes.convertNodes then
 // dropped every other node's link to it: Hoffman's cars TRG_Car01-08 (whose script waits before calling
 // Car_Generic01, so peds_cars doesn't make them) and College's TRG_Car_Random_South01/03/04/05 (created later by the car
 // generator) stood without a path. Returns how many links were added.
@@ -957,8 +956,7 @@ export function cmdConvert(args: Args): void {
     if (port !== null) scriptPort.knowGameScriptsIn(installPath(resolveInstall(args.thps4, "thps4"), "data"), "thps4");
     // THPS4's own people (thps4_peds.ts: its ped and pro models, skeleton and animations), where THPS4's skeleton is
     // THUG2's Ped_F; the peds whose models don't convert, and all without it, keep THUG2's (peds_cars / profile())
-    const peds =
-        port === null ? null : new thps4Peds.Thps4Peds(args.thps4, { thug2: args.thug2, thug2Anims: port.thug2.anims });
+    const peds = port === null ? null : new thps4Peds.Thps4Peds(args.thps4, { thug2: args.thug2 });
     // (round C4ANIMALS: THPS4's animals - its peds on skeletons of their own - as themselves: thps4_animals.ts)
     const animals = new Thps4Animals(args.thps4);
     const report0 = peds?.unusable ? [`THPS4's own people left out: ${peds.unusable}`] : [];
@@ -1015,26 +1013,17 @@ export function cmdConvert(args: Args): void {
         let moving: Struct[] = [];
         let movingScripts = new Map<string, string>();
         if (pedsCarsWanted(base)) {
-            // (THPS4's animals - Zoo's penguins, Carnival's pigs... - walk their paths too: not as people - their own
-            // trigger scripts walk them, thps4_animals.ts, round C4ANIMALS. Round C4RULES2: nor any ped whose trigger
-            // script isn't THPS4's generic ped AI - he runs his own script, his walk and his vert runs too
-            // (thps4_scripts.ts Nodes): THUG2's ped AI stands in only for THPS4's generic ped. peds_cars made THUG2
-            // walkers of the peds whose script follows a path - the skate shop's passers-by, College's intro
-            // photographer (who was then left out of free skate by name, CAREER_ONLY_PEDS) - and THUG2 skaters /
-            // standing skateboarders of the skate shop's pros, whose THPS4 script (sK4_PedSkaterAI.qb
-            // Skateshop_PedProTest) and path spawn scripts then never ran)
-            const genericAi = thps4Walkers.genericAiScripts(
-                [files.qb, ...globSuffix(folder, "_scripts.qb")].map(
-                    (p) => new scriptPort.Source(fixGlyphs(fs.readFileSync(p)), "level"),
-                ),
+            // (No ped: THPS4's animals walk their paths by their own trigger scripts (thps4_animals.ts, round
+            // C4ANIMALS), every other ped runs his own script (round C4RULES2: his walk and his vert runs too -
+            // thps4_scripts.ts Nodes), and one handed to THPS4's generic ped runs THPS4's generic ped's scripts (round
+            // T4PEDS: thps4_ped_scripts.ts - THUG2's ped AI stood in for it, standing or walking THPS4's path:
+            // thps4_walkers.ts). peds_cars made THUG2 walkers of the peds whose script follows a path - the skate
+            // shop's passers-by, College's intro photographer - and THUG2 skaters / standing skateboarders of the skate
+            // shop's pros, whose THPS4 script (sK4_PedSkaterAI.qb Skateshop_PedProTest) and path spawn scripts then
+            // never ran. Its cars stay.)
+            const people = array.map((n) =>
+                n instanceof Struct && nodes.classOf(n, names) === "pedestrian" ? new Struct([]) : n,
             );
-            const people = array.map((n) => {
-                if (!(n instanceof Struct)) return n;
-                if (nodes.classOf(n, names) !== "pedestrian") return n;
-                const trigger = n.get("TriggerScript");
-                const handed = trigger instanceof Name && genericAi.has(trigger.value);
-                return !handed || animals.isAnimal(n) ? new Struct([]) : n;
-            });
             let movingStats: pedsCars.PedsCarsStats;
             [moving, movingScripts, movingStats] = pedsCars.convert(
                 people,
@@ -1043,19 +1032,7 @@ export function cmdConvert(args: Args): void {
                 (n) => thug2.profileExists(n),
                 (m) => thug2.modelExists(m),
             );
-            // (THPS4's generic ped AI's walkers - CPF_PedGeneric / Ped_InitAI without NoMove: thps4_walkers.ts)
-            let generic: number;
-            [moving, generic] = thps4Walkers.addGenericWalkers(
-                moving,
-                movingScripts,
-                people,
-                names,
-                [q, ...(levelScripts ? [levelScripts] : [])],
-                (n) => thug2.profileExists(n),
-            );
-            report.push(
-                `  peds and cars: ${moving.length} nodes, ${valueText(movingStats)}, generic ped AI walkers ${generic}`,
-            );
+            report.push(`  peds and cars: ${moving.length} nodes, ${valueText(movingStats)}`);
         }
         const geometryRead = readGeometry(folder, base);
         const [scene4, , col4] = geometryRead;
@@ -1132,6 +1109,7 @@ export function cmdConvert(args: Args): void {
                     ...(tpGoalNodes !== null ? { goalObjects: tpGoalNodes } : {}),
                     killKey: load, // (TP-76)
                     modelScripts, // (round FLOATGOAL)
+                    taken: peopleNames, // (round T4PEDS: THPS4's generic ped's renames - Port.pedScripts)
                     animals, // (round C4ANIMALS)
                     // (rounds C4ANIMALS, C4RULES2: the animals' and the peds' animation commands, by the career's rule -
                     // thps4_career.ts animRewrites; the peds run their own scripts in free skate too)
@@ -1320,13 +1298,6 @@ export function cmdConvert(args: Args): void {
                 ? thps4Peds.ownPeople(peds, [...converted, ...moving], array, names, base)
                 : null;
         if (own?.rigs.size) report.push(`  peds as THPS4's own people: ${own.rigs.size}`);
-        // (round C4PEDANIM: those THUG2's ped AI drives play THPS4's animations by role, walking at THPS4's pace)
-        let assetsText = "";
-        if (own !== null) {
-            const roles = thps4Peds.pedAiRoles(peds!, own, moving, movingScripts, names);
-            for (const female of [false, true]) if (roles.sexes.has(female)) assetsText += peds!.animAssetsText(female);
-            if (roles.people) report.push(`  ped AI people given THPS4's animations by role: ${roles.people}`);
-        }
         // (the career's peds' animation sets too: only the level's load_level_anims loads them)
         if (own !== null && port !== null && !args.noCareer) thps4Peds.arrayNeeds(peds!, array, base, own);
         if (own !== null) thps4Peds.skinnedObjectNeeds(array, own); // (round CAREERSHOP2: the skinned objects' sets)
@@ -1378,7 +1349,7 @@ export function cmdConvert(args: Args): void {
         const asPos = positionAsPos([...converted, ...moving], names, base); // (TP-62)
         if (asPos) report.push(`  TP-62: ${asPos} nodes' Position written as Pos`);
         let text = nodes.nodeArrayNs(`${name}_NodeArray`, [...converted, ...moving], names, kills);
-        text += pedsCars.scriptsNs(movingScripts) + assetsText + extraText + netScripts + animsText + netAnimsText;
+        text += pedsCars.scriptsNs(movingScripts) + extraText + netScripts + animsText + netAnimsText;
         // (TrickObject / Cluster stay on every node, also on skinned sectors convertScene leaves out - as THPS4 and
         // THUGPRO have them; the graffiti code tolerates a missing sector: PC-THPS4-7 retired, round TPPASS2-GEO)
         text = createdInPlay(text, base, report);

@@ -155,22 +155,28 @@ test("ownScriptPeds: the level's peds that run their own THPS4 trigger script (r
             [k("Class"), k("Pedestrian")],
             [k("TriggerScript"), k(script)],
         ]);
-    // (the generic ped stands as THUG2's ped AI, the walker is a copy of another name; the pigeon, an animal running
-    // its own script, is a ped like any other - merge onto v1.34.0)
+    // (every ped runs its own trigger script - round T4PEDS: the generic ped's too; the walker is a copy of another
+    // name; the pigeon, an animal running its own script, is a ped like any other - merge onto v1.34.0)
     const converted = [
         made("TRG_Tennis", "TRG_TennisScript"),
-        made("TRG_Generic", "thps4_ped_stand"),
+        made("TRG_Generic", "TRG_GenericScript"),
         made("TRG_Pigeon", "TRG_PigeonScript"),
     ];
-    assert.deepEqual([...ownScriptPeds(converted, array, names)], [checksum("TRG_Tennis"), checksum("TRG_Pigeon")]);
-    // (a walker of THPS4's generic ped AI: THUG2's ped AI under THPS4's trigger script's name)
-    converted.push(made("TRG_Walker", "TRG_WalkerScript"));
     assert.deepEqual(
         [...ownScriptPeds(converted, array, names)],
-        [checksum("TRG_Tennis"), checksum("TRG_Pigeon"), checksum("TRG_Walker")],
+        [checksum("TRG_Tennis"), checksum("TRG_Generic"), checksum("TRG_Pigeon")],
     );
+    // (one handing his ped to THPS4's generic ped runs the level's copy in the career too)
+    converted.push(made("TRG_Walker", "TRG_WalkerScript"));
     assert.deepEqual(
-        [...ownScriptPeds(converted, array, names, new Set([checksum("TRG_WalkerScript")]))],
+        [
+            ...ownScriptPeds(
+                converted,
+                array,
+                names,
+                new Set([checksum("TRG_WalkerScript"), checksum("TRG_GenericScript")]),
+            ),
+        ],
         [checksum("TRG_Tennis"), checksum("TRG_Pigeon")],
     );
 });

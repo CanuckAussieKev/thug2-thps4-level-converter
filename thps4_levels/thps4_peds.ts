@@ -23,15 +23,14 @@
 //   (core thug2_skeleton.untableAnim). An animation is found by its name + the object's reference (ReferenceChecksum,
 //   else the skeleton's name): THPS4's men's set (allanims.qb animload_human, reference animload_human) loads under
 //   THPS4_human, its women's (animload_Ped_F) under THPS4_Ped_F (a node reference). Files: anims\THPS4\<THPS4's path>.
-//   THUG2's ped AI drives the people: every animation it names (pedAiAnims - its skating peds' too when a pro skates)
-//   is loaded from THPS4's of that name where THPS4 has one, else from a THPS4 animation of the same role (ROLES) - an
-//   animation the set hasn't crashes the game (0x00482BA0). A node's Extra_Anims set (animload_ped_photo...) loads
-//   under our name (animload_THPS4_<set>) and reference.
+//   The people run THPS4's own scripts (their trigger scripts; THPS4's generic ped - thps4_ped_scripts.ts, round
+//   T4PEDS): no THUG2 ped AI, so no THUG2 animation names (rounds C4PEDS..C4PEDANIM loaded each one THUG2's ped AI
+//   named from a THPS4 animation of its role). A node's Extra_Anims set (animload_ped_photo...) loads under our name
+//   (animload_THPS4_<set>) and reference.
 
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { FormatError } from "thug2-level-converter-core/level_port/binio.ts";
-import { pedAiAnims, Thug2Globals } from "thug2-level-converter-core/level_port/ped_ai.ts";
 import * as pedModels from "thug2-level-converter-core/level_port/ped_models.ts";
 import * as pedRigs from "thug2-level-converter-core/level_port/ped_rigs.ts";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
@@ -69,37 +68,8 @@ const LIST_OF: Readonly<Record<string, string>> = {
     ped_f_legs: "ped_f_legs",
 };
 
-// An animation THUG2's ped AI may play that THPS4's set (of that sex) hasn't: one of THPS4's of the same role.
-// [pattern, the man's, the woman's]; the first that matches; else the idle. (THPS4's anims\Ped_M / Ped_F files.)
-export const ROLES: readonly (readonly [RegExp, string, string])[] = [
-    [/falldown|knockdown|fall/i, "Ped_M_FalldownA", "Ped_F_FallDownA"],
-    [/layidle|lyingidle/i, "Ped_M_LayIdleA", "Ped_F_LayIdleA"],
-    [/getup/i, "Ped_M_GetUpA", "Ped_F_GetupA"],
-    [/jump/i, "Ped_M_JumpBack", "Ped_F_JumpBack"],
-    [/push|punch|slap|attack/i, "Ped_M_Push", "Ped_F_Push"],
-    [/wave|cheer|clap|thumb/i, "Ped_M_Wave", "Ped_F_Wave"],
-    [/disgust|angry|fist|pissed/i, "Ped_M_Disgust", "Ped_F_Angry"],
-    [/talk/i, "Ped_M_Talk1", "Ped_F_Talk1"],
-    [/rotate|turn/i, "Ped_M_RotateLFromIdle1", "Ped_F_RotateLFromIdle1"],
-    [/toidle|tostand/i, "Ped_M_Walk1ToIdle", "Ped_F_WalkToIdle1"],
-    [/fromidle|towalk/i, "Ped_M_Walk1FromIdle", "Ped_F_WalkFromIdle1"],
-    [/run/i, "Ped_M_Run", "Ped_F_Run"],
-    [/walk/i, "Ped_M_Walk1", "Ped_F_Walk"],
-];
+// THPS4's men's and women's idles (anims\Ped_M / Ped_F): the pose a person rests in (ownPeople).
 export const IDLE = ["Ped_M_Idle1", "Ped_F_Idle1"] as const;
-
-// The speed (feet a second) `script` of `file` gives its object's path: its `Obj_SetPathVelocity <n> fps` statement.
-export function pathVelocity(file: qb.QbFile, script: number): number {
-    for (const [called, line] of file.calls(script)) {
-        if (called !== checksum("Obj_SetPathVelocity")) continue;
-        const [t, p] = line[1] ?? [0, Buffer.alloc(0)];
-        const unit = line[2];
-        const fps = unit !== undefined && unit[0] === 0x16 && unit[1].readUInt32LE(0) === checksum("fps");
-        if ((t === 0x17 || t === 0x18) && fps) return p.readInt32LE(0);
-        if (t === 0x1a && fps) return p.readFloatLE(0);
-    }
-    throw new FormatError(`THPS4's ${file.name}: no Obj_SetPathVelocity <n> fps in its ped_initialize_movement`);
-}
 
 // --- THPS4's skinned models and animations, for its people and its animals (thps4_animals.ts) ------------------------
 
@@ -241,12 +211,10 @@ function nameSet(value: qb.QbValue | undefined): Set<number> {
 export interface OwnPed {
     profile: string;
     rig: pedRigs.Rig;
-    skater: boolean; // (a profile with a skateboard: THUG2's skating ped AI's animations needed)
 }
 
 export interface Thps4PedsOptions {
     thug2: string; // THUG2's game folder (its Ped_F skeleton)
-    thug2Anims: ReadonlySet<number>; // every animation THUG2 loads (script_port.Thug2.anims)
 }
 
 // THUG2's skeleton file of THPS4's human skeleton: the same bone names, parents and mirror bones as THPS4's
@@ -267,13 +235,7 @@ export class Thps4Peds {
     private readonly shapes = new Map<number, qb.QbValue>(); // scaling.qb's globals
     private readonly parts = new Map<string, Part[]>(); // THPS4 list -> its entries
     readonly sets: Map<number, AnimSet>;
-    // THPS4's people's animations by role (Sk4_PedAnim.qb default_male_anim_assets / default_female_anim_assets) and
-    // the speed its walkers walk their paths at (ped_initialize_movement's Obj_SetPathVelocity, feet a second)
-    private readonly animAssets = new Map<boolean, Struct>(); // (female?) -> THPS4's assets
-    readonly walkSpeed: number;
     private readonly options: Thps4PedsOptions;
-    readonly pedAi: Set<number>;
-    readonly skaterAi: Set<number>;
     // why THPS4's own people can't be brought (THUG2's skeleton file missing or other): null when they can
     readonly unusable: string | null;
     // what the levels converted so far use
@@ -323,17 +285,6 @@ export class Thps4Peds {
             }
         }
         this.sets = animSets(read("allanims.qb"));
-        const pedAnim = read("Sk4_PedAnim.qb");
-        for (const [k, v] of pedAnim.globals) {
-            if (!(v instanceof Struct)) continue;
-            if (k.value === checksum("default_male_anim_assets")) this.animAssets.set(false, v);
-            if (k.value === checksum("default_female_anim_assets")) this.animAssets.set(true, v);
-        }
-        this.walkSpeed = pathVelocity(pedAnim, checksum("ped_initialize_movement"));
-        const qbScripts = installPath(options.thug2, "Data", "pre", "qb_scripts.prx");
-        const ai = pedAiAnims(new Thug2Globals(qbScripts), options.thug2Anims);
-        this.pedAi = ai.walker;
-        this.skaterAi = ai.skater;
         this.male = this.catalogue(MALE_REF);
         this.female = this.catalogue(FEMALE_REF);
         this.unusable = this.checkSkeleton();
@@ -375,8 +326,6 @@ export class Thps4Peds {
             out.add(checksum(Thps4Peds.ours(text)));
         };
         for (const k of this.profiles.keys()) add(this.text(k));
-        add("default_male_anim_assets");
-        add("default_female_anim_assets");
         for (const k of this.shapes.keys()) add(this.text(k));
         for (const list of this.parts.values()) for (const part of list) add(this.text(part.desc));
         for (const n of array) {
@@ -390,39 +339,6 @@ export class Thps4Peds {
                 );
         }
         return out;
-    }
-
-    // Round C4PEDANIM - the global THUG2's ped AI reads a THPS4 person's animations from (THUG2's Anim_Types tag:
-    // SK6Ped_Utils.qb Ped_Utils_GetAnimName looks a role up in the ped's Anim_Types first, THUG2's default_M / F
-    // tables after): [its name, its NeverScript]. THPS4's own assets of the sex (Sk4_PedAnim.qb - the same roles THUG2's
-    // tables grew from), its one `Walk` as THUG2's WalkAnims and its IdleAnims as THUG2's StandAnims. Without it THUG2's
-    // ped AI asked for THUG2's names - Ped_M_Walk2..4, the runs, the idles - each loaded as a THPS4 animation of its
-    // role, while the path speed came from THUG2's AnimTagTable MovementSpeed of THUG2's name (Ped_M_Walk4: 121.7
-    // inches a second): THPS4's one stride slid along at up to twice its pace.
-    static animAssetsName(female: boolean): string {
-        return Thps4Peds.ours(female ? "default_female_anim_assets" : "default_male_anim_assets");
-    }
-    animAssetsText(female: boolean): string {
-        const theirs = this.animAssets.get(female);
-        if (theirs === undefined)
-            throw new FormatError(`THPS4's Sk4_PedAnim.qb: no default_${female ? "fe" : ""}male_anim_assets`);
-        const key = (text: string): Name => {
-            const value = checksum(text);
-            if (!this.names.has(value)) this.names.set(value, text);
-            return new Name(value);
-        };
-        const entries = [...theirs.entries];
-        const walk = theirs.get("Walk");
-        if (walk instanceof Name && theirs.get("WalkAnims") === undefined) entries.push([key("WalkAnims"), [walk]]);
-        const idles = theirs.get("IdleAnims");
-        if (idles !== undefined && theirs.get("StandAnims") === undefined) entries.push([key("StandAnims"), idles]);
-        const types = new Struct([[key("Anim_Types"), new Struct(entries)]]);
-        return `${Thps4Peds.animAssetsName(female)} = ${qb.toNs(types, this.names)}\n`;
-    }
-
-    // Whether a name is an animation THUG2 or THPS4's people have.
-    isAnim(name: number): boolean {
-        return this.options.thug2Anims.has(name) || this.male.has(name) || this.female.has(name);
     }
 
     // --- models -----------------------------------------------------------------------------------------------------
@@ -510,7 +426,7 @@ export class Thps4Peds {
                 if (mesh === null) return null;
                 this.addPart("ped_body", name, mesh);
                 this.outProfiles.set(name, `${name} = {\n    ped_body={desc_id=${name}}\n}`);
-                return { profile: name, rig: female ? pedRigs.THPS4_FEMALE : pedRigs.THPS4_MALE, skater: false };
+                return { profile: name, rig: female ? pedRigs.THPS4_FEMALE : pedRigs.THPS4_MALE };
             });
         }
         return null;
@@ -578,8 +494,7 @@ export class Thps4Peds {
             lines.push(`    ${list}={desc_id=${desc}}`);
         }
         this.outProfiles.set(name, `${name} = {\n${[...lines, ...rest].join("\n")}\n}`);
-        const skater = parts.some(([key, part]) => key === "ped_board" && /skateboard/i.test(part.mesh));
-        return { profile: name, rig: female ? pedRigs.THPS4_FEMALE : pedRigs.THPS4_MALE, skater };
+        return { profile: name, rig: female ? pedRigs.THPS4_FEMALE : pedRigs.THPS4_MALE };
     }
 
     // --- animations -------------------------------------------------------------------------------------------------
@@ -619,12 +534,11 @@ export class Thps4Peds {
         return lines.join("\n");
     }
 
-    // The man's / woman's base set: THPS4's ped animations (its Ped_ folders) of the set, `default`, and every
-    // animation THUG2's ped AI names (THPS4's of that name, else one of the same role) - its skating peds' too when
-    // `skaters`. `more`: names the level's people need besides. The skeleton loaded first (either set may be alone).
-    baseScript(female: boolean, more: Iterable<number> = [], skaters = false): string {
+    // The man's / woman's base set: THPS4's ped animations (its Ped_ folders) of the set and `default`. `more`: names
+    // the level's people need besides (THPS4's of that name). The skeleton loaded first (either set may be alone).
+    baseScript(female: boolean, more: Iterable<number> = []): string {
         const rig = female ? pedRigs.THPS4_FEMALE : pedRigs.THPS4_MALE;
-        const wanted = this.baseWanted(female, more, skaters);
+        const wanted = this.baseWanted(female, more);
         const skeleton = `    LoadSkeleton name="skeletons/${SKELETON}.ske" ${rig.skeleton}\n`;
         return `script ${rig.anims} {\n${skeleton}${this.loads(rig.reference ?? rig.skeleton, wanted)}\n}\n`;
     }
@@ -634,7 +548,7 @@ export class Thps4Peds {
         return female ? this.female : this.male;
     }
 
-    private baseWanted(female: boolean, more: Iterable<number>, skaters: boolean): Map<number, string> {
+    private baseWanted(female: boolean, more: Iterable<number>): Map<number, string> {
         const cat = female ? this.female : this.male;
         const base = this.sets.get(checksum(female ? "animload_Ped_F" : "animload_human"));
         const wanted = new Map<number, string>();
@@ -642,20 +556,9 @@ export class Thps4Peds {
             const folder = f.replaceAll("/", "\\").split("\\")[1]?.toLowerCase() ?? "";
             if ((folder.startsWith("ped_") || d === checksum("default")) && this.animFile(f)) wanted.set(d, f);
         }
-        const idle = checksum(IDLE[female ? 1 : 0]);
-        for (const d of [...this.pedAi, ...(skaters ? this.skaterAi : []), ...more]) {
-            if (wanted.has(d)) continue;
+        for (const d of more) {
             const own = cat.get(d);
-            if (own !== undefined) {
-                wanted.set(d, own);
-                continue;
-            }
-            const text = this.names.get(d) ?? "";
-            const role = ROLES.find(([re]) => re.test(text));
-            const target = role === undefined ? idle : checksum(role[female ? 2 : 1]);
-            const file = cat.get(target) ?? cat.get(idle);
-            if (file === undefined) throw new FormatError(`THPS4's ${IDLE[female ? 1 : 0]} not found`);
-            wanted.set(d, file);
+            if (own !== undefined && !wanted.has(d)) wanted.set(d, own);
         }
         return wanted;
     }
@@ -711,11 +614,10 @@ export class Thps4Peds {
 }
 
 // What a level's people became (ownPeople): the nodes given THPS4's own person (their rigs, for pedRigs.fixPedRigs),
-// the sexes and skating sexes whose base sets the level loads, the Extra_Anims sets made.
+// the sexes whose base sets the level loads, the Extra_Anims sets made.
 export interface OwnPeople {
     rigs: Map<Struct, pedRigs.Rig>;
     sexes: Set<boolean>; // (female?)
-    skaters: Set<boolean>;
     extras: Map<string, string>; // our set's name -> its NeverScript
 }
 
@@ -749,11 +651,10 @@ function personOf(peds: Thps4Peds, source: Struct, level: string): [OwnPed, [str
 function need(out: OwnPeople, own: OwnPed, extra: [string, string] | null): void {
     const woman = own.rig === pedRigs.THPS4_FEMALE;
     out.sexes.add(woman);
-    if (own.skater) out.skaters.add(woman);
     if (extra !== null) out.extras.set(extra[0], extra[1]);
 }
 
-export const noPeople = (): OwnPeople => ({ rigs: new Map(), sexes: new Set(), skaters: new Set(), extras: new Map() });
+export const noPeople = (): OwnPeople => ({ rigs: new Map(), sexes: new Set(), extras: new Map() });
 
 // The level's human peds (converted: THUG2 nodes, Class=Pedestrian, a profile, named as THPS4's node they come from)
 // made THPS4's own people where THPS4's node names a profile or model that converts: the profile ours, the node's
@@ -858,7 +759,6 @@ export function animScripts(peds: Thps4Peds, own: OwnPeople, more: Iterable<numb
             peds.baseScript(
                 female,
                 wanted.filter((d) => cat.has(d)),
-                own.skaters.has(female),
             ),
         );
         load.push((female ? pedRigs.THPS4_FEMALE : pedRigs.THPS4_MALE).anims);
@@ -868,37 +768,4 @@ export function animScripts(peds: Thps4Peds, own: OwnPeople, more: Iterable<numb
         load.push(name);
     }
     return [parts.join(""), load];
-}
-
-// Round C4PEDANIM - THPS4's people THUG2's ped AI drives (a node of `nodes` that `own` made THPS4's person, whose
-// TriggerScript is one of `scripts`: peds_cars' / thps4_walkers' `Ped_InitAI [stand]`) given THPS4's animations by role
-// (Thps4Peds.animAssetsText - THUG2's Anim_Types, set as a tag by SK4_PedScript's SetTags <...>) and, walking, THPS4's
-// path speed (`speed=` - ped_initialize_movement's Obj_SetPathVelocity <speed> fps; THPS4's own walkers' 5 feet a
-// second). THUG2's ped AI then sets the speed again from the walk's AnimTagTable MovementSpeed when THUG2 has one for
-// that name (Ped_M_Walk1: THPS4's same 1.07 s stride), else keeps THPS4's. Skating peds keep THUG2's skating roles.
-// Returns the sexes (female?) whose assets the level must define and how many people were given them.
-export function pedAiRoles(
-    peds: Thps4Peds,
-    own: OwnPeople,
-    nodes: readonly Struct[],
-    scripts: Map<string, string>,
-    names: ReadonlyMap<number, string>,
-): { sexes: Set<boolean>; people: number } {
-    const sexes = new Set<boolean>();
-    const done = new Set<string>();
-    for (const node of nodes) {
-        const rig = own.rigs.get(node);
-        const trigger = node.get("TriggerScript");
-        if (rig === undefined || !(trigger instanceof Name)) continue;
-        const script = names.get(trigger.value) ?? "";
-        const body = scripts.get(script);
-        if (body === undefined || done.has(script) || !/^\s*Ped_InitAI\b/.test(body) || /\bskater\b/i.test(body))
-            continue;
-        const female = rig === pedRigs.THPS4_FEMALE;
-        const speed = /\bstand\b/i.test(body) ? "" : ` speed=${peds.walkSpeed}`;
-        scripts.set(script, `${body.trimEnd()} ${Thps4Peds.animAssetsName(female)}${speed}`);
-        done.add(script);
-        sexes.add(female);
-    }
-    return { sexes, people: done.size };
 }

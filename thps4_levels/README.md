@@ -71,11 +71,15 @@ back - they must come out byte-identical - and parses every THPS4 level file.
   (`<staging>\skeletons\THPS4_<name>.ske.xbx`, the rest pose its `default` animation's first frame) and its animation
   set (`animload_THPS4_<set>`, loaded by the level's load_level_anims), with THPS4's trigger script - its animation
   commands kept where the objects running it have the animations (the career's rule).
-- Peds and cars (every level: `PEDS_CARS` in thps4_levels.ts; `thug2-level-converter-core/level_port/peds_cars.ts`): made again
+- Cars (every level: `PEDS_CARS` in thps4_levels.ts; `thug2-level-converter-core/level_port/peds_cars.ts`): made again
   as THUG2's own, run by THUG2's scripts, added after the converted nodes. The cars (Car_Generic01 in THPS4) keep
   their model when THUG2 has it (`Data\models\veh\...`, else a sedan) and drive the same waypoints with THUG2's
-  Car_Generic01; the generic-AI people walking by walk their paths with THUG2's ped AI (Ped_InitAI, PedAI walk
-  waypoints, `thps4_walkers.ts`). `make_menu_level.ts` copies them into the front end too (seen after SKATE NOW).
+  Car_Generic01. `make_menu_level.ts` copies them into the front end too (seen after SKATE NOW).
+- People: every THPS4 ped is THPS4's own person (`thps4_peds.ts`: its model, skeleton and animations) running its own
+  trigger script with its Links, in every mode; one handed to THPS4's generic ped (CPF_PedGeneric / Ped_InitAI) runs
+  THPS4's generic ped scripts - its sk4_Ped*.qb, Sk4_PedAnim.qb, ped.qb, brought under THPS4's names
+  (`thps4_Ped_InitAI`...: `thps4_ped_scripts.ts`) -, standing, walking its path, jumping aside and waving as in THPS4. No
+  THUG2 ped AI.
 - Level structure: THPS4's name, sky and lighting (from its Levels.qb); no music, no goals.
 - The career (`thps4_career.ts`, unless `--no-career`): each level's `<level>_career.qb`, loaded only in THUG2's ported
   career - THPS4's goals, the nodes they use, and THPS4's camera animations of the level (`thps4_cameras.ts`: the goals'

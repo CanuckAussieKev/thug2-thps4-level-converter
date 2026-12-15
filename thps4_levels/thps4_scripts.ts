@@ -19,9 +19,9 @@
 //                      (vehicle_models.ts: the model in THUG2's files, its rails and skitch hooks; the car skeleton
 //                      where THPS4's has it) - THPS4's own class, as THUGPRO keeps them (round VEH).
 //   Pedestrian         THPS4's own person running its own trigger script with its Links (round C4RULES2: every
-//                      mode); one handed to THPS4's generic ped AI (CPF_PedGeneric / Ped_InitAI) THUG2's ped AI -
-//                      standing here, walking its path when it moves (thps4_walkers.ts); animals as themselves
-//                      with their own trigger script (thps4_animals.ts - the `animals` hook), else left out.
+//                      mode; round T4PEDS: one handed to THPS4's generic ped - CPF_PedGeneric / Ped_InitAI - too,
+//                      THPS4's generic ped scripts brought under THPS4's names: thps4_ped_scripts.ts); animals as
+//                      themselves with their own trigger script (thps4_animals.ts - the `animals` hook), else left out.
 //   Waypoint           kept (the objects' paths), ped paths as peds_cars.ts makes them.
 //   ProximNode         left out (THUG2's proximity nodes are boxes of the scene - BoundingBox - not THPS4's radius
 //                      spheres); their trigger scripts run once at the start (they swap objects in and out).
@@ -48,10 +48,10 @@ import { installPath } from "./install_path.ts";
 import type { Animal, Thps4Animals } from "./thps4_animals.ts";
 import * as thps4CareerModels from "./thps4_career_models.ts";
 import { fixGlyphs } from "./thps4_glyphs.ts";
+import * as pedScripts from "./thps4_ped_scripts.ts";
 import { spawnOnObjects } from "./thps4_run_on_object.ts";
 import { startRunsWhereReset } from "./thps4_run_state.ts";
 import * as thps4Sounds from "./thps4_sounds.ts";
-import * as thps4Walkers from "./thps4_walkers.ts";
 import { MODEL_SCRIPTS, type ModelScripts, VehicleModels } from "./vehicle_models.ts";
 
 // THPS4's script files whose scripts may be brought along (the level's own files: "level"; the designers' shared
@@ -410,8 +410,6 @@ export const REWRITES = new Map<number, (toks: scriptPort.Tok[]) => scriptPort.T
     [checksum("IsCareerMode"), isCareerMode],
     ...PAUSE_REWRITES,
 ]);
-// The made peds' trigger script (THUG2's ped AI, standing).
-export const PED_STAND = "thps4_ped_stand";
 // (round C4RULES2: no ped is the career's alone any more - College's intro photographer, TRG_IntroPed, was made only in
 // the career (CAREER_ONLY_PEDS); he is made in every mode and runs his own trigger script, as every THPS4 ped with one
 // (Nodes.convert): THPS4's Sch_Scripts.qb SCH_Ped_ExplainsGoals kills him - `Die` - outside the career, IsCareerMode
@@ -430,7 +428,6 @@ export const CASH_ICONS = /^trg_cash_icon_\d\d$/i;
 const FLAG_KEYS = new Set(["Type", "model", "lod_dist1", "lod_dist2"].map(checksum));
 // How many kinds of left-out statements the report lists.
 export const REPORTED = parseIntStrict(process.env.THPS4_SCRIPTS_REPORTED ?? "15");
-export const PED_SCRIPTS = `script ${PED_STAND} {\n    Ped_InitAI stand \n}\n`;
 
 function read(file: string): Buffer {
     return fs.readFileSync(file);
@@ -465,6 +462,9 @@ export class Port {
     readonly vehicles: VehicleModels;
     readonly sources: scriptPort.Source[];
 
+    // (round T4PEDS) THPS4's generic ped's files and their renames (thps4_ped_scripts.ts), `sources` renamed once
+    private peds: { files: Set<string>; renames: Map<number, number>; texts: Map<number, string> } | null = null;
+
     constructor(thps4Dir: string, thug2Dir: string) {
         this.thug2 = new scriptPort.Thug2(thug2Dir);
         this.assets = new pedsCars.Thug2Assets(thug2Dir);
@@ -475,6 +475,25 @@ export class Port {
             .sort()
             .filter((f) => f.toLowerCase().endsWith(".qb"))
             .map((f) => new scriptPort.Source(fixGlyphs(read(path.join(folder, f))), f.toLowerCase()));
+    }
+
+    // (round T4PEDS) THPS4's generic ped's files (pedScripts.pedFiles) and the renames of their scripts and globals
+    // (pedScripts.pedRenames: `taken`, the names THPS4's people take - the career's renames take the same); the first
+    // call renames `sources`. The new names are added to `names`.
+    pedScripts(
+        names: Map<number, string>,
+        taken: ReadonlySet<number> = new Set(),
+    ): { files: ReadonlySet<string>; renames: ReadonlyMap<number, number> } {
+        if (this.peds === null) {
+            const files = pedScripts.pedFiles(this.sources);
+            const texts = new Map<number, string>();
+            for (const s of this.sources) for (const [k, v] of s.names) if (!texts.has(k)) texts.set(k, v);
+            const renames = pedScripts.pedRenames(this.sources, files, texts, taken);
+            for (const s of this.sources) pedScripts.renamedSource(s, renames);
+            this.peds = { files, renames, texts };
+        }
+        for (const v of this.peds.renames.values()) if (!names.has(v)) names.set(v, this.peds.texts.get(v)!);
+        return this.peds;
     }
 }
 
@@ -538,9 +557,6 @@ export class Nodes {
     // (round GOALITEMS) a THPS4 node's model as THUG2's path to THPS4's own model (thps4_career_models.ownModels), null
     // when THPS4's install hasn't the file
     ownModel: ((model: string) => string | null) | null = null;
-    // (round C4RULES2) the scripts that hand their object to THPS4's generic ped AI (thps4_walkers.genericAiScripts): a
-    // ped whose trigger script is one is THUG2's ped AI, every other ped runs its own trigger script
-    genericAi: ReadonlySet<number> = new Set();
     // (round C4RACE) the nodes the career's race goals name as their waypoints (thps4_races.ts): objects, not path points
     raceWaypoints: ReadonlySet<number> = new Set();
     // (round C4ANIMALS) THPS4's animals - its peds on a skeleton of their own - as themselves: the node's animal
@@ -915,34 +931,12 @@ export class Nodes {
             // ped's thps4_ped_stand in its place left the officer still and the friends deaf to the skater - round
             // C4COMBO)
             // (round C4RULES2: in every mode, not only the career - every THPS4 ped runs its own trigger script with its
-            // Links, except one handed to THPS4's generic ped AI (genericAi), which THUG2's ped AI is. Free skate made
-            // them standing THUG2 peds without their Links: Alcatraz's dock workers and guards stood instead of walking
-            // their beat, London's cops, College's jocks, the skate shop's pros...)
-            const trigger = node.get("TriggerScript");
-            if (trigger instanceof Name && !this.genericAi.has(trigger.value)) return this.scriptedPed(node);
-            this.count("standing peds");
-            const type = node.get("Type");
-            if (!(type instanceof Name)) throw new TypeError("a pedestrian's Type is not a name");
-            const chosen = profile(n.get(type.value) ?? "", this.assets);
-            // (the skeleton the profile's model is rigged to: thug2-level-converter-core/level_port/ped_rigs.ts)
-            const rig = this.assets.rig(chosen);
-            let entries: qb.Entry[] = [
-                ...this.base(node, "Pedestrian"),
-                [key(n, "Type"), key(n, rig.type)],
-                [key(n, "PedAI_Type"), key(n, "Stand")],
-                [key(n, "skeletonName"), key(n, rig.skeleton)],
-                [key(n, "AnimName"), key(n, rig.anims)],
-                [key(n, "profile"), key(n, chosen)],
-                [key(n, "SuspendDistance"), 10000],
-                [key(n, "lod_dist1"), 200],
-                [key(n, "lod_dist2"), 201],
-                [key(n, "TriggerScript"), key(n, PED_STAND)],
-            ];
-            // (THPS4's generic ped AI with NoMove ignores the node's Links - SK4_PedScript's is_moving_ped 0 -, and the
-            // walking ones are thps4_walkers' copies: THUG2's standing ped AI is given none)
-            const links = checksum("Links");
-            entries = entries.filter(([k]) => !(k !== null && k.value === links));
-            return this.made(node, entries, scriptPort.NONE, false);
+            // Links. Free skate made them standing THUG2 peds without their Links: Alcatraz's dock workers and guards
+            // stood instead of walking their beat, London's cops, College's jocks, the skate shop's pros...)
+            // (round T4PEDS: and one handed to THPS4's generic ped - CPF_PedGeneric / Ped_InitAI -, which THUG2's ped AI
+            // stood in for: standing (thps4_ped_stand, its Links taken off) or walking its path (thps4_walkers.ts). THPS4's
+            // generic ped is scripts, brought under THPS4's names - thps4_ped_scripts.ts)
+            return this.scriptedPed(node);
         }
         if (cls === "proximnode") {
             const script = node.get("TriggerScript");
@@ -976,14 +970,17 @@ export class Nodes {
     }
 
     // A ped as THPS4 has him: his own trigger script run on him (PED context - the path, animation and stream members),
-    // his Links to his path; no ped logic (his script moves him: NoPedLogic, as the animals). His profile / rig as a standing ped's; thps4_peds.ts then makes him THPS4's own person.
+    // his Links to his path; no ped logic (his script moves him: NoPedLogic, as the animals). A THUG2 profile / rig of his
+    // Type first; thps4_peds.ts then makes him THPS4's own person. One without a trigger script runs nothing, as in
+    // THPS4 (he rests in his idle: thps4_peds.ts ownPeople's DefaultAnimName).
     private scriptedPed(node: Struct): Struct {
         const n = this.names;
         const type = node.get("Type");
         if (!(type instanceof Name)) throw new TypeError("a pedestrian's Type is not a name");
         const chosen = profile(n.get(type.value) ?? "", this.assets);
         const rig = this.assets.rig(chosen);
-        this.count("peds running their own script");
+        const trigger = node.get("TriggerScript");
+        this.count(trigger instanceof Name ? "peds running their own script" : "peds without a script");
         const entries: qb.Entry[] = [
             ...this.base(node, "Pedestrian"),
             [key(n, "Type"), key(n, rig.type)],
@@ -995,7 +992,6 @@ export class Nodes {
             [key(n, "lod_dist1"), 200],
             [key(n, "lod_dist2"), 201],
         ];
-        const trigger = node.get("TriggerScript");
         if (trigger instanceof Name) entries.push([key(n, "TriggerScript"), trigger]);
         return this.made(node, entries, scriptPort.PED);
     }
@@ -1104,12 +1100,18 @@ export interface ConvertOptions {
     // (round FLOATGOAL) the scripts the Vehicles' THPS4 models hand the skater (vehicle_models.ts modelScripts), by the
     // Vehicle's node name: brought with the level's for each kept Vehicle, run on the skater
     modelScripts?: ReadonlyMap<number, ModelScripts>;
+    // (round T4PEDS) the names THPS4's people take (thps4_levels allPeopleNames): THPS4's generic ped's renames keep off
+    // them as the career's do (Port.pedScripts)
+    taken?: ReadonlySet<number> | undefined;
 }
 
 type Rewrite = (toks: scriptPort.Tok[]) => scriptPort.Tok[] | null;
 // The ped animation commands kept where the animations are the running object's (the career's thps4_career.ts
 // animRewrites; the level's options.animCommands).
-export const ANIM_COMMANDS = ["Obj_PlayAnim", "Obj_CycleAnim", "Obj_WaitAnimFinished"] as const;
+// (round T4PEDS: and Obj_SetAnimCycleMode - THUG2's animation blender member, THPS4's generic ped's walk / idle loops
+// end their cycle with it before Obj_WaitAnimFinished; left out, the wait never ended: 11 statements in the levels'
+// own scripts, 30 with the generic ped's)
+export const ANIM_COMMANDS = ["Obj_PlayAnim", "Obj_CycleAnim", "Obj_WaitAnimFinished", "Obj_SetAnimCycleMode"] as const;
 // The rewrites of the ped animation commands: `current` the script being translated, `triggers` the made nodes'
 // [node, trigger script], `sources` the scripts that may be brought; the commands left out with why in `leftOut`.
 export type AnimCommands = (
@@ -1158,9 +1160,12 @@ export function convert(
         collides,
     );
     made.goalObjects = options.goalObjects ?? new Set();
+    // (round T4PEDS: THPS4's generic ped under THPS4's names - its files' scripts and globals, and every name of them in
+    // the level's and the models' scripts: thps4_ped_scripts.ts)
+    const peds = port.pedScripts(names, options.taken);
+    for (const s of [...levelSources, ...[...(options.modelScripts?.values() ?? [])].map((m) => m.source)])
+        pedScripts.renamedSource(s, peds.renames);
     made.thps4Named = namedByThps4([...port.sources, ...levelSources], array, names); // (round CAREERSHOP3)
-    // (round C4RULES2: a ped runs its own trigger script unless it hands him to THPS4's generic ped AI)
-    made.genericAi = thps4Walkers.genericAiScripts([...port.sources, ...levelSources]);
     useAnimals(made, options.animals);
     // (round CAREERSHOP) the objects' own THPS4 models, as the career's (thps4_career.ts sets its own)
     const ownModels = new thps4CareerModels.OwnModels(port.vehicles);
@@ -1190,7 +1195,13 @@ export function convert(
     startRunsWhereReset(sources, port.thug2.scripts);
     for (const n of ["RunStarted", "Skater"]) names.set(checksum(n), n);
     for (const n of ["GameModeEquals", IS_PORTED_CAREER]) names.set(checksum(n), n); // (isCareerMode's)
-    const allowed = new Set([...SOURCES, "level", MODEL_SCRIPTS, ...nodeScriptFiles(port.sources, array)]);
+    const allowed = new Set([
+        ...SOURCES,
+        "level",
+        MODEL_SCRIPTS,
+        ...nodeScriptFiles(port.sources, array),
+        ...peds.files, // (round T4PEDS)
+    ]);
     const allNames = new Set<number>();
     for (const n of array) if (n instanceof Struct && nameOf(n) !== null) allNames.add(nameOf(n)!);
     const rewrites = new Map([
@@ -1262,7 +1273,7 @@ export function convert(
         objects.set(checksum("Skater"), [scriptPort.SKATER, true]);
         provided = new Set([
             ...kills.keys(),
-            ...["LoadTerrain", PED_STAND, ...made.proximWatchers.map(([, w]) => w)].map(checksum),
+            ...["LoadTerrain", ...made.proximWatchers.map(([, w]) => w)].map(checksum),
         ]);
         const translator = new DropRecordingTranslator(
             sources,
@@ -1436,7 +1447,7 @@ export function convert(
         }
     }
     const run = [...new Set(starts)].filter((s) => out.has(s));
-    let text = translator.globalsNs() + PED_SCRIPTS;
+    let text = translator.globalsNs();
     const watchers = made.proximWatchers.filter(([node, , script]) => out.has(script) && byName.has(node));
     if (watchers.length) text += PROXIM_SCRIPTS;
     // (round NOHIDE: each watcher a proximity node for the core's proxim_hide.ts - its node, its script, its Links)

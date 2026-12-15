@@ -40,6 +40,7 @@ import * as goalTricks from "./thps4_goal_tricks.ts";
 import * as thps4Handoff from "./thps4_handoff.ts";
 import * as thps4Minigames from "./thps4_minigames.ts";
 import * as thps4Pause from "./thps4_pause.ts";
+import * as pedScripts from "./thps4_ped_scripts.ts";
 import * as thps4Pictures from "./thps4_pictures.ts";
 import * as thps4Points from "./thps4_points.ts";
 import * as thps4Prefixes from "./thps4_prefixes.ts";
@@ -52,10 +53,9 @@ import * as thps4Scripts from "./thps4_scripts.ts";
 import * as thps4Sounds from "./thps4_sounds.ts";
 import * as thps4Stats from "./thps4_stats.ts";
 import * as thps4Voice from "./thps4_voice.ts";
-import * as thps4Walkers from "./thps4_walkers.ts";
 import * as vehicleModels from "./vehicle_models.ts";
 
-export const PREFIX = "thps4_";
+export const PREFIX = pedScripts.PREFIX;
 // THPS4's goal system: its scripts folder's goal files (their scripts and globals get PREFIX).
 export const GOAL_FILE = /^goal_.*\.qb$/i;
 // THPS4's own files the career brings under PREFIX besides the goal files: pro_anims.qb - the goals' pros' scripts
@@ -344,14 +344,17 @@ export function goalScriptFiles(thps4Dir: string): FileSource[] {
 
 // The renames: every script and global a goal file (CAREER_FILE) defines -> PREFIX + its name (PREFIX + its name +
 // TAKEN_SUFFIX where that is a name of any level's people - `taken`, thps4_levels allPeopleNames: the checksum ignores
-// case, so thps4_Ped_Ollie is THPS4_ped_ollie); the level's goals script -> the career's name.
-export const TAKEN_SUFFIX = "_career";
+// case, so thps4_Ped_Ollie is THPS4_ped_ollie); THPS4's generic ped's files (round T4PEDS: thps4_ped_scripts.ts
+// pedFiles - the same renames as the free-skate level's, which defines them); the level's goals script -> the career's
+// name.
+export const TAKEN_SUFFIX = pedScripts.TAKEN_SUFFIX;
 export function renames(
     sources: readonly scriptPort.Source[],
     names: Map<number, string>,
     goalsScript: number,
     careerGoals: string,
     taken: ReadonlySet<number> = new Set(),
+    pedFiles: ReadonlySet<string> = pedScripts.pedFiles(sources),
 ): Map<number, number> {
     const out = new Map<number, number>();
     const add = (from: number, to: string): void => {
@@ -369,37 +372,14 @@ export function renames(
             add(name, taken.has(checksum(to)) ? to + TAKEN_SUFFIX : to);
         }
     }
+    for (const [from, to] of pedScripts.pedRenames(sources, pedFiles, names, taken))
+        if (!out.has(from)) out.set(from, to);
     add(goalsScript, careerGoals);
     return out;
 }
 
-function renamedValue(value: qb.QbValue, map: ReadonlyMap<number, number>): qb.QbValue {
-    if (value instanceof Name) return map.has(value.value) ? new Name(map.get(value.value)!) : value;
-    if (Array.isArray(value)) return value.map((v) => renamedValue(v, map));
-    if (value instanceof Struct) return new Struct(value.entries.map(([k, v]) => [k, renamedValue(v, map)]));
-    return value;
-}
-
-// A Source with the renames applied: its scripts and globals under their new names, every name token (but a
-// parameter's key: `name =`) and every global's name values changed.
-export function renamedSource(source: scriptPort.Source, map: ReadonlyMap<number, number>): scriptPort.Source {
-    const scripts = new Map<number, scriptPort.Tok[]>();
-    for (const [name, body] of source.scripts) {
-        const toks = body.map((tok, k) => {
-            const value = tok.name();
-            if (value === null || !map.has(value) || body[k + 1]?.t === 0x07) return tok;
-            return scriptPort.nameTok(map.get(value)!, tok.i);
-        });
-        scripts.set(map.get(name) ?? name, toks);
-    }
-    const globals = new Map<number, qb.QbValue>();
-    for (const [name, value] of source.globals) globals.set(map.get(name) ?? name, renamedValue(value, map));
-    source.scripts.clear();
-    for (const [k, v] of scripts) source.scripts.set(k, v);
-    source.globals.clear();
-    for (const [k, v] of globals) source.globals.set(k, v);
-    return source;
-}
+// (round T4PEDS: renamedSource is thps4_ped_scripts.ts's - the free-skate level renames THPS4's generic ped's files too)
+export const renamedSource = pedScripts.renamedSource;
 
 // The goal types of the goal wrappers (`wrapperTypes`: script -> type) that the script `root` calls, directly or through
 // the other translated scripts it calls (`scripts`), depth first in the order the calls are written; a wrapper that
@@ -1119,7 +1099,8 @@ export function droppedLevelScripts(
 }
 
 // The level's peds running their own THPS4 trigger script (the free-skate level's node carries THPS4's TriggerScript:
-// thps4_scripts.ts Nodes, every ped not handed to THPS4's generic ped AI - round C4RULES2, every mode). In the career
+// thps4_scripts.ts Nodes, every ped - round C4RULES2, every mode; round T4PEDS, those handed to THPS4's generic ped
+// too). In the career
 // they are made as the career's scripted peds under their own names, so the career's copy replaces the level's
 // (PortedCareer_AddNodes: a career node of a level node's name takes its place), and their scripts are translated
 // again for the career (its goal commands, streams and speech boxes - the free-skate translation leaves those out):
@@ -1128,8 +1109,8 @@ export function droppedLevelScripts(
 // (runsOwn); College's intro photographer was the career's by name (CAREER_ONLY_PEDS). THPS4's animals are peds like
 // any other here (merge onto v1.34.0: they ran their own scripts in free skate since round C4ANIMALS, but were left out
 // of the career's copies by their names' "anl_" prefix - Zoo's elephants kept the free-skate translation in the career).
-// `genericAi`: the scripts handing their ped to THPS4's generic ped AI (thps4_walkers.genericAiScripts) - a walker
-// thps4_walkers made runs THUG2's ped AI under THPS4's trigger script's name.
+// `genericAi`: the scripts handing their ped to THPS4's generic ped (thps4_ped_scripts.genericAiScripts): it runs the
+// level's translation of THPS4's generic ped in every mode (round T4PEDS; before, THUG2's ped AI stood in for it).
 export function ownScriptPeds(
     converted: readonly Struct[],
     array: readonly qb.QbValue[],
@@ -1268,7 +1249,8 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     ];
     sources.push(...modelSources);
     for (const s of sources) for (const [k, v] of s.names) if (!names.has(k)) names.set(k, v);
-    const map = renames(sources, names, goalsValue.value, goalsScript, input.taken);
+    const pedFiles = pedScripts.pedFiles(sources); // (round T4PEDS)
+    const map = renames(sources, names, goalsValue.value, goalsScript, input.taken, pedFiles);
     // (round SPECIALTRICK: THPS4's trick structures. Round CAREERMOVES: none renamed - the career's trick set, THPS4's
     // tricks under their own names, is in use while the career runs (the pipeline's career_tricks.ts), so a goal's
     // trick is THPS4's by its name, given or looked up in the key map)
@@ -1336,9 +1318,9 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     const sourceIndex = new Map<number, number>(); // name -> index in THPS4's array
     // (round C4RULES: and the files defining a script the level's nodes name - thps4_scripts.nodeScriptFiles)
     const nodeFiles = thps4Scripts.nodeScriptFiles(sources, array);
-    // (round C4RULES2: a ped runs his own trigger script unless it hands him to THPS4's generic ped AI)
-    made.genericAi = thps4Walkers.genericAiScripts(sources);
-    const ambient = ownScriptPeds(input.converted, array, names, made.genericAi);
+    // (round C4RULES2: a ped runs his own trigger script; round T4PEDS: one handing him to THPS4's generic ped runs the
+    // level's copy - ownScriptPeds)
+    const ambient = ownScriptPeds(input.converted, array, names, pedScripts.genericAiScripts(sources, map));
     if (ambient.size) report.push(`the level's peds running THPS4's own scripts, the career's copies: ${ambient.size}`);
     for (const [name, i] of byName) {
         // (the level's peds running THPS4 scripts of their own: the career's copies in their place - ownScriptPeds)
@@ -1370,7 +1352,8 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         label === vehicleModels.MODEL_SCRIPTS ||
         CAREER_FILE.test(label) ||
         thps4Scripts.SOURCES.includes(label) ||
-        nodeFiles.has(label);
+        nodeFiles.has(label) ||
+        pedFiles.has(label); // (round T4PEDS: THPS4's generic ped's files, renamed - thps4_ped_scripts.ts)
     const nodeNames = new Set([...levelNames, ...candidates.keys()]);
     // the goal wrappers (a goal file's script calling GoalManager_CreateGoalName goal_type=... and GoalManager_AddGoal:
     // thps4_AddGoal_*, and - round T4MINI - thps4_AddMinigame_* / thps4_AddBettingGuy) and their goal types; the
