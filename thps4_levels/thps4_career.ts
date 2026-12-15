@@ -15,8 +15,8 @@
 //   <level>_career_nodes    the THPS4 nodes those goals use that the free-skate level leaves out (pros and goal peds,
 //                           pick-ups, goal waypoints, set pieces), appended to the level's node array by the engine
 //                           (PortedCareer_AddNodes) - their Links as node names.
-// What isn't ported (minigames, betting, the tour, pro challenges, the shop cash is spent in) is left out by rule and
-// listed in the career's left_out.
+// What isn't ported (the tour) is left out by rule and listed in the career's left_out. (Round T4MINI: the minigames and
+// their bets are ported - thps4_minigames.ts.)
 
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -35,6 +35,7 @@ import { fixGlyphs } from "./thps4_glyphs.ts";
 import * as thps4GoalCast from "./thps4_goal_cast.ts";
 import * as goalTricks from "./thps4_goal_tricks.ts";
 import * as thps4Handoff from "./thps4_handoff.ts";
+import * as thps4Minigames from "./thps4_minigames.ts";
 import * as thps4Pause from "./thps4_pause.ts";
 import * as thps4Pictures from "./thps4_pictures.ts";
 import * as thps4Points from "./thps4_points.ts";
@@ -59,15 +60,18 @@ export const GOAL_FILE = /^goal_.*\.qb$/i;
 // animation lists (street_pro_anims_wait, generic_pro_turn_anims...). THUG2 has scripts and lists of the same names
 // playing THUG2's animations (its Tony_goal_wait: Ped_CopClipboard1-4), which THPS4's people haven't - an animation
 // their set hasn't plays `default`, THPS4's bind pose: College's Tony Hawk stood in a T-pose (round C4ANIM).
-export const CAREER_FILE = /^(goal_.*|pro_anims)\.qb$/i;
+// (round T4MINI: and THPS4's minigame files - the minigames' GenericParams and scripts the goal files' AddMinigame_*
+// wrappers register them with, minigame_utilities' shared ones - and betting_guy.qb, the betting guy's that
+// goal_utilities' AddBettingGuy names: the goal system's files, as the goal files)
+export const CAREER_FILE = /^(goal_.*|minigame_.*|betting_guy|pro_anims)\.qb$/i;
 const PRO_ANIMS = "pro_anims.qb";
+const ADD_GOAL = checksum("GoalManager_AddGoal");
 // THPS4 goal kinds this port leaves out: the wrappers' calls are dropped from the level's goals script (each in the
 // career's left_out with its reason).
+// (round T4MINI: the minigames and betting are ported - thps4_minigames.ts; they were left out here as "THUG2 has no bet /
+// minigame commands", 18 minigames in 6 levels. THPS4's betting guy and map guy, also listed, are never registered:
+// no level calls AddBettingGuy or AddMapGuy)
 export const LEFT_OUT_GOALS: readonly { pattern: RegExp; reason: string }[] = [
-    {
-        pattern: /(^|_)AddMinigame_|^AddBettingGuy|^Add_?MapGuy/i,
-        reason: "minigames and betting: THUG2 has no bet / minigame commands (StartBetAttempt, AddMinigameTime...)",
-    },
     { pattern: /^AddGoal_Tour/i, reason: "the tour: THUG2 has no tour goal" },
 ];
 // The ped animation commands the career keeps where the animations are the running object's (animRewrites).
@@ -214,12 +218,21 @@ export const LOCAL_COMMANDS: ReadonlyMap<number, number> = new Map([
     ...thps4Cash.COMMAND_EDITS,
     // (round GOALTRICKS 2: THPS4's picture commands the engine's - thps4_pictures.ts)
     ...thps4Pictures.COMMAND_EDITS,
+    // (round T4MINI: THPS4's minigame and betting commands the engine's - thps4_minigames.ts)
+    ...thps4Minigames.COMMAND_EDITS,
 ]);
+// Where a command is called: a statement's start, or a condition's (after if / elseif / while's `if`, NOT, AND, OR)
+// - round T4MINI: THPS4's minigame record and bet tests are conditions (`if GoalManager_CheckMinigameRecord ...`).
+const CONDITION_STARTS: ReadonlySet<number> = new Set([0x25, 0x27, 0x39, 0x32, 0x33]);
 export function callLocalCommands(body: scriptPort.Tok[]): number {
     let changed = 0;
     for (let k = 0; k < body.length; k++) {
         const tok = body[k]!;
-        if (tok.t !== 0x16 || (k > 0 && !scriptPort.EOL.includes(body[k - 1]!.t))) continue;
+        if (
+            tok.t !== 0x16 ||
+            (k > 0 && !scriptPort.EOL.includes(body[k - 1]!.t) && !CONDITION_STARTS.has(body[k - 1]!.t))
+        )
+            continue;
         const to = LOCAL_COMMANDS.get(tok.name()!);
         if (to === undefined) continue;
         body[k] = new scriptPort.Tok(0x16, Buffer.from(Uint32Array.of(to).buffer), tok.i);
@@ -1306,13 +1319,20 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         thps4Scripts.SOURCES.includes(label) ||
         nodeFiles.has(label);
     const nodeNames = new Set([...levelNames, ...candidates.keys()]);
-    // the goal wrappers (a goal file's thps4_AddGoal_* calling GoalManager_CreateGoalName) and their goal types
+    // the goal wrappers (a goal file's script calling GoalManager_CreateGoalName goal_type=... and GoalManager_AddGoal:
+    // thps4_AddGoal_*, and - round T4MINI - thps4_AddMinigame_* / thps4_AddBettingGuy) and their goal types; the
+    // minigames' (their GenericParams carry `minigame`: thps4_minigames.ts) apart - registered, not counted as goals
     const wrapperTypes = new Map<number, string>();
+    const minigameWrappers = new Set<number>();
+    const goalGlobals = new Map<number, qb.QbValue>();
+    for (const s of sources) if (CAREER_FILE.test(s.label)) for (const [k, v] of s.globals) goalGlobals.set(k, v);
     for (const s of sources) {
         if (!GOAL_FILE.test(s.label)) continue;
         for (const [name, body] of s.scripts) {
             const type = wrapperGoalType(body);
-            if (type !== null && /^thps4_AddGoal_/i.test(names.get(name) ?? "")) wrapperTypes.set(name, type);
+            if (type === null || !body.some((t) => t.name() === ADD_GOAL)) continue;
+            wrapperTypes.set(name, type);
+            if (thps4Minigames.isMinigameWrapper(body, goalGlobals)) minigameWrappers.add(name);
         }
     }
     const rewrites = careerRewrites(
@@ -1353,6 +1373,10 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     for (const s of sources)
         if (s.label === PRO_ANIMS) for (const name of s.scripts.keys()) runners.set(name, scriptPort.PED);
     for (const s of sources) for (const body of s.scripts.values()) callLocalCommands(body);
+    // (round T4MINI: THPS4's RunObjectMemberFunction as THUG2's object call - thps4_minigames.ts)
+    let memberCalls = 0;
+    for (const s of sources) for (const body of s.scripts.values()) memberCalls += thps4Minigames.memberCalls(body);
+    if (memberCalls) report.push(`RunObjectMemberFunction as object calls: ${memberCalls}`);
     // (round C4GOALS: the models the scripts name by string - the goal arrows - THPS4's own: thps4_career_models.ts)
     const careerModels = thps4CareerModels.careerModelStrings(
         sources.flatMap((s) => [...s.scripts.values()]),
@@ -1470,6 +1494,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     for (const name of thps4Cash.PROVIDED) provided.add(name);
     for (const name of thps4Points.PROVIDED) provided.add(name);
     for (const name of thps4Pictures.PROVIDED) provided.add(name);
+    for (const name of thps4Minigames.PROVIDED) provided.add(name);
     const thug2 = port.thug2;
     let translator: scriptPort.Translator | null = null;
     let out = new Map<number, Buffer>();
@@ -1477,7 +1502,12 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         [checksum(goalsScript), scriptPort.NONE],
         ...[...geoTriggers].map((s): [number, scriptPort.Context] => [s, scriptPort.SKATER]),
     ];
-    const rootSet = new Set<number>([checksum(goalsScript), ...geoTriggers]);
+    // (round T4MINI: the scripts THPS4's engine starts for the level's minigames, when it has any)
+    if ((bodies.get(checksum(goalsScript)) ?? []).some((t) => t.t === 0x16 && minigameWrappers.has(t.name()!))) {
+        for (const script of thps4Minigames.ENGINE_SCRIPTS)
+            if (bodies.has(script)) roots.push([script, scriptPort.NONE]);
+    }
+    const rootSet = new Set<number>(roots.map(([r]) => r));
     // (the career's own peds' trigger scripts too - College's intro: no goal names them, and the scripts and globals
     // they name - the intro's speech box script, its text - are brought by the rounds below; the scripts they call run
     // on the ped too: `runners` gives the rounds' roots of them his context, not none - SCH_Ped_ExplainsGoals' path,
@@ -1995,7 +2025,15 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     // own wrappers (Alcatraz: alc_goals -> Alc_AddGoal_HighScore -> AddGoal_HighScore, Alc_scripts.qb): the scripts it
     // calls are followed, depth first in statement order (goalWrapperCalls).
     // (round PROGOALS: and each goal's tier - the flags its call passes, callTier)
-    const calls = goalWrapperCallFlags(checksum(goalsScript), out, wrapperTypes);
+    // (round T4MINI: the minigames apart - THPS4's TOTAL GOALS counts the goal points its goals' wins give, and a
+    // minigame never wins)
+    const minigameTypes = new Map([...minigameWrappers].map((w) => [w, wrapperTypes.get(w)!]));
+    const goalTypes = new Map([...wrapperTypes].filter(([w]) => !minigameWrappers.has(w)));
+    const minigames = goalWrapperCalls(checksum(goalsScript), out, minigameTypes).map(
+        (type) => `${level}_goal_${type.toLowerCase()}`,
+    );
+    if (minigames.length) report.push(`minigames: ${minigames.join(", ")}`);
+    const calls = goalWrapperCallFlags(checksum(goalsScript), out, goalTypes);
     const goals = calls.map((c) => `${level}_goal_${c.type.toLowerCase()}`);
     const tierGoals: string[][] = GOAL_TIERS.map(() => []);
     calls.forEach((c, k) => {
