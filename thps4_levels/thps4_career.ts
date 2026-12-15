@@ -148,29 +148,21 @@ export const careerMode: Rewrite = (toks) =>
 // of the skater -, DropIn...), any other target THPS4's own state brought along (core script_port skaterGotoRewrite -
 // round LEFTOUT34B; left out before); a goal wrapper's call without unlimited_time given
 // show_goal_timer (round PROGOALS: a pro challenge's call is kept - it was left out before).
-// A MakeSkaterGoto to a THPS4 skater script the career brings under its prefix (`renamed`: THPS4's name -> the career's)
-// whose name THUG2's skater has goes to THUG2's: the same state of the same skater (round C4RULES: a rule - it was a
-// list of one name, Skater_GoalInit).
+// A MakeSkaterGoto to a THPS4 skater script the career brings under its prefix goes to THPS4's own (port decision
+// D-110, round PHYS22): the skater state THPS4 ran. Rounds C4GOALUI / C4RULES had sent such a goto to THUG2's script of
+// the same name when THUG2 had one (`MakeSkaterGoto Skater_GoalInit`: THUG2's Skater_GoalInit, with its Walk and net
+// branches and without THPS4's SetSkaterCamLerpReductionTimer time=0) - a substitution, undone. The career's prefixed
+// name is a script the career brings, so the goto is kept (it was left out before round C4GOALUI only because the
+// prefixed name wasn't looked for).
 // (round C4RULES2: the free-skate port's rule - thps4_scripts.ts skaterGotoRewrite: a holding state left out of a
 // restart's trigger script; `holds` / `restarts` / `current` as there)
 export function careerRewrites(
-    thug2Scripts: ReadonlySet<number>,
     wrappers: Iterable<number>,
-    renamed: ReadonlyMap<number, number> = new Map(),
     holds: ReadonlySet<number> = new Set(),
     restarts: ReadonlySet<number> = new Set(),
     current: () => number | null = () => null,
 ): Map<number, Rewrite> {
-    // (round C4GOALUI: THPS4's pro_anims.qb brings its own Skater_GoalInit - the skater's hold while a goal's intro plays -
-    // under the career's prefix, so `MakeSkaterGoto Skater_GoalInit` named a script THUG2 hasn't under that name and was
-    // left out: the skater stood free through every goal's dialog, walking about. THUG2's Skater_GoalInit is the same
-    // state - it plays the same idle, with the pad off - so the goto goes to it)
-    const own = new Map<number, number>();
-    for (const [from, to] of renamed) if (from !== to && thug2Scripts.has(from)) own.set(to, from);
-    const goto = thps4Scripts.skaterGotoRewrite(holds, restarts, current, (state) => {
-        const mine = own.get(state);
-        return mine !== undefined && thug2Scripts.has(mine) ? mine : state;
-    });
+    const goto = thps4Scripts.skaterGotoRewrite(holds, restarts, current);
     // (the goal's clock: THPS4's engine shows the time left of the first active goal with a time limit - every goal
     // without unlimited_time -, THUG2's only of one with show_goal_timer (GoalManager::update_time_display, the
     // Objective's shows_clock); THPS4's goals have none, so the clock never showed in the ported career. Given here,
@@ -288,13 +280,18 @@ export const anyRunner = thps4Scripts.anyRunner;
 // pick-ups: goal_utilities.qb GenericProSuccess, goal_skate_letters.qb bounce_skate_letter; their Obj_* members) - or the
 // skater - `SpawnSkaterScript <script>` (round C4COMBO: the letters' GotLetter2, whose IsInBail / OnGround are the
 // skater's; translated as no object's they were never true) - by the script's first unnamed name. A script handed to
-// both a screen element and another counts as the screen element's.
+// both a screen element and another counts as the screen element's. (round PHYS22) `MakeSkaterGoto` / `MakeSkaterGosub
+// <script>` hand it to the skater too - THPS4's Skater_GoalInit, which goal_play_cam_anim sends the skater to (port
+// decision D-110), lives among the pros' scripts in pro_anims.qb; translated as a ped's, its skater commands were left
+// out (NotInBail, StopBalanceTrick, ClearTrickQueue, SetRollingFriction, DisablePlayerInput...).
 export function runnerContexts(bodies: Iterable<readonly scriptPort.Tok[]>): Map<number, scriptPort.Context> {
     const style = checksum("style");
     const commands = new Map<number, scriptPort.Context>([
         [checksum("RunScriptOnScreenElement"), SCREEN_ELEMENT],
         [checksum("RunScriptOnObject"), scriptPort.OBJECT],
         [checksum("SpawnSkaterScript"), scriptPort.SKATER],
+        [checksum("MakeSkaterGoto"), scriptPort.SKATER],
+        [checksum("MakeSkaterGosub"), scriptPort.SKATER],
     ]);
     const out = new Map<number, scriptPort.Context>();
     const put = (name: number, context: scriptPort.Context): void => {
@@ -1389,9 +1386,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         }
     }
     const rewrites = careerRewrites(
-        port.thug2.scripts,
         wrapperTypes.keys(),
-        map,
         thps4Scripts.holdingStates(port.sources),
         thps4Scripts.restartScripts(array, names),
         () => translator?.translating ?? null,
@@ -1422,9 +1417,11 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         rewrites.set(k, v);
     const runners = runnerContexts(sources.flatMap((s) => [...s.scripts.values()]));
     // (round C4ANIM: THPS4's pro animation scripts - pro_anims.qb's - run on the goals' pros, peds: their animations,
-    // turns and jumps kept - as objects' they were left out, and the pros stood still)
+    // turns and jumps kept - as objects' they were left out, and the pros stood still) - those no statement hands to
+    // someone else (round PHYS22: Skater_GoalInit is the skater's)
     for (const s of sources)
-        if (s.label === PRO_ANIMS) for (const name of s.scripts.keys()) runners.set(name, scriptPort.PED);
+        if (s.label === PRO_ANIMS)
+            for (const name of s.scripts.keys()) if (!runners.has(name)) runners.set(name, scriptPort.PED);
     for (const s of sources) for (const body of s.scripts.values()) callLocalCommands(body);
     // (round T4MINI: THPS4's RunObjectMemberFunction as THUG2's object call - thps4_minigames.ts)
     let memberCalls = 0;

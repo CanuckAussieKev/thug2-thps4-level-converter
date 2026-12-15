@@ -7,13 +7,13 @@ import { checksum, type Name, Struct } from "thug2-level-converter-core/level_po
 import { NEVER, nameTok, Source, Tok } from "thug2-level-converter-core/level_port/script_port.ts";
 import type { Thps4LevelInfo } from "./thps4_career.ts";
 import {
+    DISABLE_INPUT,
     editGoalUtilities,
     GET_FLAG,
     GET_GOAL_TOTAL,
     goalTotalEdits,
     HUD_SCRIPTS,
     levelTable,
-    MENU_LOCK_ONLY,
     NEW_LEVEL_ACCEPT,
     OWN_TABLE,
     openFlag,
@@ -114,10 +114,10 @@ test("goal_utilities' edits: the level table, global flags, IsDemo, the pro chal
     assert.equal(again.scripts.get(1)![0]!.name(), checksum("level_select_menu_level_info"));
 });
 
-test("TemporarilyDisableInput keeps its menu lock and loses the skater's pad statements (round C4GOALUI)", () => {
+test("TemporarilyDisableInput is translated whole: the menu lock and the skater's pad (port decision D-109, round PHYS22)", () => {
     const source = new Source(Buffer.alloc(0), "goal_utilities.qb");
-    const script = checksum(MENU_LOCK_ONLY);
-    source.scripts.set(script, [
+    const script = checksum(DISABLE_INPUT);
+    const body = [
         nm("SetButtonEventMappings"),
         nm("block_menu_input"),
         eol(),
@@ -132,17 +132,12 @@ test("TemporarilyDisableInput keeps its menu lock and loses the skater's pad sta
         eol(),
         nm("EnablePlayerInput"),
         eol(),
-    ]);
-    editGoalUtilities(source, new Map([[script, MENU_LOCK_ONLY]]), null);
-    const left = source.scripts
-        .get(script)!
-        .filter((t) => t.t === 0x16)
-        .map((t) => t.name());
+    ];
+    source.scripts.set(script, [...body]);
+    editGoalUtilities(source, new Map([[script, DISABLE_INPUT]]), null);
     assert.deepEqual(
-        left,
-        ["SetButtonEventMappings", "block_menu_input", "wait", "SetButtonEventMappings", "unblock_menu_input"].map(
-            checksum,
-        ),
+        source.scripts.get(script)!.map((t) => t.name()),
+        body.map((t) => t.name()),
     );
 });
 

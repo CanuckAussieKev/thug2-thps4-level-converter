@@ -74,12 +74,12 @@ export const HUD_SCRIPTS: ReadonlyMap<string, readonly string[]> = new Map([
 ]);
 
 // THPS4's TemporarilyDisableInput (goal_utilities.qb) blocks the menus' input AND the skater's pad for `time`, then gives
-// both back. THUG2's (the script a goal's intro spawns the same way) blocks the menus only: the skater's pad is held by the
-// intro itself - Skater_GoalInit's DisablePlayerInput - until the intro's end gives it back. THPS4's gave it back 1.5 s
-// into the intro, in the middle of the goal's dialog, and THUG2's on-foot skater then walked about (round C4GOALUI):
-// the pad statements of THPS4's script are left out, the menu lock kept.
-export const MENU_LOCK_ONLY = "thps4_TemporarilyDisableInput";
-const PAD_COMMANDS: readonly number[] = ["DisablePlayerInput", "EnablePlayerInput", "GetSkaterId"].map(checksum);
+// both back: translated whole (port decision D-109, round PHYS22). Round C4GOALUI had left its pad statements out
+// (GetSkaterId, <ObjId>:DisablePlayerInput / EnablePlayerInput) because the pad came back 1.5 s into a goal's intro and
+// THUG2's skater then walked about; THPS4's own Skater_GoalInit (D-110) and the career's no-walking rule (D-83) are the
+// source's answer to that, and THPS4.exe ends a skippable intro only through the skater's pad
+// (cam_anim_skip_by_skater_input), which this script gives back.
+export const DISABLE_INPUT = "thps4_TemporarilyDisableInput";
 
 export function openFlag(level: string): string {
     return `ported_career_open_${level.toLowerCase()}`;
@@ -181,14 +181,6 @@ export function editGoalUtilities(
             names.set(checksum(to), to);
             body[k] = scriptPort.nameTok(checksum(to), tok.i);
             changed += 1;
-        }
-        if (text(script) === MENU_LOCK_ONLY) {
-            const kept = scriptPort
-                .statements(body)
-                .filter((st) => !st.some((t) => PAD_COMMANDS.includes(t.name() ?? -1)));
-            source.scripts.set(script, kept.flat());
-            changed += 1;
-            continue;
         }
         const hud = HUD_SCRIPTS.get(text(script));
         if (hud !== undefined) {

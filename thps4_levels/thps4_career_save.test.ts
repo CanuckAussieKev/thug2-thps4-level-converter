@@ -11,7 +11,7 @@ import { careerRewrites, PREFIX } from "./thps4_career.ts";
 const name = (text: string, i: number): Tok => new Tok(0x16, Buffer.from(Uint32Array.of(checksum(text)).buffer), i);
 
 test("careerRewrites: the save prompt and its wait are left out, other waits kept", () => {
-    const rewrites = careerRewrites(new Set(), []);
+    const rewrites = careerRewrites([]);
     const ask = rewrites.get(checksum(`${PREFIX}goal_want_to_save`));
     assert.ok(ask);
     assert.equal(ask([name(`${PREFIX}goal_want_to_save`, 0)]), null);
@@ -24,7 +24,7 @@ test("careerRewrites: the save prompt and its wait are left out, other waits kep
 
 test("careerRewrites (round C4ANIM): a goal wrapper's call shows the goal's clock unless unlimited_time", () => {
     const wrapper = checksum(`${PREFIX}AddGoal_HighScore`);
-    const call = careerRewrites(new Set(), [wrapper]).get(wrapper);
+    const call = careerRewrites([wrapper]).get(wrapper);
     assert.ok(call);
     const open = new Tok(0x03, Buffer.alloc(0), 1);
     const close = new Tok(0x04, Buffer.alloc(0), 3);
@@ -62,16 +62,12 @@ test("careerRewrites (round C4ANIM): a goal wrapper's call shows the goal's cloc
     assert.ok(call([name(`${PREFIX}AddGoal_HighScore`, 0), name("pro_specific_challenge", 1)]));
 });
 
-test("careerRewrites (round C4GOALUI, C4RULES): MakeSkaterGoto to a brought THPS4 skater script THUG2 has goes to THUG2's", () => {
-    const renamed = new Map([
-        [checksum("Skater_GoalInit"), checksum(`${PREFIX}Skater_GoalInit`)],
-        [checksum("Other"), checksum(`${PREFIX}Other`)],
-    ]);
-    const goto = careerRewrites(new Set([checksum("Skater_GoalInit")]), [], renamed).get(checksum("MakeSkaterGoto"))!;
-    const out = goto([name("MakeSkaterGoto", 0), name(`${PREFIX}Skater_GoalInit`, 1)])!;
-    assert.equal(out[1]!.name(), checksum("Skater_GoalInit"));
-    // (another brought script is kept - THPS4's own state brought along, round LEFTOUT34B; THUG2's own name is kept)
+test("careerRewrites (port decision D-110, round PHYS22): MakeSkaterGoto to a brought THPS4 skater script stays THPS4's own", () => {
+    const goto = careerRewrites([]).get(checksum("MakeSkaterGoto"))!;
+    const own = [name("MakeSkaterGoto", 0), name(`${PREFIX}Skater_GoalInit`, 1)];
+    assert.equal(goto(own), own);
     const other = [name("MakeSkaterGoto", 0), name(`${PREFIX}Other`, 1)];
     assert.equal(goto(other), other);
+    // (THUG2's own name, from a script that isn't the career's, is kept)
     assert.ok(goto([name("MakeSkaterGoto", 0), name("Skater_GoalInit", 1)]));
 });
