@@ -46,6 +46,7 @@ import { valueText } from "thug2-level-converter-core/lib/text.ts";
 import * as thugproKills from "thug2-thugpro-compat/thugpro_kills.ts";
 import { installPath } from "./install_path.ts";
 import type { Animal, Thps4Animals } from "./thps4_animals.ts";
+import * as thps4CareerModels from "./thps4_career_models.ts";
 import { fixGlyphs } from "./thps4_glyphs.ts";
 import { spawnOnObjects } from "./thps4_run_on_object.ts";
 import { startRunsWhereReset } from "./thps4_run_state.ts";
@@ -196,6 +197,41 @@ export const proximWatcher = (node: string): string => `thps4_proxim_${node}`;
 const fmtFeet = (feet: number): string => (Number.isInteger(feet) ? `${feet}.0` : `${feet}`);
 
 // A translated script (THUG2 code: script header, statements, end) with no statement left.
+// (round CAREERSHOP) The objects a script of THPS4's creates by name: every `create name=<x>` statement of the sources'
+// scripts (THPS4's tokens: the command's name at a line's start, then `name` `=` <x> on its line). THPS4's game - not only
+// the scripts a level's conversion brings - creates a level's objects: its boardshop (boardshop.qb
+// boardshop_create_main_menu) makes the skate shop's TRG_Deck_Main, MainTrucks and MainJets for the deck page. An object
+// one of them creates is no "made object nothing creates" (convert's second pass): another translation (the career's,
+// the front end's, make_menu_level's) brings the script that creates it.
+// A create that takes its name from a parameter (`create name=<box_id>`: secrets_menu.qb's van boxes, the name read from
+// its secret_types list) creates one of the names its file's data holds: every name of that file's globals counts.
+export function createdByName(sources: readonly scriptPort.Source[]): Set<number> {
+    const create = checksum("create");
+    const nameKey = checksum("name");
+    const out = new Set<number>();
+    for (const source of sources) {
+        let byParameter = false;
+        for (const toks of source.scripts.values()) {
+            let inCreate = false;
+            toks.forEach((tok, k) => {
+                if (tok.t === 0x01 || tok.t === 0x02) inCreate = false;
+                else if (tok.t === 0x16 && scriptPort.u32(tok.p) === create) {
+                    const before = toks[k - 1];
+                    inCreate = before === undefined || before.t === 0x01 || before.t === 0x02;
+                } else if (inCreate && tok.t === 0x07) {
+                    const key = toks[k - 1];
+                    const value = toks[k + 1];
+                    if (key?.t !== 0x16 || scriptPort.u32(key.p) !== nameKey) return;
+                    if (value?.t === 0x16) out.add(scriptPort.u32(value.p));
+                    else if (value?.t === 0x2d) byParameter = true; // (`<x>`: a local's value)
+                }
+            });
+        }
+        if (byParameter) for (const v of source.globals.values()) namesIn(v, out);
+    }
+    return out;
+}
+
 export function isEmptyScript(code: Uint8Array): boolean {
     let tokensLeft = 0;
     for (const [t] of scriptPort.plainTokens(code)) if (![0x01, 0x02, 0x23, 0x24].includes(t)) tokensLeft += 1;
@@ -600,13 +636,21 @@ export class Nodes {
                 if (!atStart) return this.leftOut("goal objects");
                 this.count("script objects (other types, created at the start)");
             } else this.count("script objects");
+            // (round CAREERSHOP: the object draws THPS4's own model wherever THPS4's install has its file - a Ghost draws
+            // its model in THPS4: the skate shop's decks TRG_Deck_01..10, TRG_Deck_Main that boardshop.qb hides and
+            // unhides. Converted as the career's pick-ups' (ownModel, thps4_career_models.ts) in every mode; "none" only
+            // for a model THPS4 hasn't (or a skin: modelLost in the report))
+            const m = node.get("model") ?? node.get("Model");
+            const own = typeof m === "string" && this.ownModel !== null ? this.ownModel(m) : null;
+            if (typeof m === "string" && own === null && m.replace(/\0+$/, "").toLowerCase() !== "none")
+                this.count("script objects whose THPS4 model doesn't convert (model none)");
             return this.made(
                 node,
                 [
                     ...this.base(node, "GameObject"),
                     [key(n, "Type"), key(n, "Ghost")],
                     [null, key(n, "NeverSuspend")],
-                    [key(n, "model"), "none"],
+                    [key(n, "model"), own ?? "none"],
                     [key(n, "lod_dist1"), 400],
                     [key(n, "lod_dist2"), 401],
                 ],
@@ -848,6 +892,7 @@ export interface ConvertResult {
     report: string;
     translator: DropRecordingTranslator;
     proxims: Proxim[]; // (the proximity watchers: node, THPS4 script, Links - for proxim_hide)
+    models: string[]; // (round CAREERSHOP) THPS4's model files the kept objects draw (vehicle_models' form)
 }
 
 // (round THPS4GOALS3) The free-skate translator, recording which scripts lost a statement (any reason the translator
@@ -941,6 +986,9 @@ export function convert(
     // (round C4RULES2: a ped runs its own trigger script unless it hands him to THPS4's generic ped AI)
     made.genericAi = thps4Walkers.genericAiScripts([...port.sources, ...levelSources]);
     useAnimals(made, options.animals);
+    // (round CAREERSHOP) the objects' own THPS4 models, as the career's (thps4_career.ts sets its own)
+    const ownModels = new thps4CareerModels.OwnModels(port.vehicles);
+    if (made.ownModel === null) made.ownModel = (m) => ownModels.path(m);
     const madeKept: Struct[] = [];
     for (const node of array) {
         const replaced = node instanceof Struct ? made.convert(node) : made.leftOut(null);
@@ -990,6 +1038,7 @@ export function convert(
     // goals' level objects...) are left out the second time - THUG2's script heap didn't hold College's node
     // array with all of them (the array came out null: a crash loading).
     let never = new Set<number>();
+    const gameCreated = createdByName(sources);
     let converted: Struct[] = [];
     let stats = new Map<string, number>();
     let kills = killsIn;
@@ -1105,6 +1154,7 @@ export function convert(
             if (
                 !atStart &&
                 !handed.has(k) &&
+                !gameCreated.has(k) && // (round CAREERSHOP: a THPS4 script of any file creates it by name)
                 !made.gameModeObjects.has(k) &&
                 !made.goalObjects.has(k) && // (TP-73: THUGPRO's goals create them - its pros, letters)
                 !translator.created.has(k) &&
@@ -1262,7 +1312,14 @@ export function convert(
 ${l}`,
             )
             .join("");
-    return { converted, kills, scripts: out, text, hasSetup: run.length > 0, report, translator, proxims };
+    // (round CAREERSHOP) the THPS4 models the kept objects draw (ownModels), for the converter to write
+    const nodeModels: string[] = [];
+    for (const n of converted) {
+        const m = n.get("model") ?? n.get("Model");
+        if (typeof m === "string") nodeModels.push(m);
+    }
+    const models = ownModels.files(nodeModels);
+    return { converted, kills, scripts: out, text, hasSetup: run.length > 0, report, translator, proxims, models };
 }
 
 // The names a value holds (a structure's, a list's), added to `out`.

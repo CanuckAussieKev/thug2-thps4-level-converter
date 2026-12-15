@@ -1178,6 +1178,21 @@ export function cmdConvert(args: Args): void {
                     )}`,
                 );
             }
+            // (round CAREERSHOP: the objects' own THPS4 models - thps4_scripts.ts ownModel - each once)
+            for (const file of result.models) {
+                if (modelsWritten.has(file.toLowerCase())) continue;
+                modelsWritten.add(file.toLowerCase());
+                report.push(
+                    `  object model ${vehicleModels_.writeModel(
+                        port.vehicles.model(file)!,
+                        file,
+                        out,
+                        args.ns,
+                        { faceFlags: collisionFlags, colFormat: collisionFormat(base) },
+                        modelScriptsOf(file),
+                    )}`,
+                );
+            }
             const goalOnly = [...plan.keys()].filter((v) => !kept.has(v));
             if (goalOnly.length) report.push(`  ${goalOnly.length} Vehicle(s) with a model left out with their nodes`);
         } else {
