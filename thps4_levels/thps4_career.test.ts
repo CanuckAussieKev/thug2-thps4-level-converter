@@ -28,6 +28,7 @@ import {
     SCREEN_ELEMENT,
     scriptRunners,
     skaterStateAnims,
+    startupFlags,
     TAKEN_SUFFIX,
     type Thps4LevelInfo,
     wrapperGoalType,
@@ -778,4 +779,29 @@ test("skaterStateAnims (round T4MINI2): the THPS4 clips the skater's scripts pla
     assert.equal(got.statements, 3);
     // (TakeShot's runner isn't known; the deactivate names the skater)
     assert.deepEqual(got.notSkater, [checksum("MG_TP_TakeShot")]);
+});
+
+// (round T3CHEATS4) The flags THPS4 sets at start-up: default_system_startup's SetGlobalFlag outside any if.
+test("startupFlags: default_system_startup's SetGlobalFlag outside an if", () => {
+    const n = (s: string): number[] => {
+        const v = checksum(s);
+        return [0x16, v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 24) & 0xff];
+    };
+    const set = (flag: string): number[] => [...n("SetGlobalFlag"), ...n("flag"), 0x07, ...n(flag), 0x01];
+    const bytes = Buffer.from([
+        0x23,
+        ...n("default_system_startup"),
+        0x01,
+        ...set("LEVEL_UNLOCKED_SCH"),
+        0x25,
+        ...n("IsDemo"),
+        0x01,
+        ...set("LEVEL_UNLOCKED_SF2"),
+        0x28,
+        0x01,
+        0x24,
+        0x01,
+        0x00,
+    ]);
+    assert.deepEqual([...startupFlags([{ data: bytes, label: "startup.qb" }])], [checksum("LEVEL_UNLOCKED_SCH")]);
 });

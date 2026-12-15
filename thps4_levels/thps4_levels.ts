@@ -1398,8 +1398,7 @@ export function cmdConvert(args: Args): void {
         text = lightText;
         if (lit) report.push(`  ${lit} object(s) given model lights (UseModelLights: their scripts set them)`);
         // (round NODROP: the streams free skate's scripts play - their stream commands are kept now - go into the stream
-        // pack with the career's)
-        for (const c of streamPack.streamsPlayed(brought.values())) careerStreams.add(c);
+        // pack with the career's: round T3CHEATS4 - read from every staged level .qb once the levels are written, below)
         // (and a stream component where their scripts play streams - the trams' Car_Generic01: nodes.supportStreams)
         // (PC-THPS4-13)
         const [streamText, streams] = portChange("support_streams", base)
@@ -1723,6 +1722,20 @@ export function cmdConvert(args: Args): void {
         if (netAnims !== null) entry.extranetanimsscript = netAnims; // (netAnimSets)
         manifest.levels.push(entry);
     });
+    // (round T3CHEATS4) each level's lock in THPS4's own level select (thps4_career.ts levelSelectLocks)
+    {
+        const files =
+            (careerFiles as ReturnType<typeof thps4Career.goalScriptFiles> | null) ??
+            thps4Career.goalScriptFiles(args.thps4);
+        const locks = thps4Career.levelSelectLocks(
+            files,
+            new Map(manifest.levels.map((e) => [`load_${String(e.folder).toLowerCase()}`, String(e.level)])),
+        );
+        for (const e of manifest.levels) {
+            const lock = locks.get(String(e.level));
+            if (lock !== undefined) e.source_lock = lock;
+        }
+    }
     portedLevels.writeManifest(path.join(out, portedLevels.MANIFEST), manifest);
     // (THPS4's people the levels use: models\THPS4_Peds, anims\THPS4, peds.json - thps4_peds.ts)
     if (peds !== null && peds.unusable === null) {
@@ -1734,6 +1747,11 @@ export function cmdConvert(args: Args): void {
     // THPS4's streams the career plays on its objects (College's intro: photoguy_sch_goal_intro) THUG2's pcm.wad
     // hasn't: <out>/streams/thps4/pcm.wad + pcm.dat (core stream_pack.ts), installed with the levels; the engine adds
     // the pack to the game's stream index. A partial convert keeps the pack's other streams.
+    // (round T3CHEATS4) THPS4's streams the levels' scripts play, read from every staged level's finished .qb files - their
+    // scripts, node arrays and structures, the career's .qb with them - so a stream named by a random's choices or given
+    // to a parameter is in the pack too (core streamsPlayed); a partial convert's other levels kept in the folder count
+    // as well. Before, only the scripts each level brought were read.
+    for (const c of streamPack.streamsPlayed(stagedLevelCode(out))) careerStreams.add(c);
     if (careerStreams.size || voiceStreams.size)
         report.push(writeStreams(args.thps4, args.thug2, out, careerStreams, voiceStreams));
     // (round T3GLASS) THPS4's sounds the scripts load: .snd files under sounds\thps4 (thps4_sounds.ts)
@@ -1832,6 +1850,27 @@ export function cmdConvert(args: Args): void {
     print(report.join("\n"));
     print(`wrote ${out} (${manifest.levels.length} levels)`);
     print(staging.installHint(out));
+}
+
+// Every staged level's .qb files (<out>\levels\<level>\*.qb), the levels and their files in name order.
+function stagedLevelCode(out: string): Buffer[] {
+    const levels = path.join(out, "levels");
+    if (!fs.existsSync(levels)) return [];
+    const sorted = (names: string[]): string[] => names.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    return sorted(
+        fs
+            .readdirSync(levels, { withFileTypes: true })
+            .filter((e) => e.isDirectory())
+            .map((e) => e.name),
+    ).flatMap((level) => {
+        const dir = path.join(levels, level);
+        return sorted(
+            fs
+                .readdirSync(dir, { withFileTypes: true })
+                .filter((e) => e.isFile() && !e.name.startsWith(".") && e.name.toLowerCase().endsWith(".qb"))
+                .map((e) => e.name),
+        ).map((f) => fs.readFileSync(path.join(dir, f)));
+    });
 }
 
 // (round C4MUSIC) `music`: only the soundtrack - the songs into an existing staging folder's streams\music and its

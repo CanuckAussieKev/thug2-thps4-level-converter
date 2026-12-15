@@ -21,6 +21,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { openFlag } from "thug2-level-converter-core/level_port/career_save.ts";
 import { recordDrop } from "thug2-level-converter-core/level_port/drop_audit.ts";
 import * as nodes from "thug2-level-converter-core/level_port/nodes.ts";
 import * as pathSpawns from "thug2-level-converter-core/level_port/path_spawns.ts";
@@ -2440,6 +2441,52 @@ export function levelInfo(files: readonly FileSource[]): Thps4LevelInfo[] {
     // (PreReq_flags name flags; each level's own flag says which level it is)
     const byFlag = new Map(out.map((l) => [l.flag.toLowerCase(), l.load]));
     for (const l of out) l.after = l.after.map((f) => byFlag.get(f.toLowerCase()) ?? f);
+    return out;
+}
+
+// (round T3CHEATS4) The flags THPS4 sets for every game at start-up: startup.qb default_system_startup's SetGlobalFlag
+// statements outside any `if` (LEVEL_UNLOCKED_SCH; those under `if IsTrue DEMO_BUILD` / `if NOT IsDemo` are the demo's
+// or the created park's), by checksum.
+const STARTUP = "startup.qb";
+const STARTUP_SCRIPT = "default_system_startup";
+export function startupFlags(files: readonly FileSource[]): Set<number> {
+    const out = new Set<number>();
+    const file = files.find((f) => f.label === STARTUP);
+    if (!file) return out;
+    const q = new qb.QbFile(file.data, file.label);
+    let depth = 0;
+    for (const statement of q.scripts.get(checksum(STARTUP_SCRIPT)) ?? []) {
+        const [first] = statement;
+        if (first === undefined) continue;
+        // (if / endif)
+        if (first[0] === 0x25 || first[0] === 0x47) depth++;
+        else if (first[0] === 0x28 || first[0] === 0x4a) depth--;
+        const name = (k: number): number | undefined =>
+            statement[k]?.[0] === 0x16 ? statement[k]![1].readUInt32LE(0) : undefined;
+        if (depth === 0 && statement.length === 4 && name(0) === checksum("SetGlobalFlag") && name(3) !== undefined)
+            out.add(name(3)!);
+    }
+    return out;
+}
+
+// (round T3CHEATS4) A level's lock in THPS4's own level select outside a career, for the manifest's `source_lock`
+// (thug2-content-pipeline level_select.ts; the engine's new_frontend_data.cpp with respect_locks=1): gamemenu.qb
+// level_select_menu_add_item lists every level_select_menu_level_info entry, open when its flag is set (GetGlobalFlag
+// flag=<flag>), else locked (not in a career: level_select_invalid_choice) - never hidden. A flag THPS4 sets at start-up
+// (startupFlags) is always set: no lock. Otherwise the flag is the career's - the ported career's open flag of the level
+// (core career_save.openFlag, as the save import maps LEVEL_UNLOCKED_<x> - thps4_save.ts). `levelOf`: a load script
+// (lower case) -> the converted level's name. By level name.
+export function levelSelectLocks(
+    files: readonly FileSource[],
+    levelOf: ReadonlyMap<string, string>,
+): Map<string, { career: string; flag: string }> {
+    const startup = startupFlags(files);
+    const out = new Map<string, { career: string; flag: string }>();
+    for (const info of levelInfo(files)) {
+        const name = levelOf.get(info.load);
+        if (name === undefined || info.flag === "" || startup.has(checksum(info.flag))) continue;
+        out.set(name, { career: "thps4", flag: openFlag(name) });
+    }
     return out;
 }
 
