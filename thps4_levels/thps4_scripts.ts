@@ -156,11 +156,8 @@ export const KEPT_IN = [
 // script: `<trigger_obj_id>:Obj_ClearExceptions` (goal_start) cleared its caller's and left the object's (a retried
 // combo goal lost at once to the letters' SkaterLanded exception, never cleared), and one in a script spawned on an
 // object set it on that script. Every THPS4 statement of them: 317 / 60 / 244 (21 / 22 / 20 on another object).
-export const OBJECT_EXCEPTION_RENAMES: Readonly<Record<string, string>> = {
-    Obj_SetException: "Obj_SetObjectException",
-    Obj_ClearException: "Obj_ClearObjectException",
-    Obj_ClearExceptions: "Obj_ClearObjectExceptions",
-};
+// The rule is core script_port's since round T4GOALS5 (OBJECT_EXCEPTION_RENAMES, TranslatorOptions.objectExceptions -
+// THPS3's too); every THPS4 translator sets objectExceptions.
 // (the rule and its parts are core script_port's since round LEFTOUT34B - THPS3's too)
 export const MOVES_ON = scriptPort.MOVES_ON;
 export const holdingStates = scriptPort.holdingStates;
@@ -1283,7 +1280,7 @@ export function convert(
                 objects,
                 full: true,
                 railTriggers: true, // (round T4GOALS: THPS4 rail nodes' TRIGGER_LAND_ON / _SKATE_ONTO / _SKATE_OFF - core RAIL_TRIGGER_ARRAYS)
-                renames: OBJECT_EXCEPTION_RENAMES, // (round T4GOALS3)
+                objectExceptions: true, // (round T4GOALS3: core OBJECT_EXCEPTION_RENAMES)
                 rewrites,
                 keptIn,
                 // (round NODROP: a game object's stream commands kept - nodes.supportStreams gives the objects that run them

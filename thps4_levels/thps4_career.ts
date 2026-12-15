@@ -1786,7 +1786,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
                 created: input.levelCreated,
                 full: true,
                 railTriggers: true, // (round T4GOALS: THPS4 rail nodes' TRIGGER_LAND_ON / _SKATE_ONTO / _SKATE_OFF - core RAIL_TRIGGER_ARRAYS)
-                renames: thps4Scripts.OBJECT_EXCEPTION_RENAMES, // (round T4GOALS3)
+                objectExceptions: true, // (round T4GOALS3: core OBJECT_EXCEPTION_RENAMES)
                 rewrites,
                 // (round T4MINI2: and the skater's own animation and friction commands - THPS4 runs PlayAnim /
                 // SetRollingFriction only on its skater: its minigame states (minigame_pong.qb Pong_OnGround's
@@ -2227,7 +2227,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
             objects: new Map([[checksum("Skater"), [scriptPort.SKATER, true]]]),
             full: true,
             railTriggers: true, // (round T4GOALS: THPS4 rail nodes' TRIGGER_LAND_ON / _SKATE_ONTO / _SKATE_OFF - core RAIL_TRIGGER_ARRAYS)
-            renames: thps4Scripts.OBJECT_EXCEPTION_RENAMES, // (round T4GOALS3)
+            objectExceptions: true, // (round T4GOALS3: core OBJECT_EXCEPTION_RENAMES)
             keptIn: [...KEPT_IN, ...thps4Rides.RIDE_KEPT_IN],
             provided: called,
             auditPart: "career tricks",

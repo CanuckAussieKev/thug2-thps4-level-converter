@@ -29,7 +29,6 @@ import * as nodes from "thug2-level-converter-core/level_port/nodes.ts";
 import type * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { checksum, Name, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
-import { OBJECT_EXCEPTION_RENAMES } from "./thps4_scripts.ts";
 
 export type Rewrite = (toks: scriptPort.Tok[]) => scriptPort.Tok[] | null;
 
@@ -199,7 +198,7 @@ export class Rides {
                 objects: new Map([[checksum("Skater"), [scriptPort.SKATER, true]]]),
                 full: true,
                 railTriggers: true, // (round T4GOALS: THPS4 rail nodes' TRIGGER_LAND_ON / _SKATE_ONTO / _SKATE_OFF - core RAIL_TRIGGER_ARRAYS)
-                renames: OBJECT_EXCEPTION_RENAMES, // (round T4GOALS3)
+                objectExceptions: true, // (round T4GOALS3: core OBJECT_EXCEPTION_RENAMES)
                 keptIn,
                 auditPart: "rides",
             });
