@@ -172,6 +172,7 @@ export class Rides {
         scripts: Map<number, Buffer>;
         leftOut: Map<string, number>;
         globals: ReadonlyMap<number, qb.QbValue>; // (the translator's: the globals the ride scripts may name - round BATCH6)
+        translator: scriptPort.Translator | null; // (its usedGlobals: THPS4's own copies of THUG2's names - round CAREERGLOBALS)
     } {
         let ns = "";
         if (this.any) {
@@ -181,6 +182,7 @@ export class Rides {
         const scripts = new Map<number, Buffer>();
         let leftOut = new Map<string, number>();
         let globals: ReadonlyMap<number, qb.QbValue> = new Map();
+        let used: scriptPort.Translator | null = null;
         if (this.cart !== undefined && this.states.size) {
             const text = (n: number): string => names.get(n) ?? this.cart!.names.get(n) ?? `#${n.toString(16)}`;
             const map = new Map<number, number>();
@@ -192,6 +194,7 @@ export class Rides {
             for (const [k, v] of this.cart.names) if (!names.has(k)) names.set(k, v);
             const source = renamed(this.cart, map);
             const translator = new scriptPort.Translator([source], thug2, () => true, [], [], names, {
+                scopeGlobals: "thps4", // (round CAREERGLOBALS)
                 objects: new Map([[checksum("Skater"), [scriptPort.SKATER, true]]]),
                 full: true,
                 keptIn,
@@ -201,8 +204,9 @@ export class Rides {
                 scripts.set(k, v);
             leftOut = translator.leftOut;
             globals = translator.globals;
+            used = translator;
         }
-        return { ns, scripts, leftOut, globals };
+        return { ns, scripts, leftOut, globals, translator: used };
     }
 }
 

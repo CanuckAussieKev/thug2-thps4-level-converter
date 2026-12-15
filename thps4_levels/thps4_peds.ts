@@ -142,7 +142,7 @@ export function convertModel(files: ModelFiles, mesh: string, bones = BONES): Co
     const skin = thug2Scene.writeScene(toThug2Skin(scene, mesh, bones));
     thug2Scene.readScene(skin, mesh);
     const textures = tex.readTex(fs.readFileSync(files.tex), files.tex);
-    tex.depalettise(textures);
+    thps4.toThug2Textures(textures);
     tex.checkLoadable(textures, mesh);
     return { skin, tex: tex.writeTex(textures), cas: files.cas === null ? null : fs.readFileSync(files.cas) };
 }

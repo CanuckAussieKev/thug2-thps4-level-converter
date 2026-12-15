@@ -432,7 +432,7 @@ export function writeModel(
     let data = thug2Scene.writeScene(scene);
     thug2Scene.readScene(data, stem);
     fs.writeFileSync(path.join(dir, `${stem}.mdl.xbx`), data);
-    tex.depalettise(model.textures);
+    thps4.toThug2Textures(model.textures);
     tex.checkLoadable(model.textures, stem);
     data = tex.writeTex(model.textures);
     tex.readTex(data, stem);
