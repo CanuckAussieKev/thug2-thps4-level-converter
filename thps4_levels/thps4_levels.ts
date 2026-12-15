@@ -1178,6 +1178,21 @@ export function cmdConvert(args: Args): void {
                     )}`,
                 );
             }
+            // (round CAREERSHOP: the objects' own THPS4 models - thps4_scripts.ts ownModel - each once)
+            for (const file of result.models) {
+                if (modelsWritten.has(file.toLowerCase())) continue;
+                modelsWritten.add(file.toLowerCase());
+                report.push(
+                    `  object model ${vehicleModels_.writeModel(
+                        port.vehicles.model(file)!,
+                        file,
+                        out,
+                        args.ns,
+                        { faceFlags: collisionFlags, colFormat: collisionFormat(base) },
+                        modelScriptsOf(file),
+                    )}`,
+                );
+            }
             const goalOnly = [...plan.keys()].filter((v) => !kept.has(v));
             if (goalOnly.length) report.push(`  ${goalOnly.length} Vehicle(s) with a model left out with their nodes`);
         } else {
@@ -1313,6 +1328,7 @@ export function cmdConvert(args: Args): void {
         }
         // (the career's peds' animation sets too: only the level's load_level_anims loads them)
         if (own !== null && port !== null && !args.noCareer) thps4Peds.arrayNeeds(peds!, array, base, own);
+        if (own !== null) thps4Peds.skinnedObjectNeeds(array, own); // (round CAREERSHOP2: the skinned objects' sets)
         const rigs = pedRigs.fixPedRigs(
             [...converted, ...moving],
             names,

@@ -42,10 +42,11 @@ import * as scriptPort from "thug2-level-converter-core/level_port/script_port.t
 import { resolveInstall } from "thug2-level-converter-core/lib/install.ts";
 import { truthy } from "thug2-level-converter-core/lib/json.ts";
 import { Float, parseIntStrict } from "thug2-level-converter-core/lib/numbers.ts";
-import { valueText } from "thug2-level-converter-core/lib/text.ts";
+import { decodeLatin1, valueText } from "thug2-level-converter-core/lib/text.ts";
 import * as thugproKills from "thug2-thugpro-compat/thugpro_kills.ts";
 import { installPath } from "./install_path.ts";
 import type { Animal, Thps4Animals } from "./thps4_animals.ts";
+import * as thps4CareerModels from "./thps4_career_models.ts";
 import { fixGlyphs } from "./thps4_glyphs.ts";
 import { spawnOnObjects } from "./thps4_run_on_object.ts";
 import { startRunsWhereReset } from "./thps4_run_state.ts";
@@ -196,6 +197,132 @@ export const proximWatcher = (node: string): string => `thps4_proxim_${node}`;
 const fmtFeet = (feet: number): string => (Number.isInteger(feet) ? `${feet}.0` : `${feet}`);
 
 // A translated script (THUG2 code: script header, statements, end) with no statement left.
+// (round CAREERSHOP) The objects a script of THPS4's creates: every `create name=<x>` and `create prefix=<x>` statement
+// of the sources' scripts (THPS4's tokens: the command's name at a line's start, then `name` / `prefix` `=` <x> on its
+// line). THPS4's game - not only the scripts a level's conversion brings - creates a level's objects: its boardshop
+// (boardshop.qb boardshop_create_main_menu) makes the skate shop's TRG_Deck_Main, MainTrucks and MainJets for the deck
+// page. An object one of them creates is no "made object nothing creates" (convert's second pass): another translation
+// (the career's, the front end's, make_menu_level's) brings the script that creates it.
+// (round CAREERSHOP2) A create whose name or prefix is a parameter (`create name=<box_id>`: secrets_menu.qb's van boxes,
+// from its secret_types list's box_id; goal_utilities.qb `create name=<trigger_obj_id>`, `create prefix=<geo_prefix>`:
+// a goal's pro and its objects, from the goal's parameters) creates what the sources give that parameter: every value
+// of an entry of that name in their scripts' statements and their globals (a name for name=, a string for prefix=) -
+// and a prefix made from one by FormatText (goal_utilities.qb `FormatText TextName=geo_trigger_prefix "TRG_%p"
+// p=<geo_prefix>`: its TRG_ objects). A prefix creates every node whose name starts with it (THPS4's Create prefix=,
+// case aside, as script_port's createdPrefixes).
+export interface GameCreated {
+    names: Set<number>;
+    prefixes: Set<string>; // (lower case)
+}
+export function createdByName(sources: readonly scriptPort.Source[]): GameCreated {
+    const create = checksum("create");
+    const nameKey = checksum("name");
+    const prefixKey = checksum("prefix");
+    const formatText = checksum("FormatText");
+    const textName = checksum("TextName");
+    const out: GameCreated = { names: new Set(), prefixes: new Set() };
+    const nameParams = new Set<number>();
+    const prefixParams = new Set<number>();
+    const text = (tok: scriptPort.Tok): string => decodeLatin1(qb.rstripNul(tok.p));
+    const lines = (toks: readonly scriptPort.Tok[]): scriptPort.Tok[][] => {
+        const all: scriptPort.Tok[][] = [];
+        let line: scriptPort.Tok[] = [];
+        for (const tok of toks) {
+            if (tok.t === 0x01 || tok.t === 0x02) {
+                if (line.length) all.push(line);
+                line = [];
+            } else line.push(tok);
+        }
+        if (line.length) all.push(line);
+        return all;
+    };
+    // a local's name at line[at] (`<x>`: the 0x2D token, then the name)
+    const localName = (line: readonly scriptPort.Tok[], at: number): number | null => {
+        const next = line[at + 1];
+        return line[at]?.t === 0x2d && next?.t === 0x16 && next.p.length >= 4 ? scriptPort.u32(next.p) : null;
+    };
+    const isName = (tok: scriptPort.Tok | undefined, value: number): boolean =>
+        tok?.t === 0x16 && tok.p.length >= 4 && scriptPort.u32(tok.p) === value;
+    const scriptLines = sources.flatMap((source) => [...source.scripts.values()].flatMap(lines));
+    for (const line of scriptLines) {
+        if (!isName(line[0], create)) continue;
+        for (let k = 1; k + 1 < line.length; k++) {
+            if (line[k]!.t !== 0x07) continue;
+            const key = line[k - 1];
+            const value = line[k + 1]!;
+            const param = localName(line, k + 1); // (`<x>`)
+            if (isName(key, nameKey)) {
+                if (value.t === 0x16) out.names.add(scriptPort.u32(value.p));
+                else if (param !== null) nameParams.add(param);
+            } else if (isName(key, prefixKey)) {
+                if (value.t === 0x1b || value.t === 0x1c) out.prefixes.add(text(value).toLowerCase());
+                else if (param !== null) prefixParams.add(param);
+            }
+        }
+    }
+    // the parameters' values: `<param> = <value>` in a statement, an entry of a global's structures
+    const values = new Map<number, qb.QbValue[]>();
+    const add = (k: number, v: qb.QbValue): void => {
+        const list = values.get(k) ?? [];
+        list.push(v);
+        values.set(k, list);
+    };
+    const formats: [number, string, number[]][] = []; // [TextName, format, the parameters it reads]
+    for (const line of scriptLines) {
+        for (let k = 1; k + 1 < line.length; k++) {
+            const key = line[k - 1]!;
+            const value = line[k + 1]!;
+            if (line[k]!.t !== 0x07 || key.t !== 0x16 || key.p.length < 4) continue;
+            if (value.t === 0x16 && value.p.length >= 4) add(scriptPort.u32(key.p), new Name(scriptPort.u32(value.p)));
+            else if (value.t === 0x1b || value.t === 0x1c) add(scriptPort.u32(key.p), text(value));
+        }
+        if (isName(line[0], formatText)) {
+            const at = line.findIndex((t, k) => isName(t, textName) && line[k + 1]?.t === 0x07);
+            const format = line.find((t) => t.t === 0x1b || t.t === 0x1c);
+            if (at < 0 || format === undefined || line[at + 2]?.t !== 0x16) continue;
+            const reads: number[] = [];
+            for (let k = 1; k + 1 < line.length; k++) {
+                const local = line[k]!.t === 0x07 ? localName(line, k + 1) : null;
+                if (local !== null) reads.push(local);
+            }
+            formats.push([scriptPort.u32(line[at + 2]!.p), text(format), reads]);
+        }
+    }
+    const visit = (v: qb.QbValue): void => {
+        if (Array.isArray(v)) for (const x of v) visit(x);
+        else if (v instanceof Struct) {
+            for (const [k, x] of v.entries) {
+                if (k !== null) add(k.value, x);
+                visit(x);
+            }
+        }
+    };
+    for (const source of sources) for (const v of source.globals.values()) visit(v);
+    for (const p of nameParams) for (const v of values.get(p) ?? []) if (v instanceof Name) out.names.add(v.value);
+    const prefixesOf = (p: number): string[] =>
+        (values.get(p) ?? []).filter((v): v is string => typeof v === "string").map((v) => v.replace(/\0+$/, ""));
+    for (const p of prefixParams) {
+        for (const v of prefixesOf(p)) out.prefixes.add(v.toLowerCase());
+        // (a prefix FormatText made: its %x the values of the parameter it reads)
+        for (const [made, format, reads] of formats) {
+            if (made !== p) continue;
+            for (const r of reads) {
+                for (const v of prefixesOf(r)) out.prefixes.add(format.replace(/%[a-z]/i, v).toLowerCase());
+            }
+        }
+    }
+    out.prefixes.delete("");
+    return out;
+}
+
+// Whether `created` (createdByName) makes the node named `name` (its text `text`).
+export function isGameCreated(created: GameCreated, name: number, text: string): boolean {
+    if (created.names.has(name)) return true;
+    const low = text.toLowerCase();
+    for (const p of created.prefixes) if (low.startsWith(p)) return true;
+    return false;
+}
+
 export function isEmptyScript(code: Uint8Array): boolean {
     let tokensLeft = 0;
     for (const [t] of scriptPort.plainTokens(code)) if (![0x01, 0x02, 0x23, 0x24].includes(t)) tokensLeft += 1;
@@ -363,6 +490,9 @@ export class Nodes {
     // (thps4_animals.ts Thps4Animals.animal), null when it isn't one or doesn't convert; isAnimal: whether it is one.
     animals: ((node: Struct) => Animal | null) | null = null;
     isAnimal: (node: Struct) => boolean = () => false;
+    // (round CAREERSHOP2) a node of THPS4's whose model is a skin on one of its skeletons, as its skin on that skeleton
+    // (thps4_animals.ts Thps4Animals.skinned), null when it isn't one or doesn't convert
+    skinned: ((node: Struct) => Omit<Animal, "set"> | null) | null = null;
     readonly counts = new Map<string, number>();
     private index: Map<qb.QbValue, number> | null = null;
 
@@ -600,13 +730,32 @@ export class Nodes {
                 if (!atStart) return this.leftOut("goal objects");
                 this.count("script objects (other types, created at the start)");
             } else this.count("script objects");
+            // (round CAREERSHOP: the object draws THPS4's own model wherever THPS4's install has its file - a Ghost draws
+            // its model in THPS4: the skate shop's decks TRG_Deck_01..10, TRG_Deck_Main that boardshop.qb hides and
+            // unhides. Converted as the career's pick-ups' (ownModel, thps4_career_models.ts) in every mode; "none" only
+            // for a model THPS4 hasn't (or a skin: modelLost in the report))
+            const m = node.get("model") ?? node.get("Model");
+            // (round CAREERSHOP2: a skin on a THPS4 skeleton drawn on it - its skeleton and set named as THPS4's node
+            // named them, Thps4Animals.skinned)
+            const skin = this.skinned === null ? null : this.skinned(node);
+            const own =
+                skin !== null ? skin.model : typeof m === "string" && this.ownModel !== null ? this.ownModel(m) : null;
+            if (typeof m === "string" && own === null && m.replace(/\0+$/, "").toLowerCase() !== "none")
+                this.count("script objects whose THPS4 model doesn't convert (model none)");
+            if (skin !== null) this.count("script objects drawn as THPS4's skin on its skeleton");
             return this.made(
                 node,
                 [
                     ...this.base(node, "GameObject"),
                     [key(n, "Type"), key(n, "Ghost")],
                     [null, key(n, "NeverSuspend")],
-                    [key(n, "model"), "none"],
+                    [key(n, "model"), own ?? "none"],
+                    ...(skin === null
+                        ? []
+                        : ([
+                              [key(n, "SkeletonName"), key(n, skin.skeleton)],
+                              [key(n, "AnimName"), key(n, skin.anims)],
+                          ] as qb.Entry[])),
                     [key(n, "lod_dist1"), 400],
                     [key(n, "lod_dist2"), 401],
                 ],
@@ -848,6 +997,7 @@ export interface ConvertResult {
     report: string;
     translator: DropRecordingTranslator;
     proxims: Proxim[]; // (the proximity watchers: node, THPS4 script, Links - for proxim_hide)
+    models: string[]; // (round CAREERSHOP) THPS4's model files the kept objects draw (vehicle_models' form)
 }
 
 // (round THPS4GOALS3) The free-skate translator, recording which scripts lost a statement (any reason the translator
@@ -905,6 +1055,7 @@ export function useAnimals(made: Nodes, animals: Thps4Animals | null | undefined
     if (animals === null || animals === undefined) return;
     made.animals = (node) => animals.animal(node);
     made.isAnimal = (node) => animals.isAnimal(node);
+    made.skinned = (node) => animals.skinned(node);
 }
 
 export function convert(
@@ -941,6 +1092,9 @@ export function convert(
     // (round C4RULES2: a ped runs its own trigger script unless it hands him to THPS4's generic ped AI)
     made.genericAi = thps4Walkers.genericAiScripts([...port.sources, ...levelSources]);
     useAnimals(made, options.animals);
+    // (round CAREERSHOP) the objects' own THPS4 models, as the career's (thps4_career.ts sets its own)
+    const ownModels = new thps4CareerModels.OwnModels(port.vehicles);
+    if (made.ownModel === null) made.ownModel = (m) => ownModels.path(m);
     const madeKept: Struct[] = [];
     for (const node of array) {
         const replaced = node instanceof Struct ? made.convert(node) : made.leftOut(null);
@@ -990,6 +1144,7 @@ export function convert(
     // goals' level objects...) are left out the second time - THUG2's script heap didn't hold College's node
     // array with all of them (the array came out null: a crash loading).
     let never = new Set<number>();
+    const gameCreated = createdByName(sources);
     let converted: Struct[] = [];
     let stats = new Map<string, number>();
     let kills = killsIn;
@@ -1105,6 +1260,7 @@ export function convert(
             if (
                 !atStart &&
                 !handed.has(k) &&
+                !isGameCreated(gameCreated, k, names.get(k) ?? "") && // (round CAREERSHOP / CAREERSHOP2: a THPS4 script of any file creates it)
                 !made.gameModeObjects.has(k) &&
                 !made.goalObjects.has(k) && // (TP-73: THUGPRO's goals create them - its pros, letters)
                 !translator.created.has(k) &&
@@ -1262,7 +1418,14 @@ export function convert(
 ${l}`,
             )
             .join("");
-    return { converted, kills, scripts: out, text, hasSetup: run.length > 0, report, translator, proxims };
+    // (round CAREERSHOP) the THPS4 models the kept objects draw (ownModels), for the converter to write
+    const nodeModels: string[] = [];
+    for (const n of converted) {
+        const m = n.get("model") ?? n.get("Model");
+        if (typeof m === "string") nodeModels.push(m);
+    }
+    const models = ownModels.files(nodeModels);
+    return { converted, kills, scripts: out, text, hasSetup: run.length > 0, report, translator, proxims, models };
 }
 
 // The names a value holds (a structure's, a list's), added to `out`.
