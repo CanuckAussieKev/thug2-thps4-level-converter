@@ -1,7 +1,8 @@
 // (round CAREERUI) What THPS4's menus showed of its career besides the goals, for the ported career's screens:
 //   - its secrets shop (secrets_menu.qb: create_secrets_menu's BUY SECRETS - Levels, Skaters, Cheats, Clothes, Decks,
 //     Movies -, each list's items with their prices and descriptions - secret_types / secret_levels ...; secret_bought,
-//     turn_bought_cheat_on and play_bought_movie say what buying one does);
+//     turn_bought_cheat_on and play_bought_movie say what buying one does; round CAREERPLAY: the rows that open a screen
+//     of the game's own instead of their list - Clothes and Decks: secretsMenuRows);
 //   - its pro challenge's opening on the level select (gamemenu.qb level_select_pro_challenge_info - where each pro's
 //     challenge is - and goal_utilities.qb points_to_pro_challenge, the goal points that open them);
 //   - its level select's words for a level waiting for others (gamemenu.qb level_select_menu_level_info PreReq_message).
@@ -33,11 +34,18 @@ export interface ShopItem {
 export interface ShopList {
     title: string;
     items: ShopItem[];
+    // (round CAREERPLAY) a row of create_secrets_menu that opens a screen of the game's own instead of its list
+    // (secrets_menu_exit new_script=<script>: Clothes - launch_secret_gear, Decks - launch_secret_decks from_secrets): the
+    // script and the bare names it is passed
+    opens?: { script: string; flags: string[] };
 }
 export interface CareerShop {
     title: string;
     lists: ShopList[];
     source: string;
+    // (round CAREERPLAY) the global the shop holds 1 while it is open (create_secrets_menu's `change in_secrets_menu=1`,
+    // secrets_menu_exit's 0 when no screen is opened from it): the screens opened from it read it to come back to it
+    menu_global?: string;
 }
 
 const SECRETS = "secrets_menu.qb";
@@ -96,6 +104,58 @@ function caseEffects(source: scriptPort.Source, script: string, flags: ReadonlyS
     return out;
 }
 
+// (round CAREERPLAY) What create_secrets_menu's rows do besides opening a list (create_secrets_sub_menu index=<n>): the
+// rows whose choice passes new_script (secrets_menu_exit runs it - a screen of the game's own), by the list index they
+// pass; and the global the menu sets to 1 as it opens (`change <global>=1`).
+const SECRETS_MENU = "create_secrets_menu";
+export function secretsMenuRows(source: scriptPort.Source): {
+    opens: Map<number, { script: string; flags: string[] }>;
+    menuGlobal: string | undefined;
+} {
+    const toks = source.scripts.get(checksum(SECRETS_MENU)) ?? [];
+    const opens = new Map<number, { script: string; flags: string[] }>();
+    const text = (n: number): string => source.names.get(n) ?? "";
+    const [index, newScript, change] = ["index", "new_script", "change"].map(checksum) as [number, number, number];
+    let menuGlobal: string | undefined;
+    // (each structure's `key=value` names and numbers and its bare names, innermost first)
+    const frames: { values: Map<number, number>; bare: number[] }[] = [];
+    for (let i = 0; i < toks.length; i++) {
+        const tok = toks[i]!;
+        if (tok.t === 0x03) {
+            frames.push({ values: new Map(), bare: [] });
+            continue;
+        }
+        if (tok.t === 0x04) {
+            const frame = frames.pop();
+            const script = frame?.values.get(newScript);
+            const at = frame?.values.get(index);
+            if (frame !== undefined && script !== undefined && at !== undefined && !opens.has(at))
+                opens.set(at, { script: text(script), flags: frame.bare.map(text) });
+            continue;
+        }
+        const name = tok.name();
+        if (name === null) continue;
+        const next = toks[i + 1];
+        const value = toks[i + 2];
+        if (frames.length === 0) {
+            // (`change <global>=1`, the first at the script's top level)
+            if (name === change && menuGlobal === undefined && next?.name() !== null && toks[i + 2]?.t === 0x07) {
+                const v = toks[i + 3];
+                if (v?.t === 0x17 && v.p.readInt32LE(0) === 1) menuGlobal = text(next!.name()!);
+            }
+            continue;
+        }
+        const frame = frames.at(-1)!;
+        if (next?.t === 0x07 && value !== undefined) {
+            // (a name or number value read here; a structure's brace is the next token's turn)
+            if (value.t === 0x16) frame.values.set(name, value.name()!);
+            else if (value.t === 0x17) frame.values.set(name, value.p.readInt32LE(0));
+            i += value.t === 0x16 || value.t === 0x17 ? 2 : 1;
+        } else frame.bare.push(name);
+    }
+    return { opens, menuGlobal };
+}
+
 // THPS4's secrets shop. `levelOf`: THPS4's level flag (lower case, LEVEL_UNLOCKED_CNV) -> the career level's name; a
 // level item whose level isn't in the career is left out (listed in `leftOut`).
 export function secretsShop(
@@ -121,6 +181,7 @@ export function secretsShop(
         }
         lists.push({ title: textOf(source, type.get("title")), entries: items });
     }
+    const rows = secretsMenuRows(source);
     const cheats = caseEffects(source, "turn_bought_cheat_on", flagNames);
     const movies = caseEffects(source, "play_bought_movie", flagNames);
     const out: CareerShop = {
@@ -172,8 +233,10 @@ export function secretsShop(
                 });
             }
         }
-        out.lists.push({ title: list.title, items });
+        const opens = rows.opens.get(out.lists.length);
+        out.lists.push({ title: list.title, items, ...(opens === undefined ? {} : { opens }) });
     }
+    if (rows.menuGlobal !== undefined) out.menu_global = rows.menuGlobal;
     return out;
 }
 
