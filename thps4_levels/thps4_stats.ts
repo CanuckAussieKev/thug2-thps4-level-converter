@@ -71,6 +71,7 @@ export const PHYSICS_ENGINE: readonly string[] = [
     "no_robot_rail", // 0x0049C9B0: a grind's start without a robot rail's time and nudge
     "bash_counts_every_press", // 0x004D8210: the bash counts Triangle's presses too
     "bash_sets_speed", // 0x004D8210 (from 0x004C93FD while +0x77C is set, -> 0x004963C0): the bash sets the animation's speed every frame it is on, when 0.05 or more off; the skater's reset turns it on (0x004CEA60 at 0x004CED1F)
+    "turn_angle_in_place", // 0x00405730 (from 0x004BFD55, 0x004BA72D, 0x004B85F1): the turn about an axis normalises the axis and flattens / normalises both directions in place - the skater's up and forward rows passed to it come back so
     "no_brake_while_turning", // 0x004BFE30: down and left / right never brakes above 50
     "air_spin_before_lean", // 0x004C0B70: in the air the spin (0x004B80E0) before the lean (0x004B8B90)
     "vert_wall_any_normal", // 0x004C0B70: a vert wall followed onto any face found
