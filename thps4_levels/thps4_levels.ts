@@ -902,7 +902,7 @@ export function convertGeometry(
     const [scene4, textures, col4] = read ?? readGeometry(folder, base);
     // THPS4's vertex colours are 255 = full (rgb; alpha 128 = full), levels and skies alike: halved for THUG2.
     const scene = geometry.convertScene(scene4, warnings, scene4.materials.map(thps4.toThug2Material), true);
-    const [converted, unswizzled] = thps4.toThug2Textures(textures);
+    const [converted, unswizzled] = tex.toThug2Textures(textures);
     let col = geometry.convertCol(col4, keepTriggers, warnings, collisionFlags, collisionFormat(base));
     // (TP-37 / TP-38 / TP-39: THUGPRO's per-face edits of this level's collision, hand_edits.ts)
     const colEdits = handEdits.levelColEdits(COLLISION.edits, outName);
@@ -916,7 +916,7 @@ export function convertGeometry(
     if (biased) report.push(`  ${biased} layer materials given a z bias over the surfaces under them`);
     common.writeLevel(outDir, outName, scene, textures, col);
     common.reportLevel(report, outName, scene, textures, col, warnings, converted);
-    if (unswizzled) report.push(`  ${unswizzled} 32-bit textures unswizzled (thps4.toThug2Textures)`);
+    if (unswizzled) report.push(`  ${unswizzled} 32-bit textures unswizzled (tex.toThug2Textures)`);
     return files;
 }
 
