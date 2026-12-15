@@ -197,7 +197,7 @@ export class Rides {
                 scopeGlobals: "thps4", // (round CAREERGLOBALS)
                 objects: new Map([[checksum("Skater"), [scriptPort.SKATER, true]]]),
                 full: true,
-                railTriggers: true, // (round T4GOALS: THPS4 rail nodes' TRIGGER_LAND_ON / _SKATE_ONTO / _SKATE_OFF_EDGE - core RAIL_TRIGGER_ARRAYS)
+                railTriggers: true, // (round T4GOALS: THPS4 rail nodes' TRIGGER_LAND_ON / _SKATE_ONTO / _SKATE_OFF - core RAIL_TRIGGER_ARRAYS)
                 keptIn,
                 auditPart: "rides",
             });

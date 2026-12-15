@@ -32,16 +32,31 @@ test("careerRewrites (round C4ANIM): a goal wrapper's call shows the goal's cloc
     const timed = call([name(`${PREFIX}AddGoal_HighScore`, 0), open, name("time", 2), close, eol])!;
     assert.deepEqual(
         timed.map((t) => (t.t === 0x16 ? t.name() : t.t)),
-        [wrapper, 0x03, checksum("time"), 0x04, checksum("show_goal_timer"), checksum("can_retry_goal"), 0x01],
+        [
+            wrapper,
+            0x03,
+            checksum("time"),
+            0x04,
+            checksum("show_goal_timer"),
+            checksum("can_retry_goal"),
+            checksum("active_while_paused"),
+            0x01,
+        ],
     );
     const unlimited = [name(`${PREFIX}AddGoal_HighScore`, 0), open, name("unlimited_time", 2), close];
     // (round C4GOALEND: every goal's call also carries can_retry_goal, so RETRY LAST GOAL has a goal to retry)
     const retried = call(unlimited)!;
     assert.deepEqual(
         retried.map((t) => (t.t === 0x16 ? t.name() : t.t)),
-        [wrapper, 0x03, checksum("unlimited_time"), 0x04, checksum("can_retry_goal")],
+        [wrapper, 0x03, checksum("unlimited_time"), 0x04, checksum("can_retry_goal"), checksum("active_while_paused")],
     );
-    const already = [name(`${PREFIX}AddGoal_HighScore`, 0), name("unlimited_time", 1), name("can_retry_goal", 2)];
+    // (round T4GOALS2: and active_while_paused - THPS4's goal update runs a paused goal's active script)
+    const already = [
+        name(`${PREFIX}AddGoal_HighScore`, 0),
+        name("unlimited_time", 1),
+        name("can_retry_goal", 2),
+        name("active_while_paused", 3),
+    ];
     assert.equal(call(already), already);
     // (round PROGOALS: a pro challenge's call is kept - its goal is a tier's, GOAL_TIERS)
     assert.ok(call([name(`${PREFIX}AddGoal_HighScore`, 0), name("pro_specific_challenge", 1)]));

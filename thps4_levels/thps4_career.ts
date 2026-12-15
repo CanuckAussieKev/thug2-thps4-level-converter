@@ -134,6 +134,7 @@ const WAIT_FOR_SAVE = checksum("goal_wait_for_save");
 const UNLIMITED_TIME = checksum("unlimited_time");
 const SHOW_GOAL_TIMER = checksum("show_goal_timer");
 const CAN_RETRY_GOAL = checksum("can_retry_goal");
+const ACTIVE_WHILE_PAUSED = checksum("active_while_paused");
 const IS_CAREER = checksum("is_career");
 const IS_PORTED_CAREER = checksum("is_ported_career");
 export const careerMode: Rewrite = (toks) =>
@@ -177,10 +178,16 @@ export function careerRewrites(
     // (the last goal's RETRY LAST GOAL: THPS4's engine lets any goal that was started be retried - the pause menu's
     // item shows while one was tried and not won; THUG2's engine keeps a goal as the last only when its parameters
     // carry can_retry_goal, as each of its own goals' do. Given here, per call, to every goal. Round C4GOALEND)
+    // (a paused goal's active script: THPS4's goal update (THPS4.exe 0x004E69A0) runs it whenever the goal is active -
+    // the pause, GoalManager_PauseGoal's +0x44, holds only the clock -, THUG2's (0x00554DD0) not while it is paused. A
+    // THPS4 goal that sets its last flag while paused is won by its active script (Alcatraz's skitch launch after its
+    // second launch, Distract the Guards): the engine runs it for a goal with active_while_paused. Given here, per
+    // call, to every goal. Round T4GOALS2)
     const wrapperCall: Rewrite = (toks) => {
         const flags: number[] = [];
         if (!toks.some((t) => t.name() === UNLIMITED_TIME || t.name() === SHOW_GOAL_TIMER)) flags.push(SHOW_GOAL_TIMER);
         if (!toks.some((t) => t.name() === CAN_RETRY_GOAL)) flags.push(CAN_RETRY_GOAL);
+        if (!toks.some((t) => t.name() === ACTIVE_WHILE_PAUSED)) flags.push(ACTIVE_WHILE_PAUSED);
         if (flags.length === 0) return toks;
         let end = toks.length;
         while (end > 0 && scriptPort.EOL.includes(toks[end - 1]!.t)) end--;
@@ -1778,7 +1785,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
                 objects,
                 created: input.levelCreated,
                 full: true,
-                railTriggers: true, // (round T4GOALS: THPS4 rail nodes' TRIGGER_LAND_ON / _SKATE_ONTO / _SKATE_OFF_EDGE - core RAIL_TRIGGER_ARRAYS)
+                railTriggers: true, // (round T4GOALS: THPS4 rail nodes' TRIGGER_LAND_ON / _SKATE_ONTO / _SKATE_OFF - core RAIL_TRIGGER_ARRAYS)
                 rewrites,
                 // (round T4MINI2: and the skater's own animation and friction commands - THPS4 runs PlayAnim /
                 // SetRollingFriction only on its skater: its minigame states (minigame_pong.qb Pong_OnGround's
@@ -2218,7 +2225,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
             scopeGlobals: "thps4", // (round CAREERGLOBALS)
             objects: new Map([[checksum("Skater"), [scriptPort.SKATER, true]]]),
             full: true,
-            railTriggers: true, // (round T4GOALS: THPS4 rail nodes' TRIGGER_LAND_ON / _SKATE_ONTO / _SKATE_OFF_EDGE - core RAIL_TRIGGER_ARRAYS)
+            railTriggers: true, // (round T4GOALS: THPS4 rail nodes' TRIGGER_LAND_ON / _SKATE_ONTO / _SKATE_OFF - core RAIL_TRIGGER_ARRAYS)
             keptIn: [...KEPT_IN, ...thps4Rides.RIDE_KEPT_IN],
             provided: called,
             auditPart: "career tricks",
@@ -2356,6 +2363,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     names.set(checksum("GameModeEquals"), "GameModeEquals");
     names.set(SHOW_GOAL_TIMER, "show_goal_timer"); // (careerRewrites')
     names.set(CAN_RETRY_GOAL, "can_retry_goal"); // (careerRewrites')
+    names.set(ACTIVE_WHILE_PAUSED, "active_while_paused"); // (careerRewrites')
     names.set(checksum(thps4Cash.ADD_CASH), thps4Cash.ADD_CASH); // (round C4CASH: the cash commands, LOCAL_COMMANDS')
     names.set(checksum(thps4Cash.GET_CASH), thps4Cash.GET_CASH);
     names.set(checksum(thps4Pictures.LOAD_TEXTURE), thps4Pictures.LOAD_TEXTURE); // (round GOALTRICKS 2)

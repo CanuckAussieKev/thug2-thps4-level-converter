@@ -1271,7 +1271,7 @@ export function convert(
                 auditPart: "free skate",
                 objects,
                 full: true,
-                railTriggers: true, // (round T4GOALS: THPS4 rail nodes' TRIGGER_LAND_ON / _SKATE_ONTO / _SKATE_OFF_EDGE - core RAIL_TRIGGER_ARRAYS)
+                railTriggers: true, // (round T4GOALS: THPS4 rail nodes' TRIGGER_LAND_ON / _SKATE_ONTO / _SKATE_OFF - core RAIL_TRIGGER_ARRAYS)
                 rewrites,
                 keptIn,
                 // (round NODROP: a game object's stream commands kept - nodes.supportStreams gives the objects that run them
