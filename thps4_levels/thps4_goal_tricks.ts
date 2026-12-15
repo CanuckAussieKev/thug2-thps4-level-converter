@@ -157,6 +157,28 @@ export function skaterAnimSet(sources: readonly scriptPort.Source[]): Set<number
     return out;
 }
 
+// (round T4MINI2) THPS4's clips on its skater's skeleton: the LoadAnim descChecksum=<name> of every allanims.qb set
+// loaded against the skater's set (`SetReferenceChecksum animload_human`: animload_human itself and the people's sets -
+// the tennis players' animload_Ped_TP, whose Ped_TP_Skater* clips THPS4's tennis minigame plays on the skater,
+// minigame_pong.qb Pong_Playing). The skater's minigame states play them with PlayAnim; THPS4's skater and its people
+// are one skeleton (skeletons\human.ske).
+export function humanSkeletonAnims(sources: readonly scriptPort.Source[]): Set<number> {
+    const out = new Set<number>();
+    const reference = checksum("SetReferenceChecksum");
+    for (const s of sources) {
+        if (s.label !== ALLANIMS) continue;
+        for (const body of s.scripts.values()) {
+            const at = body.findIndex((t) => t.name() === reference);
+            if (at < 0 || body[at + 1]?.name() !== SKATER_SET) continue;
+            body.forEach((t, k) => {
+                if (t.name() === DESC && body[k + 1]?.t === 0x07 && body[k + 2]?.t === 0x16)
+                    out.add(body[k + 2]!.name()!);
+            });
+        }
+    }
+    return out;
+}
+
 // The names a value or script code uses.
 export function valueNames(value: QbValue, out: number[] = []): number[] {
     if (value instanceof Name) out.push(value.value);

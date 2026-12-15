@@ -585,7 +585,7 @@ export function levelAnimCommands(
     // the objects walking a path through it - Zoo's penguins waddle by Zoo_Penguin_Waddle so; named in the array as a
     // global it read as run by objects not known)
     const runs = [...triggers, ...pathSpawnRunners(array, names)];
-    const runners = thps4Career.scriptRunners(bodies, globals, runs, new Map(), new Set(), new Set(byName.keys()));
+    const runners = thps4Career.scriptRunners(bodies, globals, runs, new Map(), new Set(byName.keys()));
     const anims = (node: number): ReadonlySet<number> | null | undefined => {
         const source = byName.get(node);
         if (source === undefined) return undefined;
@@ -1492,6 +1492,9 @@ export function cmdConvert(args: Args): void {
                 // (round FLOATGOAL: their models' scripts - a Source of the career's own)
                 modelScripts: careerModelScripts,
                 levelScripts: new Set(levelDefined.scripts.keys()),
+                // (round T4MINI2: the level's scripts that are THUGPRO's - TP-73's goal scripts, written over ours or
+                // beside them; the career runs THPS4's of those names - thps4_career.ts careerProvided)
+                levelThugpro: new Set(goals?.scripts.keys() ?? []),
                 // (round NODROP: the objects the level's own scripts create - they run in the career's world too)
                 levelCreated: scriptPort.objectsCreated(brought.values()),
                 freeSkateContexts, // (round TETRIS)

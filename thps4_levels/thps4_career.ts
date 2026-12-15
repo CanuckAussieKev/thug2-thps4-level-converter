@@ -15,8 +15,9 @@
 //   <level>_career_nodes    the THPS4 nodes those goals use that the free-skate level leaves out (pros and goal peds,
 //                           pick-ups, goal waypoints, set pieces), appended to the level's node array by the engine
 //                           (PortedCareer_AddNodes) - their Links as node names.
-// What isn't ported (the tour) is left out by rule and listed in the career's left_out. (Round T4MINI: the minigames and
-// their bets are ported - thps4_minigames.ts.)
+// Every goal kind is ported (round T4MINI: the minigames and their bets - thps4_minigames.ts; round T4MINI2: Kona's tour,
+// which THUG2's engine runs as THPS4's did - GoalManager_NextTourSpot, THPS4 0x004EF200 -> 0x004E6C30, is THUG2's
+// step_to_next_waypoint over the goal's tour_spots - with THPS4's goal_tour.qb, a goal file like the others).
 
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -66,14 +67,9 @@ export const GOAL_FILE = /^goal_.*\.qb$/i;
 export const CAREER_FILE = /^(goal_.*|minigame_.*|betting_guy|pro_anims)\.qb$/i;
 const PRO_ANIMS = "pro_anims.qb";
 const ADD_GOAL = checksum("GoalManager_AddGoal");
-// THPS4 goal kinds this port leaves out: the wrappers' calls are dropped from the level's goals script (each in the
-// career's left_out with its reason).
-// (round T4MINI: the minigames and betting are ported - thps4_minigames.ts; they were left out here as "THUG2 has no bet /
-// minigame commands", 18 minigames in 6 levels. THPS4's betting guy and map guy, also listed, are never registered:
-// no level calls AddBettingGuy or AddMapGuy)
-export const LEFT_OUT_GOALS: readonly { pattern: RegExp; reason: string }[] = [
-    { pattern: /^AddGoal_Tour/i, reason: "the tour: THUG2 has no tour goal" },
-];
+// (rounds T4MINI, T4MINI2: no goal kind is left out any more. LEFT_OUT_GOALS dropped the wrappers' calls by a name test:
+// the minigames and bets - 18 minigames in 6 levels - and Kona's tour, "THUG2 has no tour goal": THUG2 has
+// GoalManager_NextTourSpot and the tour's spot stepping, as THPS4.)
 // The ped animation commands the career keeps where the animations are the running object's (animRewrites).
 export const ANIM_COMMANDS = thps4Scripts.ANIM_COMMANDS;
 
@@ -517,8 +513,6 @@ export function scriptRunners(
     globals: ReadonlyMap<number, qb.QbValue>,
     triggers: Iterable<readonly [number, number]>,
     defaults: ReadonlyMap<number, number> = new Map(),
-    // the goal wrappers left out (LEFT_OUT_GOALS): their calls' trigger_obj_id is no goal's (College's minigames)
-    leftOut: ReadonlySet<number> = new Set(),
     // the level's node names (a `<param>:` prefix's objects are the nodes passed as it); without: every name passed
     nodes: ReadonlySet<number> | null = null,
     // (round PROGOALS) given: filled with every goal's trigger_obj_id (the kept wrappers' calls' and the globals')
@@ -675,7 +669,7 @@ export function scriptRunners(
                     const v = value.name()!;
                     if (name === TRIGGER_OBJ_ID) {
                         top.object = v;
-                        if (!leftOut.has(command)) goalObjects.add(v);
+                        goalObjects.add(v);
                     } else if (runOn !== null && name === ID) runOn.id = v;
                     else if (name === SCR && command === OBJ_SET_EXCEPTION && bodies.has(v)) {
                         if (on !== null) runOnPrefix(v);
@@ -1016,6 +1010,69 @@ export function levelHandOffs(
     return [...out].sort((a, b) => a - b);
 }
 
+// (round T4MINI2) The level scripts the career takes as they are (the translator's `provided`): the level's, less those
+// whose definition there isn't THPS4's - THUGPRO's (TP-73 writes THUGPRO's goal scripts into the free-skate level, over
+// ours or beside them: Shipyard's Jnk_AddGoal_Skate / _Combo / _MedCombo / _ProCombo, which THPS4's Jnk_Goals calls and
+// free skate never brought, were THUGPRO's) - where THPS4 has a script of that name (`sourceBodies`): a career runs its
+// source game's scripts; THUGPRO's versions are for network games, which never load the career. `shadowed` gets the
+// names taken out (the audit's count).
+// (round T4MINI2) What the skater's own commands kept in the career need: the THPS4 clips (`human`: its clips on the
+// skater's skeleton, goalTricks.humanSkeletonAnims) THUG2's skater hasn't, named by an animation parameter (a key
+// saying anim: PlayAnim's Anim=, a script's anim2=) in the scripts the skater runs or that play a clip with PlayAnim;
+// and the kept PlayAnim / SetRollingFriction statements, with the scripts another object may run one in (no
+// `<object>:` before it, in a script not only the skater runs - the converter's runner "none" is a runner not known).
+const PLAY_ANIM = checksum("PlayAnim");
+export function skaterStateAnims(
+    out: ReadonlyMap<number, Uint8Array>,
+    contexts: ReadonlyMap<number, ReadonlySet<scriptPort.Context>>,
+    human: ReadonlySet<number>,
+    thug2Anims: ReadonlySet<number>,
+    text: (n: number) => string,
+): { anims: Set<number>; statements: number; notSkater: number[] } {
+    const commands = new Set(thps4Rides.RIDE_KEPT_IN.map((c) => checksum(c)));
+    const anims = new Set<number>();
+    let statements = 0;
+    const notSkater: number[] = [];
+    for (const [script, code] of out) {
+        const ctx = [...(contexts.get(script) ?? [])];
+        const skaterOnly = ctx.length > 0 && ctx.every((c) => c === scriptPort.SKATER);
+        const toks = [...scriptPort.plainTokens(code)];
+        // (the skater's scripts: those it runs, and those playing a clip with PlayAnim - THPS4's skater command, only
+        // its skater runs it)
+        const skaters =
+            ctx.includes(scriptPort.SKATER) || toks.some(([t, p]) => t === 0x16 && scriptPort.u32(p) === PLAY_ANIM);
+        toks.forEach(([t, p], k) => {
+            if (t !== 0x16) return;
+            const name = scriptPort.u32(p);
+            if (commands.has(name)) {
+                statements++;
+                const onObject = toks[k - 1]?.[0] === 0x42; // (`<object>:command`)
+                if (!onObject && !skaterOnly && !notSkater.includes(script)) notSkater.push(script);
+            }
+            if (!skaters || toks[k + 1]?.[0] !== 0x07) return;
+            const value = toks[k + 2];
+            if (value?.[0] !== 0x16 || !text(name).toLowerCase().includes("anim")) return;
+            const anim = scriptPort.u32(value[1]);
+            if (human.has(anim) && !thug2Anims.has(anim)) anims.add(anim);
+        });
+    }
+    return { anims, statements, notSkater };
+}
+
+export function careerProvided(
+    levelScripts: Iterable<number>,
+    notSource: ReadonlySet<number>,
+    sourceBodies: ReadonlyMap<number, unknown>,
+    shadowed: number[] = [],
+): Set<number> {
+    const out = new Set<number>();
+    for (const s of levelScripts) {
+        if (notSource.has(s) && sourceBodies.has(s)) shadowed.push(s);
+        else out.add(s);
+    }
+    return out;
+}
+
 // (round WATERKILL) The kill zones' trigger scripts the career runs as THPS4's: the free-skate level writes a kill
 // zone's trigger script as one THUG2 kill command line (core nodes.killScripts: the script followed with no goal on -
 // an `if GoalManager_GoalIsActive` read false -, or THUGPRO's TP-76 kill zone), and the career used it as it was.
@@ -1102,6 +1159,9 @@ export interface CareerInput {
     // (vehicle_models.ts modelScripts): brought for each kept Vehicle, run on the skater
     modelScripts?: ReadonlyMap<number, vehicleModels.ModelScripts> | undefined;
     levelScripts: ReadonlySet<number>; // the scripts the level's .qb defines (used as they are)
+    // (round T4MINI2) those of them that are THUGPRO's (TP-73's goal scripts): not THPS4's, whatever their names -
+    // careerProvided
+    levelThugpro?: ReadonlySet<number> | undefined;
     // (round NODROP) the objects those scripts create (script_port objectsCreated): `name:` statements on them are kept
     levelCreated?: { names: Iterable<number>; prefixes: Iterable<string> } | undefined;
     // (rounds TETRIS, THPS4GOALS3) the free-skate translation's scripts with their contexts, and those it left a
@@ -1146,7 +1206,6 @@ export interface CareerLevel {
     scripts: Map<number, Buffer>;
     names: Map<number, string>;
     nodeCount: number;
-    leftOutGoals: { what: string; reason: string; source: string }[];
     // the ped animation commands left out (animRewrites): script -> reasons
     leftOutAnims: Map<string, string[]>;
     // every name the career's scripts and globals name - the level's THPS4 animation sets load those that are their
@@ -1226,23 +1285,6 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         input.levelNames === undefined ? null : thps4Points.levelTable(levelInfo(input.files), input.levelNames, names);
     for (const s of sources)
         if (s.label === thps4Points.GOAL_UTILITIES) thps4Points.editGoalUtilities(s, names, levelTable);
-    // the goal kinds left out: their wrappers' calls in the level's goals script
-    // (script -> [the rule's reason, the THPS4 file defining it])
-    const leftOutWrappers = new Map<number, [string, string]>();
-    const fileLabels = [
-        ...input.files.map((f) => `scripts/${f.label}`),
-        ...input.levelFiles.map((p) => `levels/${path.basename(path.dirname(p))}/${path.basename(p)}`.toLowerCase()),
-        ...modelSources.map((s) => s.label),
-    ];
-    sources.forEach((s, i) => {
-        for (const name of s.scripts.keys()) {
-            const text = names.get(name) ?? "";
-            const bare = text.startsWith(PREFIX) ? text.slice(PREFIX.length) : text;
-            const rule = LEFT_OUT_GOALS.find((r) => r.pattern.test(bare));
-            if (rule) leftOutWrappers.set(name, [rule.reason, fileLabels[i]!]);
-        }
-    });
-
     // The candidate career nodes: THPS4's nodes the free-skate level hasn't (by name), made as the free-skate port makes
     // its objects (thps4_scripts.Nodes) - every GameObject as a pick-up (its model where THUG2 has it).
     const levelNames = new Set<number>();
@@ -1403,7 +1445,16 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     // (and the level's scripts starting a ride, with their level callers: the free-skate level leaves the ride out)
     const rideLevel = thps4Rides.rideLevelScripts(input.levelScripts, bodies, rides.states);
     for (const s of thps4Rides.skaterTriggers(array, names, rideLevel)) geoTriggers.add(s);
-    const provided = new Set([...input.levelScripts].filter((s) => !geoTriggers.has(s) && !rideLevel.has(s)));
+    const shadowed: number[] = [];
+    const provided = careerProvided(
+        [...input.levelScripts].filter((s) => !geoTriggers.has(s) && !rideLevel.has(s)),
+        input.levelThugpro ?? new Set(),
+        bodies,
+        shadowed,
+    );
+    report.push(
+        `level scripts that are THUGPRO's where THPS4 has its own - the career's THPS4's: ${shadowed.length}${shadowed.length ? ` (${shadowed.map((s) => names.get(s) ?? s.toString(16)).join(", ")})` : ""}`,
+    );
     if (rideLevel.size)
         report.push(
             `level scripts translated again for the rides: ${[...rideLevel].map((s) => names.get(s) ?? s).join(", ")}`,
@@ -1444,7 +1495,6 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         runnerGlobals,
         nodeTriggers,
         wrapperObjects,
-        new Set(leftOutWrappers.keys()),
         nodeNames,
         triggerObjects,
     );
@@ -1573,11 +1623,23 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     const droppedLevel = droppedLevelScripts(freeSkateContexts, input.freeSkateDropped ?? new Set()).filter(
         (s) => input.levelScripts.has(s) && !rootSet.has(s),
     );
+    // (round T4MINI2) A level script free skate brought from THPS4's goal and minigame files (CAREER_FILE) has its THPS4
+    // body here under the career's name (renames: thps4_<name>), not its own: the career translates that copy and the
+    // level's name gets it too - before, the level's copy stayed as free skate left it (College's tennis:
+    // MG_TP_TakeShot, Pong_Playing... without their PlayAnim), though listed as translated again.
+    const levelCopies = new Map<number, number>();
+    const careerCopy = (script: number): number => {
+        const copy = map.get(script);
+        if (bodies.has(script) || copy === undefined || !bodies.has(copy)) return script;
+        levelCopies.set(script, copy);
+        return copy;
+    };
     for (const script of droppedLevel) {
         provided.delete(script);
+        const own = careerCopy(script);
         const [first, ...more] = [...(freeSkateContexts.get(script) ?? [])];
-        addRoot(script, first ?? scriptPort.NONE);
-        for (const context of more) roots.push([script, context]);
+        addRoot(own, first ?? scriptPort.NONE);
+        for (const context of more) roots.push([own, context]);
     }
     if (droppedLevel.length)
         report.push(
@@ -1707,13 +1769,16 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         for (let round = 0; round < 20; round++) {
             translator = new scriptPort.Translator(sources, thug2, translatable, nodeNames, allNames, names, {
                 provided,
-                leftOut: [...leftOutWrappers.keys()].map((k) => names.get(k) ?? ""),
                 auditPart: "career",
                 objects,
                 created: input.levelCreated,
                 full: true,
                 rewrites,
-                keptIn: KEPT_IN,
+                // (round T4MINI2: and the skater's own animation and friction commands - THPS4 runs PlayAnim /
+                // SetRollingFriction only on its skater: its minigame states (minigame_pong.qb Pong_OnGround's
+                // SetRollingFriction 1000, Pong_Playing's PlayAnim Anim=Ped_TP_SkaterIdle) and the goals' skater
+                // outros, with THPS4's clips retargeted - skaterStateAnims - as the rides' are)
+                keptIn: [...KEPT_IN, ...thps4Rides.RIDE_KEPT_IN],
                 // (round GOALOUTRO: an object's scripts too - a script handed to an object a parameter names
                 // (`<trigger_obj_id>:Obj_SpawnScript GenericProTalking`, the port of THPS4's RunScriptOnObject) is checked
                 // as a game object's, and the pros' own scripts (pro_anims.qb, run on the goals' pros) with it lost every
@@ -1950,6 +2015,15 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         if (!grew) break;
         rounds();
     }
+    for (const [script, copy] of levelCopies) {
+        const code = out.get(copy);
+        if (code !== undefined) out.set(script, code);
+    }
+    report.push(
+        `level scripts of THPS4's goal / minigame files translated again as the career's copies: ${levelCopies.size}${
+            levelCopies.size ? ` (${[...levelCopies.keys()].map(nameText).sort().join(", ")})` : ""
+        }; without a copy: ${[...levelCopies.values()].filter((c) => !out.has(c)).length}`,
+    );
     if (retranslated.size)
         report.push(
             `level scripts translated again for the career's world: ${retranslated.size} (${[...retranslated]
@@ -2043,15 +2117,6 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     report.push(
         `goal tiers: ${goals.length - tierGoals.flat().length} main, ${GOAL_TIERS.map((t, k) => `${tierGoals[k]!.length} ${t.title.toLowerCase()}`).join(", ")}`,
     );
-    const leftOutGoals: CareerLevel["leftOutGoals"] = [];
-    for (const [k, v] of tr.leftOut) {
-        if (!k.startsWith("left out: ")) continue;
-        const wrapper = [...leftOutWrappers].find(([w]) => names.get(w) === k.slice(10));
-        if (wrapper) {
-            const [reason, file] = wrapper[1];
-            leftOutGoals.push({ what: `${level}: ${k.slice(10).replace(PREFIX, "")} x${v}`, reason, source: file });
-        }
-    }
     // (round THPS4PEDS: the peds THPS4's own people - thps4_peds.ts, through the level's converter)
     const people = input.people?.(careerNodes, names) ?? 0;
     if (people) report.push(`career peds as THPS4's own people: ${people}`);
@@ -2146,6 +2211,25 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         ...trickCode.flatMap((c) => goalTricks.codeNames(c)),
     ];
     for (const n of trickNamesUsed) if (thps4SkaterAnims.has(n) && !thug2.anims.has(n)) skaterAnims.add(n);
+    // (round T4MINI2) the clips the skater's scripts name - its minigame states, its goal outros: THPS4's clips on the
+    // skater's skeleton THUG2's skater hasn't, retargeted by the content pipeline as the tricks' are
+    const stateAnims = skaterStateAnims(
+        out,
+        translator!.contexts,
+        goalTricks.humanSkeletonAnims(sources),
+        thug2.anims,
+        nameText,
+    );
+    for (const n of stateAnims.anims) skaterAnims.add(n);
+    report.push(
+        `the skater's scripts' THPS4 clips (minigames, outros): ${stateAnims.anims.size} kept${
+            stateAnims.anims.size ? ` (${[...stateAnims.anims].map(nameText).join(", ")})` : ""
+        }; PlayAnim / SetRollingFriction kept: ${stateAnims.statements}, ${stateAnims.notSkater.length} scripts with one another object may run${
+            stateAnims.notSkater.length
+                ? ` (${stateAnims.notSkater.map((n) => `${nameText(n)} [${[...(translator!.contexts.get(n) ?? [])].join("/")}]`).join(", ")})`
+                : ""
+        }`,
+    );
     // (round WATERKILL's clips of THUG2's skater states the career's scripts send the skater into - FlailingFall - are
     // the content pipeline's since round BATCH9, for every career: menu_level/career_anims.ts stateAnims)
     for (const v of broughtTricks.values()) for (const s of goalTricks.streamNames(v)) streams.add(s);
@@ -2283,7 +2367,6 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         scripts: out,
         names,
         nodeCount: careerNodes.length,
-        leftOutGoals,
         leftOutAnims: animsLeftOut,
         animNames: [...animNames].sort((a, b) => a - b),
         streams: [...streams].sort((a, b) => a - b),
@@ -2442,7 +2525,6 @@ export function careerJson(
             career_qb: `levels\\${level.name}\\${level.name}_career.qb`,
             career_nodes: level.result.nodesName,
         });
-        for (const g of level.result.leftOutGoals) leftOut.push(g);
         Object.assign(goalCash, level.result.goalCash);
     });
     // (round NODROP: the drop audit - each goal / level the career leaves out, under its level)
