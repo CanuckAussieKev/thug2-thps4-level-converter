@@ -150,6 +150,17 @@ export const KEPT_IN = [
     // ollie; and the out-of-bounds scripts' SetState ground before their kill (San Francisco, College) did nothing)
     "SetState",
 ];
+// (round T4GOALS3) THPS4's exception commands, members of its objects (THPS4.exe's member dispatch 0x004A4620: the
+// object's own exception table, +0x348), as the decomp's engine's members that keep them on the object (its
+// src/engine/objects/object_exceptions.h). THUG2's names are scripts setting / clearing the handlers of the CALLING
+// script: `<trigger_obj_id>:Obj_ClearExceptions` (goal_start) cleared its caller's and left the object's (a retried
+// combo goal lost at once to the letters' SkaterLanded exception, never cleared), and one in a script spawned on an
+// object set it on that script. Every THPS4 statement of them: 317 / 60 / 244 (21 / 22 / 20 on another object).
+export const OBJECT_EXCEPTION_RENAMES: Readonly<Record<string, string>> = {
+    Obj_SetException: "Obj_SetObjectException",
+    Obj_ClearException: "Obj_ClearObjectException",
+    Obj_ClearExceptions: "Obj_ClearObjectExceptions",
+};
 // (the rule and its parts are core script_port's since round LEFTOUT34B - THPS3's too)
 export const MOVES_ON = scriptPort.MOVES_ON;
 export const holdingStates = scriptPort.holdingStates;
@@ -1272,6 +1283,7 @@ export function convert(
                 objects,
                 full: true,
                 railTriggers: true, // (round T4GOALS: THPS4 rail nodes' TRIGGER_LAND_ON / _SKATE_ONTO / _SKATE_OFF - core RAIL_TRIGGER_ARRAYS)
+                renames: OBJECT_EXCEPTION_RENAMES, // (round T4GOALS3)
                 rewrites,
                 keptIn,
                 // (round NODROP: a game object's stream commands kept - nodes.supportStreams gives the objects that run them

@@ -1786,6 +1786,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
                 created: input.levelCreated,
                 full: true,
                 railTriggers: true, // (round T4GOALS: THPS4 rail nodes' TRIGGER_LAND_ON / _SKATE_ONTO / _SKATE_OFF - core RAIL_TRIGGER_ARRAYS)
+                renames: thps4Scripts.OBJECT_EXCEPTION_RENAMES, // (round T4GOALS3)
                 rewrites,
                 // (round T4MINI2: and the skater's own animation and friction commands - THPS4 runs PlayAnim /
                 // SetRollingFriction only on its skater: its minigame states (minigame_pong.qb Pong_OnGround's
@@ -2226,6 +2227,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
             objects: new Map([[checksum("Skater"), [scriptPort.SKATER, true]]]),
             full: true,
             railTriggers: true, // (round T4GOALS: THPS4 rail nodes' TRIGGER_LAND_ON / _SKATE_ONTO / _SKATE_OFF - core RAIL_TRIGGER_ARRAYS)
+            renames: thps4Scripts.OBJECT_EXCEPTION_RENAMES, // (round T4GOALS3)
             keptIn: [...KEPT_IN, ...thps4Rides.RIDE_KEPT_IN],
             provided: called,
             auditPart: "career tricks",
@@ -2664,6 +2666,10 @@ export function careerJson(
         // (round C4RACE: the goal scripts the engine starts by name - the race's next waypoint, the horse's spots, the ped
         // arrow... - THPS4's, under PREFIX, while the career runs)
         script_prefix: PREFIX,
+        // (round T4GOALS3: the meta button map THPS4 PC read its text's \m tags through - THPS4.exe names only
+        // meta_button_map_xbox, beside its ButtonsXbox font, as its IsXBOX is true; THUG2's array of that name has
+        // gamemenu.qb's values for every tag THPS4's text uses, \m0-\mc. Port decision D-102)
+        meta_button_map: "meta_button_map_xbox",
         // (round SPECIALTRICK: THPS4's skater animations the career's tricks play that THUG2's skater hasn't - the
         // content pipeline's thps4_skater retargets them onto THUG2's skeleton: thps4_goal_tricks.ts)
         skater_anims: [...new Set(levels.flatMap((l) => l.result.skaterAnims))].sort(),
