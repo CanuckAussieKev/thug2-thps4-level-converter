@@ -144,7 +144,20 @@ export const KEPT_IN = [
     // parameters. Left out, Alcatraz's alc_KillSkater2 Water - the skater's fall into the bay - did nothing: the goal's
     // restart node never reached. SK3_KillSkater_Pungee was never left out)
     "SK3_KillSkater_Water",
+    // (round T4GOALS: and SetState, THPS4's skater member - its state by name, ground / air / lip; THUG2's
+    // SetState (SkaterCorePhysics: change_phase 0x00509A80) takes the same names. Left out, Alcatraz's baseball minigame
+    // (minigame_baseball.qb Baseball_start's SetState Lip) left the skater skating on the ground: the swing's X an
+    // ollie; and the out-of-bounds scripts' SetState ground before their kill (San Francisco, College) did nothing)
+    "SetState",
 ];
+// (round T4GOALS3) THPS4's exception commands, members of its objects (THPS4.exe's member dispatch 0x004A4620: the
+// object's own exception table, +0x348), as the decomp's engine's members that keep them on the object (its
+// src/engine/objects/object_exceptions.h). THUG2's names are scripts setting / clearing the handlers of the CALLING
+// script: `<trigger_obj_id>:Obj_ClearExceptions` (goal_start) cleared its caller's and left the object's (a retried
+// combo goal lost at once to the letters' SkaterLanded exception, never cleared), and one in a script spawned on an
+// object set it on that script. Every THPS4 statement of them: 317 / 60 / 244 (21 / 22 / 20 on another object).
+// The rule is core script_port's since round T4GOALS5 (OBJECT_EXCEPTION_RENAMES, TranslatorOptions.objectExceptions -
+// THPS3's too); every THPS4 translator sets objectExceptions.
 // (the rule and its parts are core script_port's since round LEFTOUT34B - THPS3's too)
 export const MOVES_ON = scriptPort.MOVES_ON;
 export const holdingStates = scriptPort.holdingStates;
@@ -1266,6 +1279,8 @@ export function convert(
                 auditPart: "free skate",
                 objects,
                 full: true,
+                railTriggers: true, // (round T4GOALS: THPS4 rail nodes' TRIGGER_LAND_ON / _SKATE_ONTO / _SKATE_OFF - core RAIL_TRIGGER_ARRAYS)
+                objectExceptions: true, // (round T4GOALS3: core OBJECT_EXCEPTION_RENAMES)
                 rewrites,
                 keptIn,
                 // (round NODROP: a game object's stream commands kept - nodes.supportStreams gives the objects that run them
