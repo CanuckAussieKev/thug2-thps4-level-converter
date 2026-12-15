@@ -17,6 +17,10 @@
       "types": "./thps4_levels/thps4_peds.ts",
       "default": "./thps4_levels/thps4_peds.js"
     },
+    "./thps4_levels/thps4_scripts.ts": {
+      "types": "./thps4_levels/thps4_scripts.ts",
+      "default": "./thps4_levels/thps4_scripts.js"
+    },
     "./package.json": "./package.json"
   },
   "commands": [
