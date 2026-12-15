@@ -1030,11 +1030,12 @@ export function skaterStateAnims(
     human: ReadonlySet<number>,
     thug2Anims: ReadonlySet<number>,
     text: (n: number) => string,
-): { anims: Set<number>; statements: number; notSkater: number[] } {
+): { anims: Set<number>; statements: number; notSkater: number[]; named: Set<number> } {
     const commands = new Set(thps4Rides.RIDE_KEPT_IN.map((c) => checksum(c)));
     const anims = new Set<number>();
     let statements = 0;
     const notSkater: number[] = [];
+    const named = new Set<number>(); // (every name the skater's scripts write: the globals they hand on among them)
     for (const [script, code] of out) {
         const ctx = [...(contexts.get(script) ?? [])];
         const skaterOnly = ctx.length > 0 && ctx.every((c) => c === scriptPort.SKATER);
@@ -1046,6 +1047,7 @@ export function skaterStateAnims(
         toks.forEach(([t, p], k) => {
             if (t !== 0x16) return;
             const name = scriptPort.u32(p);
+            if (skaters) named.add(name);
             if (commands.has(name)) {
                 statements++;
                 const onObject = toks[k - 1]?.[0] === 0x42; // (`<object>:command`)
@@ -1058,7 +1060,7 @@ export function skaterStateAnims(
             if (human.has(anim) && !thug2Anims.has(anim)) anims.add(anim);
         });
     }
-    return { anims, statements, notSkater };
+    return { anims, statements, notSkater, named };
 }
 
 export function careerProvided(
@@ -2254,14 +2256,14 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         nameText,
     );
     for (const n of stateAnims.anims) skaterAnims.add(n);
-    // (round T4GOALS) and the clips the career's globals name for its skater: a minigame's trick list hands its clip
+    // (round T4GOALS) and the clips the globals its skater's scripts name hold: a minigame's trick list hands its clip
     // to the script as a parameter (minigame_baseball.qb Baseball_swings' `params = { Anim = Ped_MLB_Hit }`, played by
     // swing's PlayAnim Anim = <Anim>) - the same test (THPS4's clips on the skater's skeleton THUG2's skater hasn't)
     const humanAnims = goalTricks.humanSkeletonAnims(sources);
     let globalClips = 0;
     for (const g of globals) {
         const value = translator!.globals.get(g);
-        if (value === undefined) continue;
+        if (value === undefined || !stateAnims.named.has(g)) continue;
         for (const n of goalTricks.valueNames(value))
             if (humanAnims.has(n) && !thug2.anims.has(n) && !skaterAnims.has(n)) {
                 skaterAnims.add(n);
