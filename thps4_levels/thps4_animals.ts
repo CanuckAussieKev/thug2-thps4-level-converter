@@ -32,6 +32,7 @@ import { checksum, Name, type Struct } from "thug2-level-converter-core/level_po
 import { untableAnim } from "thug2-level-converter-core/level_port/thug2_skeleton.ts";
 import { findCaseless, resolveInstall } from "thug2-level-converter-core/lib/install.ts";
 import { decodeLatin1, hex8 } from "thug2-level-converter-core/lib/text.ts";
+import { installPath } from "./install_path.ts";
 import {
     ANIMS,
     type AnimSet,
@@ -204,7 +205,7 @@ export class Thps4Animals {
     private tables: { q: Buffer; t: Buffer } | null = null;
 
     constructor(thps4Dir: string) {
-        this.data = path.join(resolveInstall(thps4Dir, "thps4"), "data");
+        this.data = installPath(resolveInstall(thps4Dir, "thps4"), "data");
         const read = (name: string): qb.QbFile => {
             const file = findCaseless(this.data, "scripts", name);
             if (file === null) throw new FormatError(`THPS4's scripts\\${name} not found`);

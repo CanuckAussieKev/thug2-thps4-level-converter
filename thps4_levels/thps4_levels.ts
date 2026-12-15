@@ -49,6 +49,7 @@ import * as compat from "thug2-thugpro-compat/profile.ts";
 import * as thugproGoals from "thug2-thugpro-compat/thugpro_goals.ts";
 import * as thugproKills from "thug2-thugpro-compat/thugpro_kills.ts";
 import { nodeArray } from "thug2-thugpro-compat/thugpro_nodes.ts";
+import { installPath } from "./install_path.ts";
 import * as thps4 from "./thps4.ts";
 import { Thps4Animals } from "./thps4_animals.ts";
 import * as thps4Cameras from "./thps4_cameras.ts";
@@ -149,7 +150,7 @@ export const COMPAT = {
 // THPS4's stream files (Data\streams\Snd<first hex digit>\Snd<checksum>.dee: Bink audio, as THUG2's pcm.wad entries).
 export function thps4Stream(thps4Dir: string, stream: number): string | null {
     const hex = stream.toString(16).padStart(8, "0");
-    const data = path.join(resolveInstall(thps4Dir, "thps4"), "data");
+    const data = installPath(resolveInstall(thps4Dir, "thps4"), "data");
     const folder = findCaseless(data, "streams", `Snd${hex[0]}`);
     return folder === null ? null : findCaseless(folder, `Snd${hex}.dee`);
 }
@@ -777,7 +778,7 @@ export function allPeopleNames(peds: Pick<thps4Peds.Thps4Peds, "ownNames">, leve
 export function levelStructs(thps4Dir: string): Map<string, Struct> {
     // THPS4's Levels.qb: its level structures by their level= name.
     const q = new qb.QbFile(
-        fs.readFileSync(path.join(resolveInstall(thps4Dir, "thps4"), "data", "scripts", "Levels.qb")),
+        fs.readFileSync(installPath(resolveInstall(thps4Dir, "thps4"), "data", "scripts", "Levels.qb")),
         "Levels.qb",
     );
     const found = new Map<string, Struct>();
@@ -944,7 +945,7 @@ const scriptNamesNs = (text: string): string[] => [...text.matchAll(/^script (\S
 const NEW_FILES = new Map<string, Buffer | string>();
 
 export function cmdConvert(args: Args): void {
-    const levelsDir = path.join(resolveInstall(args.thps4, "thps4"), "data", "levels");
+    const levelsDir = installPath(resolveInstall(args.thps4, "thps4"), "data", "levels");
     const out = args.out || path.join(args.thug2, STAGING);
     thps4Sounds.brought.paths.clear(); // (round T3GLASS: the sounds this convert's scripts load)
     args.ns = requireNs(args.ns); // (--ns, NEVERSCRIPT, ... or `npx thug2-neverscript fetch` - lib/neverscript.ts)
@@ -952,7 +953,7 @@ export function cmdConvert(args: Args): void {
     const thug2 = new pedsCars.Thug2Assets(args.thug2);
     const port = args.noScripts ? null : new thps4Scripts.Port(args.thps4, args.thug2);
     // (round NODROP: every script THPS4 defines, in any of its files - a script it defines nowhere is no drop)
-    if (port !== null) scriptPort.knowGameScriptsIn(path.join(resolveInstall(args.thps4, "thps4"), "data"), "thps4");
+    if (port !== null) scriptPort.knowGameScriptsIn(installPath(resolveInstall(args.thps4, "thps4"), "data"), "thps4");
     // THPS4's own people (thps4_peds.ts: its ped and pro models, skeleton and animations), where THPS4's skeleton is
     // THUG2's Ped_F; the peds whose models don't convert, and all without it, keep THUG2's (peds_cars / profile())
     const peds =
@@ -1780,7 +1781,7 @@ export function cmdConvert(args: Args): void {
         };
         // (round CAREERMOVES) THPS4's scripts beside the career - the pipeline makes its trick set from them - and its
         // skaters' default key bindings, the career profile's (core skater_profile.ts)
-        const scriptsDir = path.join(resolveInstall(args.thps4, "thps4"), "data", "scripts");
+        const scriptsDir = installPath(resolveInstall(args.thps4, "thps4"), "data", "scripts");
         const staged = careerTricks.stageScripts(
             scriptsDir,
             path.join(out, "careers", careerTricks.SCRIPTS_FOLDER("thps4")),
@@ -1831,7 +1832,7 @@ export function cmdMusic(args: Args): number {
 // --- self-check -------------------------------------------------------------------------------------------------
 
 export function cmdSelfcheck(args: Args): number {
-    const pre = path.join(args.thug2, "Data", "pre");
+    const pre = installPath(args.thug2, "Data", "pre");
     let [checked, failures] = common.thug2RoundTrips(pre, [
         "LAscn.prx",
         "LAcol.prx",
@@ -1839,7 +1840,7 @@ export function cmdSelfcheck(args: Args): number {
         "TestLevelcol.prx",
         ...args.extra,
     ]);
-    const levelsDir = path.join(resolveInstall(args.thps4, "thps4"), "data", "levels");
+    const levelsDir = installPath(resolveInstall(args.thps4, "thps4"), "data", "levels");
     for (const folder of fs.readdirSync(levelsDir).sort()) {
         for (const file of globAll(path.join(levelsDir, folder)).sort()) {
             const low = file.toLowerCase();

@@ -33,6 +33,7 @@ import * as thug2Col from "thug2-level-converter-core/level_port/thug2_col.ts";
 import * as thug2Scene from "thug2-level-converter-core/level_port/thug2_scene.ts";
 import { findPath, resolveInstall } from "thug2-level-converter-core/lib/install.ts";
 import { hex8 } from "thug2-level-converter-core/lib/text.ts";
+import { installPath } from "./install_path.ts";
 import * as thps4 from "./thps4.ts";
 
 // The folder under the overlay's models (and the node's model path's first part).
@@ -103,7 +104,7 @@ export class VehicleModels {
     }
 
     constructor(thps4Dir: string) {
-        this.modelsDir = path.join(resolveInstall(thps4Dir, "thps4"), "data", "models");
+        this.modelsDir = installPath(resolveInstall(thps4Dir, "thps4"), "data", "models");
     }
 
     model(file: string): Model | null {

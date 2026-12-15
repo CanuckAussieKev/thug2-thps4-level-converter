@@ -44,6 +44,7 @@ import { truthy } from "thug2-level-converter-core/lib/json.ts";
 import { Float, parseIntStrict } from "thug2-level-converter-core/lib/numbers.ts";
 import { valueText } from "thug2-level-converter-core/lib/text.ts";
 import * as thugproKills from "thug2-thugpro-compat/thugpro_kills.ts";
+import { installPath } from "./install_path.ts";
 import type { Animal, Thps4Animals } from "./thps4_animals.ts";
 import { fixGlyphs } from "./thps4_glyphs.ts";
 import { spawnOnObjects } from "./thps4_run_on_object.ts";
@@ -284,7 +285,7 @@ export class Port {
         this.thug2 = new scriptPort.Thug2(thug2Dir);
         this.assets = new pedsCars.Thug2Assets(thug2Dir);
         this.vehicles = new VehicleModels(thps4Dir);
-        const folder = path.join(resolveInstall(thps4Dir, "thps4"), "data", "scripts");
+        const folder = installPath(resolveInstall(thps4Dir, "thps4"), "data", "scripts");
         this.sources = fs
             .readdirSync(folder)
             .sort()

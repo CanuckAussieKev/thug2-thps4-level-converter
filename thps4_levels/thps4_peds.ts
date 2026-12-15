@@ -43,6 +43,7 @@ import * as thug2Scene from "thug2-level-converter-core/level_port/thug2_scene.t
 import { untableAnim } from "thug2-level-converter-core/level_port/thug2_skeleton.ts";
 import { findCaseless, resolveInstall } from "thug2-level-converter-core/lib/install.ts";
 import { decodeLatin1, hex8 } from "thug2-level-converter-core/lib/text.ts";
+import { installPath } from "./install_path.ts";
 import * as thps4 from "./thps4.ts";
 import { BONES, toThug2Skin } from "./thps4_skin.ts";
 import { findModelFile } from "./vehicle_models.ts";
@@ -287,7 +288,7 @@ export class Thps4Peds {
     private readonly female: Map<number, string>;
 
     constructor(thps4Dir: string, options: Thps4PedsOptions) {
-        this.data = path.join(resolveInstall(thps4Dir, "thps4"), "data");
+        this.data = installPath(resolveInstall(thps4Dir, "thps4"), "data");
         this.options = options;
         const read = (name: string): qb.QbFile => {
             const file = findCaseless(this.data, "scripts", name);
@@ -329,7 +330,7 @@ export class Thps4Peds {
             if (k.value === checksum("default_female_anim_assets")) this.animAssets.set(true, v);
         }
         this.walkSpeed = pathVelocity(pedAnim, checksum("ped_initialize_movement"));
-        const qbScripts = path.join(options.thug2, "Data", "pre", "qb_scripts.prx");
+        const qbScripts = installPath(options.thug2, "Data", "pre", "qb_scripts.prx");
         const ai = pedAiAnims(new Thug2Globals(qbScripts), options.thug2Anims);
         this.pedAi = ai.walker;
         this.skaterAi = ai.skater;

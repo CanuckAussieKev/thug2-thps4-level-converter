@@ -19,6 +19,7 @@ import { checksum } from "thug2-level-converter-core/level_port/qb.ts";
 import { Tok } from "thug2-level-converter-core/level_port/script_port.ts";
 import { readWav, type Wav, writeSnd } from "thug2-level-converter-core/level_port/snd.ts";
 import { findCaseless, resolveInstall } from "thug2-level-converter-core/lib/install.ts";
+import { installPath } from "./install_path.ts";
 
 export const SOUND_FOLDER = "thps4"; // under the overlay's sounds\
 export const LOAD_SOUND = checksum("LoadSound");
@@ -64,7 +65,7 @@ export function soundRewrites(found: SoundSet): ReadonlyMap<number, Rewrite> {
 // The recorded sounds as .snd files under <out>\sounds\thps4\ (their LoadSound paths); one line into the report. A
 // path no Data\Sounds file is found for is reported (the game's own scripts name sounds that were never shipped).
 export function writeSounds(thps4Dir: string, out: string, found: SoundSet, report: string[]): void {
-    const root = findCaseless(path.join(resolveInstall(thps4Dir, "thps4"), "Data"), "sounds", "Wav");
+    const root = findCaseless(installPath(resolveInstall(thps4Dir, "thps4"), "Data"), "sounds", "Wav");
     const missing: string[] = [];
     const unreadable: string[] = [];
     let written = 0;

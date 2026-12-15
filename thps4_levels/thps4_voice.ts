@@ -22,6 +22,7 @@ import { checksum } from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 import { findCaseless, resolveInstall } from "thug2-level-converter-core/lib/install.ts";
 import { decodeLatin1 } from "thug2-level-converter-core/lib/text.ts";
+import { installPath } from "./install_path.ts";
 
 // The kinds THUG2's goal ped plays by itself (play_objective_voice_line: Midgoal, the waiting pro's Far lines) and the
 // win fallback's (Success).
@@ -37,7 +38,7 @@ const PLAY_GOAL_WIN_STREAM = checksum("GoalManager_PlayGoalWinStream");
 // The checksums of THPS4's streams (Data\streams\Snd<digit>\Snd<checksum>.dee), read once.
 export function thps4StreamSet(thps4Dir: string): Set<number> {
     const out = new Set<number>();
-    const folder = findCaseless(path.join(resolveInstall(thps4Dir, "thps4"), "data"), "streams");
+    const folder = findCaseless(installPath(resolveInstall(thps4Dir, "thps4"), "data"), "streams");
     if (folder === null) return out;
     for (const sub of fs.readdirSync(folder)) {
         if (!/^snd[0-9a-f]$/i.test(sub)) continue;

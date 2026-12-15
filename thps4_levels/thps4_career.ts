@@ -28,6 +28,7 @@ import { checksum, Name, Struct } from "thug2-level-converter-core/level_port/qb
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 import { resolveInstall } from "thug2-level-converter-core/lib/install.ts";
 import { decodeLatin1, valueText } from "thug2-level-converter-core/lib/text.ts";
+import { installPath } from "./install_path.ts";
 import type { Thps4Animals } from "./thps4_animals.ts";
 import * as thps4CareerModels from "./thps4_career_models.ts";
 import * as thps4Cash from "./thps4_cash.ts";
@@ -316,7 +317,7 @@ interface FileSource {
 }
 
 export function goalScriptFiles(thps4Dir: string): FileSource[] {
-    const folder = path.join(resolveInstall(thps4Dir, "thps4"), "data", "scripts");
+    const folder = installPath(resolveInstall(thps4Dir, "thps4"), "data", "scripts");
     return fs
         .readdirSync(folder)
         .sort()

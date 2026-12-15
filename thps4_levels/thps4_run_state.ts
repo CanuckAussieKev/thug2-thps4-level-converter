@@ -47,6 +47,7 @@ import { exitWith, helpFromHeader, isMain, print, runMain } from "thug2-level-co
 import { resolveInstall } from "thug2-level-converter-core/lib/install.ts";
 import { jsonText } from "thug2-level-converter-core/lib/json.ts";
 import { writeText } from "thug2-level-converter-core/lib/text.ts";
+import { installPath } from "./install_path.ts";
 import { fixGlyphs } from "./thps4_glyphs.ts";
 
 // THPS4's script commands that reset the skater's run state (Skate4.exe; each reaches the 25 flags' clear):
@@ -380,7 +381,7 @@ export function main(argv: readonly string[] = process.argv.slice(2)): number {
     const thug2 = v.thug2 ?? "C:\\Games\\THUG2-2";
     const wanted = new Set(parsed.positionals.map((x) => x.toLowerCase()));
     // THPS4's own scripts (the scripts folder and the levels' files): which of them reset the skater
-    const thps4Data = path.join(resolveInstall(v.thps4 ?? "C:\\Games\\THPS4", "thps4"), "data");
+    const thps4Data = installPath(resolveInstall(v.thps4 ?? "C:\\Games\\THPS4", "thps4"), "data");
     const thps4Bodies = new Map<number, readonly Tok[]>();
     const walk = (dir: string): void => {
         for (const f of fs.readdirSync(dir).sort()) {
@@ -391,12 +392,12 @@ export function main(argv: readonly string[] = process.argv.slice(2)): number {
                     thps4Bodies.set(k, b);
         }
     };
-    walk(path.join(thps4Data, "scripts"));
-    walk(path.join(thps4Data, "levels"));
+    walk(installPath(thps4Data, "scripts"));
+    walk(installPath(thps4Data, "levels"));
     // (THUG2's scripts: a game unpacked to loose files - tools/qbjs/unpack_game.ts - keeps its archives in
     // thug2-decomp-backup)
     const packed = path.join(thug2, "thug2-decomp-backup");
-    const thug2Data = fs.existsSync(path.join(thug2, "Data", "pre", "qb_scripts.prx")) ? thug2 : packed;
+    const thug2Data = fs.existsSync(installPath(thug2, "Data", "pre", "qb_scripts.prx")) ? thug2 : packed;
     const resets = resetCommands(thps4Bodies, new scriptPort.Thug2(thug2Data).scripts);
     const staging = path.join(v.staging ?? path.join(thug2, "thug2-decomp-thps4"), "levels");
     const rows: TimedGoalRow[] = [];

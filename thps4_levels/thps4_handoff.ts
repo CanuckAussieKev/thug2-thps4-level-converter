@@ -17,10 +17,10 @@
 // nothing runs in a different order.
 
 import * as fs from "node:fs";
-import * as path from "node:path";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import { checksum, tokens } from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
+import { installPath } from "./install_path.ts";
 
 export const CLEANUP = checksum("Cleanup");
 const SPAWN_SCRIPT = checksum("SpawnScript");
@@ -82,7 +82,7 @@ const memo = new Map<string, Set<number>>();
 export function thug2LevelUnloaders(thug2Root: string): Set<number> {
     const known = memo.get(thug2Root);
     if (known !== undefined) return known;
-    const archive = path.join(thug2Root, "Data", "pre", "qb_scripts.prx");
+    const archive = installPath(thug2Root, "Data", "pre", "qb_scripts.prx");
     const files = fs.existsSync(archive)
         ? [...prx.entries(archive, (n) => n.toLowerCase().endsWith(".qb"))].map(([, data]) => data)
         : [];

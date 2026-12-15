@@ -22,6 +22,7 @@ import { THUG2_TERRAIN_TABLE } from "thug2-level-converter-core/level_port/thug2
 import { helpFromHeader, isMain, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
 import { resolveInstall } from "thug2-level-converter-core/lib/install.ts";
 import { requireNs } from "thug2-level-converter-core/lib/neverscript.ts";
+import { installPath } from "./install_path.ts";
 import * as thps4 from "./thps4.ts";
 
 export interface Thps4Terrain {
@@ -128,19 +129,19 @@ async function main(): Promise<number> {
             ns: { type: "string" },
         },
     });
-    const dataDir = path.join(resolveInstall(values.thps4 ?? "C:\\Games\\THPS4", "thps4"), "data");
-    const terrainQb = findFile(path.join(dataDir, "scripts"), "terrain.qb");
+    const dataDir = installPath(resolveInstall(values.thps4 ?? "C:\\Games\\THPS4", "thps4"), "data");
+    const terrainQb = findFile(installPath(dataDir, "scripts"), "terrain.qb");
     if (terrainQb === null) throw new Error(`no scripts\\terrain.qb in ${dataDir}`);
     const terrainNs =
         values["terrain-ns"] ??
-        (values.thug2 ? path.join(values.thug2, "Data", "scripts", "game", "terrain.ns") : null);
+        (values.thug2 ? installPath(values.thug2, "Data", "scripts", "game", "terrain.ns") : null);
     if (terrainNs === null) throw new Error("give --thug2 <game folder> or --terrain-ns <terrain.ns>");
     const source = readThps4Terrain(decompile(terrainQb, values.ns));
     const sounds = thug2Sounds(fs.readFileSync(terrainNs, "utf8"));
 
     const total = new Map<number, number>();
     const before = new Map<string, number>();
-    const levelsDir = path.join(dataDir, "levels");
+    const levelsDir = installPath(dataDir, "levels");
     for (const dir of fs.readdirSync(levelsDir).sort()) {
         const folder = path.join(levelsDir, dir);
         if (!fs.statSync(folder).isDirectory()) continue;
