@@ -1753,6 +1753,17 @@ export function cmdConvert(args: Args): void {
     // to a parameter is in the pack too (core streamsPlayed); a partial convert's other levels kept in the folder count
     // as well. Before, only the scripts each level brought were read.
     for (const c of streamPack.streamsPlayed(stagedLevelCode(out))) careerStreams.add(c);
+    // (round SKATERUI) the career's skaters' own voices - THPS4's PlaySkaterStream lines of each skater of its roster
+    // (thps4_voice.ts skaterVoiceStreams; the career's entry says how THPS4 names them: skater_voice below)
+    if (careerLevels.length) {
+        thps4Streams ??= thps4Voice.thps4StreamSet(args.thps4);
+        const skaterVoices = thps4Voice.skaterVoiceStreams(
+            careerFiles ?? thps4Career.goalScriptFiles(args.thps4),
+            thps4Streams,
+        );
+        for (const c of skaterVoices.streams) careerStreams.add(c);
+        report.push(skaterVoices.report);
+    }
     if (careerStreams.size || voiceStreams.size)
         report.push(writeStreams(args.thps4, args.thug2, out, careerStreams, voiceStreams));
     // (round T3GLASS) THPS4's sounds the scripts load: .snd files under sounds\thps4 (thps4_sounds.ts)
@@ -1795,6 +1806,8 @@ export function cmdConvert(args: Args): void {
             );
             if (shop !== null) career.shop = shop;
         }
+        // (round SKATERUI) how THPS4 named a skater's voice streams - the engine's PlaySkaterStream follows it
+        career.skater_voice = thps4Voice.SKATER_VOICE;
         // (round C4GOALS: the career owns its stats - THPS4's custom skater's: thps4_stats.ts)
         if (careerFiles) {
             const { skaters, ...stats } = thps4Stats.careerStats(careerFiles);
