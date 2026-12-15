@@ -152,3 +152,75 @@ export function winStreamRewrite(level: string): [number, (toks: scriptPort.Tok[
     const to = checksum(winStreamScriptName(level));
     return [PLAY_GOAL_WIN_STREAM, (toks) => [scriptPort.nameTok(to, toks[0]!.i), ...toks.slice(1)]];
 }
+
+// (round SKATERUI) THPS4's skater voices. PlaySkaterStream (THPS4.exe 0x004D5184, a case of the skater's member switch
+// 0x004D08E0) plays a random "<voice>_<type>NN" of the call's type - NN 01..its count, 10 by default (0x004D51AC) - the
+// first of a shuffled order that exists: <voice> is the skater's first name (its +0x6A0, the profile's first_name), with
+// "m" / "f" (0x005A6DC0 / 0x005A6DBC) by its is_male (+0x69C) appended when it isn't a pro (+0x699) - Tony_bail01,
+// Customm_bail01. THUG2's engine names the voice otherwise (a pro's last name, the profile's voice, else customM /
+// customF): the career's entry carries THPS4's rule (SKATER_VOICE, skater_voice=first_name - the engine's
+// cfunc_play_skater_stream follows it) and THPS4's streams of it go in the career's pack. THPS3.exe has no
+// PlaySkaterStream: its skaters had no voice.
+export const SKATER_VOICE = {
+    rule: "first_name",
+    source: "THPS4.exe 0x004D5184 (PlaySkaterStream: first_name, + m / f when not a pro)",
+} as const;
+const PLAY_SKATER_STREAM = checksum("PlaySkaterStream");
+const STREAM_COUNT = 0x58492707; // (PlaySkaterStream's count parameter - THPS4.exe 0x004D51A5's name)
+const DEFAULT_COUNT = 10;
+const EOL_TOKENS = new Set([0x01, 0x02]);
+
+// The voices of THPS4's skaters (skater_profile.qb master_skater_list: first_name, is_pro) and the types
+// (with their counts) its scripts' PlaySkaterStream calls name; the streams of those THPS4 has.
+export function skaterVoiceStreams(
+    files: readonly { data: Uint8Array; label: string }[],
+    have: ReadonlySet<number>,
+): { streams: Set<number>; voices: string[]; types: Map<string, number>; report: string } {
+    const voices = new Set<string>();
+    const profile = files.find((f) => f.label === "skater_profile.qb");
+    if (profile !== undefined) {
+        const q = new qb.QbFile(profile.data, profile.label);
+        const list = q.globals.find(([k]) => k.value === checksum("master_skater_list"))?.[1];
+        for (const s of Array.isArray(list) ? list : []) {
+            if (!(s instanceof qb.Struct)) continue;
+            const first = s.get("first_name");
+            if (typeof first !== "string") continue;
+            // (a skater who isn't a pro - the custom skater - is male or female as its Create-a-Skater sets it: both)
+            if (s.get("is_pro") === 1) voices.add(first);
+            else for (const sex of ["m", "f"]) voices.add(`${first}${sex}`);
+        }
+    }
+    const types = new Map<string, number>();
+    for (const f of files) {
+        const toks = [...qb.tokens(f.data)];
+        toks.forEach(([, t, p], k) => {
+            if (t !== 0x16 || scriptPort.u32(p) !== PLAY_SKATER_STREAM) return;
+            let type: string | undefined;
+            let count = DEFAULT_COUNT;
+            for (let j = k + 1; j + 2 < toks.length && !EOL_TOKENS.has(toks[j]![1]); j++) {
+                const [, kt, kp] = toks[j]!;
+                const [, et] = toks[j + 1]!;
+                const [, vt, vp] = toks[j + 2]!;
+                if (kt !== 0x16 || et !== 0x07) continue;
+                const key = scriptPort.u32(kp);
+                if (key === TYPE && (vt === 0x1b || vt === 0x1c)) type = decodeLatin1(qb.rstripNul(vp));
+                else if (key === STREAM_COUNT && vt === 0x17) count = vp.readInt32LE(0);
+            }
+            if (type !== undefined) types.set(type, Math.max(types.get(type) ?? 0, count));
+        });
+    }
+    const streams = new Set<number>();
+    for (const voice of voices)
+        for (const [type, count] of types)
+            for (let n = 1; n <= count; n++) {
+                const c = checksum(`${voice}_${type}${String(n).padStart(2, "0")}`);
+                if (have.has(c)) streams.add(c);
+            }
+    const typeList = [...types].map(([t, n]) => `${t} (${n})`).join(", ");
+    return {
+        streams,
+        voices: [...voices],
+        types,
+        report: `skater voices: ${streams.size} streams of ${voices.size} skaters' voices, types ${typeList || "none"}`,
+    };
+}
