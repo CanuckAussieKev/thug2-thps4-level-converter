@@ -1,6 +1,6 @@
-// NOT ORIGINAL - the career leaves THPS4's "Do you want to save now?" out (round C4FLOW): the career saves itself on
-// every goal won, so the prompt after the rewards (goal_want_to_save, then WaitForEvent goal_wait_for_save) goes, and
-// no other WaitForEvent does.
+// NOT ORIGINAL - THPS4's "Do you want to save now?" in the career (round C4FLOW left it out; port decision D-114, round
+// PHYS23, keeps it): the prompt after the rewards (goal_want_to_save, then WaitForEvent goal_wait_for_save) stays, and its
+// Yes saves the career's own file before going the dialog's way back.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -10,16 +10,29 @@ import { careerRewrites, PREFIX } from "./thps4_career.ts";
 
 const name = (text: string, i: number): Tok => new Tok(0x16, Buffer.from(Uint32Array.of(checksum(text)).buffer), i);
 
-test("careerRewrites: the save prompt and its wait are left out, other waits kept", () => {
+test("careerRewrites (D-114): the save prompt and its wait are kept; Yes saves the career, then its way back", () => {
     const rewrites = careerRewrites([]);
-    const ask = rewrites.get(checksum(`${PREFIX}goal_want_to_save`));
-    assert.ok(ask);
-    assert.equal(ask([name(`${PREFIX}goal_want_to_save`, 0)]), null);
-    const wait = rewrites.get(checksum("WaitForEvent"));
-    assert.ok(wait);
-    assert.equal(wait([name("WaitForEvent", 0), name("Type", 1), name("goal_wait_for_save", 2)]), null);
-    const other = [name("WaitForEvent", 0), name("Type", 1), name("goal_got_reward_done", 2)];
-    assert.equal(wait(other), other);
+    assert.equal(rewrites.get(checksum(`${PREFIX}goal_want_to_save`)), undefined);
+    assert.equal(rewrites.get(checksum("WaitForEvent")), undefined);
+    const save = rewrites.get(checksum(`${PREFIX}launch_beat_goal_save_game_sequence`));
+    assert.ok(save);
+    const eol = new Tok(0x01, Buffer.alloc(0), 5);
+    const out = save([
+        name(`${PREFIX}launch_beat_goal_save_game_sequence`, 0),
+        name("pad_back_script", 1),
+        new Tok(0x07, Buffer.alloc(0), 2),
+        name(`${PREFIX}goal_save_reject`, 3),
+        name("no_cam_anim", 4),
+        eol,
+    ])!;
+    assert.deepEqual(
+        out.map((t) => (t.t === 0x16 ? t.name() : t.t)),
+        [checksum("PortedCareer_Save"), 0x01, checksum(`${PREFIX}goal_save_reject`), 0x01],
+    );
+    assert.deepEqual(
+        save([name("launch_beat_goal_save_game_sequence", 0)])!.map((t) => t.name()),
+        [checksum("PortedCareer_Save")],
+    );
 });
 
 test("careerRewrites (round C4ANIM): a goal wrapper's call shows the goal's clock unless unlimited_time", () => {

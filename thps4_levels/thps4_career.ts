@@ -130,7 +130,6 @@ type Rewrite = (toks: scriptPort.Tok[]) => scriptPort.Tok[] | null;
 // is_career=0): THPS4's career test. Only College's intro asks it (Sch_Scripts.qb SCH_Ped_ExplainsGoals: in the
 // career, with no goal points yet - the career's own, PortedCareer keeps them apart from THUG2's); no THPS4 goal file
 // or other level script names is_career.
-const WAIT_FOR_SAVE = checksum("goal_wait_for_save");
 const UNLIMITED_TIME = checksum("unlimited_time");
 const SHOW_GOAL_TIMER = checksum("show_goal_timer");
 const CAN_RETRY_GOAL = checksum("can_retry_goal");
@@ -187,22 +186,40 @@ export function careerRewrites(
         return [...toks.slice(0, end), ...added, ...toks.slice(end)];
     };
     // THPS4's "Do you want to save now?" after each goal's rewards (goal_utilities goal_give_rewards: goal_want_to_save,
-    // then WaitForEvent goal_wait_for_save): left out - the ported career saves itself on every goal won
-    // (PortedCareer, the engine's ported_career.cpp), and the memory-card save it would start holds only THUG2's own
-    // progress, never the career's. The dialog's two scripts are then never reached, so not brought.
-    const saveAsk: Rewrite = () => null;
-    const saveWait: Rewrite = (toks) => (toks.some((t) => t.name() === WAIT_FOR_SAVE) ? null : toks);
+    // then WaitForEvent goal_wait_for_save) is kept (port decision D-114, round PHYS23): its dialog (THUG2's
+    // create_snazzy_dialog_box, drawn by the new front end) and its two answers, THPS4's goal_save_accept /
+    // goal_save_reject. Yes started THPS4's memory-card save of the game (launch_beat_goal_save_game_sequence
+    // pad_back_script=goal_save_reject) - the save that holds the ported career is the career's own file: saveCareer.
     const out = new Map<number, Rewrite>([
         [checksum("MakeSkaterGoto"), goto],
         [checksum("GameModeEquals"), careerMode],
         [checksum("IsCareerMode"), thps4Scripts.isCareerMode],
         ...thps4Scripts.PAUSE_REWRITES,
-        [checksum(`${PREFIX}goal_want_to_save`), saveAsk],
-        [checksum("WaitForEvent"), saveWait],
+        // (memcard.qb's: the brought scripts' calls name it with the prefix, whether or not it is brought)
+        [checksum("launch_beat_goal_save_game_sequence"), saveCareer],
+        [checksum(`${PREFIX}launch_beat_goal_save_game_sequence`), saveCareer],
     ]);
     for (const w of wrappers) out.set(w, wrapperCall);
     return out;
 }
+
+const PORTED_CAREER_SAVE = checksum("PortedCareer_Save");
+const PAD_BACK_SCRIPT = checksum("pad_back_script");
+// THPS4's beat-goal save (`launch_beat_goal_save_game_sequence pad_back_script=<script> ...`: the memory-card save, whose
+// way out is <script>) as the ported career's: its file written (PortedCareer_Save - the engine's ported_career.cpp),
+// then <script> - for the goal's save dialog goal_save_reject, which closes the menu and fires goal_wait_for_save, the
+// event goal_give_rewards waits for. With no pad_back_script, only the save.
+export const saveCareer: Rewrite = (toks) => {
+    const i = toks[0]!.i;
+    const out = [scriptPort.nameTok(PORTED_CAREER_SAVE, i)];
+    const at = toks.findIndex((t) => t.name() === PAD_BACK_SCRIPT);
+    const after = at >= 0 ? toks[at + 2] : undefined;
+    if (after !== undefined && toks[at + 1]!.t === 0x07 && after.name() !== null)
+        out.push(new scriptPort.Tok(0x01, Buffer.alloc(0), i), scriptPort.nameTok(after.name()!, i));
+    let end = toks.length;
+    while (end > 0 && scriptPort.EOL.includes(toks[end - 1]!.t)) end--;
+    return [...out, ...toks.slice(end)];
+};
 
 // THPS4's CreateLocal / KillLocal (skutils.qb: `create <...>` / `kill <...>` - the goals' S-K-A-T-E / C-O-M-B-O letters,
 // pick-ups and props: goal_skate_letters.qb Create_skate, goal_combo_scripts.qb) called as the Create / Kill they pass
@@ -284,15 +301,23 @@ export const anyRunner = thps4Scripts.anyRunner;
 // <script>` hand it to the skater too - THPS4's Skater_GoalInit, which goal_play_cam_anim sends the skater to (port
 // decision D-110), lives among the pros' scripts in pro_anims.qb; translated as a ped's, its skater commands were left
 // out (NotInBail, StopBalanceTrick, ClearTrickQueue, SetRollingFriction, DisablePlayerInput...).
-export function runnerContexts(bodies: Iterable<readonly scriptPort.Tok[]>): Map<number, scriptPort.Context> {
+// (`only`: just those commands' hand-offs - skaterStateScripts)
+export function runnerContexts(
+    bodies: Iterable<readonly scriptPort.Tok[]>,
+    only?: ReadonlySet<number>,
+): Map<number, scriptPort.Context> {
     const style = checksum("style");
-    const commands = new Map<number, scriptPort.Context>([
-        [checksum("RunScriptOnScreenElement"), SCREEN_ELEMENT],
-        [checksum("RunScriptOnObject"), scriptPort.OBJECT],
-        [checksum("SpawnSkaterScript"), scriptPort.SKATER],
-        [checksum("MakeSkaterGoto"), scriptPort.SKATER],
-        [checksum("MakeSkaterGosub"), scriptPort.SKATER],
-    ]);
+    const commands = new Map<number, scriptPort.Context>(
+        (
+            [
+                [checksum("RunScriptOnScreenElement"), SCREEN_ELEMENT],
+                [checksum("RunScriptOnObject"), scriptPort.OBJECT],
+                [checksum("SpawnSkaterScript"), scriptPort.SKATER],
+                [checksum("MakeSkaterGoto"), scriptPort.SKATER],
+                [checksum("MakeSkaterGosub"), scriptPort.SKATER],
+            ] as [number, scriptPort.Context][]
+        ).filter(([k]) => only === undefined || only.has(k)),
+    );
     const out = new Map<number, scriptPort.Context>();
     const put = (name: number, context: scriptPort.Context): void => {
         if (out.get(name) !== SCREEN_ELEMENT) out.set(name, context);
@@ -301,7 +326,7 @@ export function runnerContexts(bodies: Iterable<readonly scriptPort.Tok[]>): Map
         for (let k = 0; k < body.length; k++) {
             const tok = body[k]!;
             if (tok.t !== 0x16) continue;
-            if (tok.name() === style && body[k + 1]?.t === 0x07 && body[k + 2]?.t === 0x16)
+            if (only === undefined && tok.name() === style && body[k + 1]?.t === 0x07 && body[k + 2]?.t === 0x16)
                 put(body[k + 2]!.name()!, SCREEN_ELEMENT);
             const context = commands.get(tok.name()!);
             if (context === undefined) continue;
@@ -321,6 +346,24 @@ export function runnerContexts(bodies: Iterable<readonly scriptPort.Tok[]>): Map
             }
         }
     }
+    return out;
+}
+
+// (round PHYS23, port decision D-112) The scripts the statements of `bodies` make the skater's state - `MakeSkaterGoto` /
+// `MakeSkaterGosub <script>` (runnerContexts' skater hand-offs, without SpawnSkaterScript: a spawned script runs beside
+// the skater's own) - in `defined` (the career's sources). Such a state is the skater's own script, as a skater file's
+// state brought along is (core Translator.skaterStates, round PUSHPED / D-108): it keeps every command THUG2 has that
+// LEFT_OUT keeps level scripts from running on the skater. THPS4's Skater_GoalInit (pro_anims.qb, D-110) lost
+// NotifyBailDone and `SwitchOffAtomic special_item` - THPS4.exe 0x0050DD00 tells the server the bail is done (message
+// 0x45, as THUG2's 0x005A1050), SwitchOffAtomic hides the skater's geometry by name, as THUG2's model member.
+export function skaterStateScripts(
+    bodies: Iterable<readonly scriptPort.Tok[]>,
+    defined: ReadonlySet<number>,
+): Set<number> {
+    const goto = new Set([checksum("MakeSkaterGoto"), checksum("MakeSkaterGosub")]);
+    const out = new Set<number>();
+    for (const [name, context] of runnerContexts(bodies, goto))
+        if (context === scriptPort.SKATER && defined.has(name)) out.add(name);
     return out;
 }
 
@@ -1399,6 +1442,17 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     ))
         rewrites.set(k, v);
     const runners = runnerContexts(sources.flatMap((s) => [...s.scripts.values()]));
+    const skaterStates = skaterStateScripts(
+        sources.flatMap((s) => [...s.scripts.values()]),
+        new Set(sources.flatMap((s) => [...s.scripts.keys()])),
+    );
+    if (skaterStates.size)
+        report.push(
+            `the skater's states its statements name, the skater's own scripts (D-112): ${[...skaterStates]
+                .map((n) => names.get(n) ?? n.toString(16))
+                .sort()
+                .join(", ")}`,
+        );
     // (round C4ANIM: THPS4's pro animation scripts - pro_anims.qb's - run on the goals' pros, peds: their animations,
     // turns and jumps kept - as objects' they were left out, and the pros stood still) - those no statement hands to
     // someone else (round PHYS22: Skater_GoalInit is the skater's)
@@ -1784,6 +1838,8 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
                 // command is kept, and on an object without the component the game reports it and goes on)
                 components: { [scriptPort.NONE]: anyRunner(thug2), [scriptPort.OBJECT]: anyRunner(thug2) },
             });
+            // (round PHYS23, D-112: the skater's states the career's own statements name - skaterStateScripts)
+            for (const state of skaterStates) translator.skaterStates.add(state);
             out = translator.run(roots);
             let grew = false;
             const visit = (name: number, scopedUse = false): void => {
@@ -2349,6 +2405,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     names.set(checksum("GameModeEquals"), "GameModeEquals");
     names.set(SHOW_GOAL_TIMER, "show_goal_timer"); // (careerRewrites')
     names.set(CAN_RETRY_GOAL, "can_retry_goal"); // (careerRewrites')
+    names.set(PORTED_CAREER_SAVE, "PortedCareer_Save"); // (careerRewrites' saveCareer)
     names.set(ACTIVE_WHILE_PAUSED, "active_while_paused"); // (careerRewrites')
     names.set(checksum(thps4Cash.ADD_CASH), thps4Cash.ADD_CASH); // (round C4CASH: the cash commands, LOCAL_COMMANDS')
     names.set(checksum(thps4Cash.GET_CASH), thps4Cash.GET_CASH);
