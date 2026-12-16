@@ -356,6 +356,27 @@ export class Thps4Animals {
         return { skeleton: rig.skeleton, anims: rig.anims, model: `${MODELS}\\${rel.replaceAll("/", "\\")}.skin` };
     }
 
+    // (round T4SEL) A special item's details structure (specialitems.qb guitar_details: Class=GameObject
+    // Type=SpecialItem skeletonName=si_generic animName=animload_si_generic model="specialitems/guitar/guitar.skin" -
+    // what CreateSpecialItem makes the object from) as THUG2's: THPS4 found an object's animations by its animName, the
+    // set's reference (startup.qb load_special_items: `SetReferenceChecksum animload_SI_Generic` then the set), THUG2
+    // by its ReferenceChecksum, else its skeleton's name (0x00480410). So its skeleton, model and set are made as an
+    // animal's (make: the set loaded under our skeleton's name, which the structure then names), the structure's names
+    // ours. Null: not a skin on one of THPS4's own skeletons other than its people's, or it doesn't convert (why in
+    // failures).
+    specialItem(details: Struct): Animal | null {
+        const skeleton = details.get("SkeletonName");
+        const model = details.get("model");
+        if (!(skeleton instanceof Name) || !this.skeletons.has(skeleton.value) || this.people.has(skeleton.value))
+            return null;
+        if (typeof model !== "string" || !/\.skin\0*$/i.test(model)) return null;
+        const set = details.get("AnimName");
+        const text = model.replace(/\0+$/, "");
+        const key = `${skeleton.value}|${set instanceof Name ? set.value : 0}|${text.toLowerCase()}`;
+        if (!this.made.has(key)) this.made.set(key, this.make(skeleton.value, set, text));
+        return this.made.get(key)!;
+    }
+
     // The animations an animal can play (its set's names).
     anims(animal: Animal): Set<number> {
         const set = this.sets.get(animal.set);
