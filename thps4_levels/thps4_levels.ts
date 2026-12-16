@@ -804,24 +804,92 @@ const AXES: Readonly<Record<string, number>> = { x: 0, y: 1, z: 2 };
 // when play started (port changes, rule created_in_play - PC-THPS4-3: target.node, set.CreatedAtStart). The skate shop: the
 // menu kills SSO_Fence05 (create_ss_menu) and the practice run creates it again (start_practice_run_skater) - the
 // fence piece at the end of the halfpipe (the user, 2026-10-19: a gap there).
+// The level starts in that state whole (round ZFSHOP): the THPS4 script that creates the node in play
+// (`gameScripts`: THPS4's own script files) - every node it creates is created at the start, every node it kills
+// isn't. THPS4's practice run made SSO_Fence05 and killed SSO_Fence02 - the menu's piece of the same fence, in the
+// same place (the menu shows Fence02 and kills Fence05): with Fence05 alone made at the start, the playable shop drew
+// both, z-fighting, a state THPS4 never shows.
 const reEscape = (text: string): string => text.replace(/[^A-Za-z0-9_]/g, "\\$&");
+const NAME_KEY = qb.checksum("name");
+const CREATE = qb.checksum("Create");
+const KILL = qb.checksum("Kill");
 
-export function createdInPlay(textIn: string, base: string, report: string[]): string {
+// The nodes (checksums) THPS4's scripts that create `node` by name (`Create name=<node>`) create and kill by name -
+// its play state (createdInPlay).
+export function playState(
+    gameScripts: readonly { data: Uint8Array; label: string }[],
+    node: string,
+): { create: Set<number>; kill: Set<number> } {
+    const create = new Set<number>();
+    const kill = new Set<number>();
+    const wanted = qb.checksum(node);
+    for (const f of gameScripts) {
+        let q: qb.QbFile;
+        try {
+            q = new qb.QbFile(f.data, f.label);
+        } catch {
+            continue;
+        }
+        const named = (line: qb.Statement): [number, number] | null => {
+            const verb = line[0]?.[0] === 0x16 && line[0][1].length === 4 ? line[0][1].readUInt32LE(0) : -1;
+            if (verb !== CREATE && verb !== KILL) return null;
+            for (let k = 2; k < line.length; k++) {
+                const [t, payload] = line[k]!;
+                const key = line[k - 2]!;
+                if (t === 0x16 && line[k - 1]![0] === 0x07 && key[0] === 0x16 && key[1].readUInt32LE(0) === NAME_KEY)
+                    return [verb, payload.readUInt32LE(0)];
+            }
+            return null;
+        };
+        for (const lines of q.scripts.values()) {
+            const statements = lines.map(named).filter((x) => x !== null);
+            if (!statements.some(([verb, c]) => verb === CREATE && c === wanted)) continue;
+            for (const [verb, c] of statements) (verb === CREATE ? create : kill).add(c);
+        }
+    }
+    return { create, kill };
+}
+
+export function createdInPlay(
+    textIn: string,
+    base: string,
+    report: string[],
+    gameScripts: readonly { data: Uint8Array; label: string }[] = [],
+): string {
     let text = textIn;
+    const nodeOf = (name: string) => search(new RegExp(`\\{[^{}]*\\bName=${reEscape(name)}\\b[^{}]*\\}`), text);
     for (const change of portChanges("created_in_play", base)) {
         const name = String((change.target as { node: string }).node);
-        const node = search(new RegExp(`\\{[^{}]*\\bName=${reEscape(name)}\\b[^{}]*\\}`), text);
         // (a "set" on a node the level hasn't is an error, never an add)
-        if (!node) throw new FormatError(`${base}: ${change.id} sets ${name}, which the node array hasn't`);
-        if (!search(/\bCreatedAtStart\b/, node.group(0)!)) {
+        if (!nodeOf(name)) throw new FormatError(`${base}: ${change.id} sets ${name}, which the node array hasn't`);
+        const state = playState(gameScripts, name);
+        state.create.add(qb.checksum(name));
+        // (the level's node names, by checksum: the scripts name them by checksum)
+        const names = new Map<number, string>();
+        for (const m of text.matchAll(/\bName=([A-Za-z0-9_]+)/g)) names.set(qb.checksum(m[1]!), m[1]!);
+        const nodesIn = (set: Set<number>) =>
+            [...set]
+                .map((c) => names.get(c))
+                .filter((x) => x !== undefined)
+                .sort();
+        for (const made of nodesIn(state.create)) {
+            const node = nodeOf(made);
+            if (!node || search(/\bCreatedAtStart\b/, node.group(0)!)) continue;
             const fixed = sub(
-                new RegExp(`\\bName=${reEscape(name)}\\b`),
-                () => `Name=${name} CreatedAtStart`,
+                new RegExp(`\\bName=${reEscape(made)}\\b`),
+                () => `Name=${made} CreatedAtStart`,
                 node.group(0)!,
                 1,
             );
             text = text.slice(0, node.start()) + fixed + text.slice(node.end());
-            report.push(`  ${base}: ${name} created at the start (THPS4's practice run created it)`);
+            report.push(`  ${base}: ${made} created at the start (THPS4's practice run created it)`);
+        }
+        for (const killed of nodesIn(state.kill)) {
+            const node = nodeOf(killed);
+            if (!node || !search(/\bCreatedAtStart\b/, node.group(0)!)) continue;
+            const fixed = sub(/\s*\bCreatedAtStart\b(?!\s*=)/, () => "", node.group(0)!, 1);
+            text = text.slice(0, node.start()) + fixed + text.slice(node.end());
+            report.push(`  ${base}: ${killed} not created at the start (THPS4's practice run killed it)`);
         }
     }
     return text;
@@ -979,6 +1047,8 @@ export function cmdConvert(args: Args): void {
     const skiesDone = new Set<string>();
     const modelsWritten = new Set<string>(); // (THPS4's vehicle models written to <out>\models, lower case)
     let careerFiles: ReturnType<typeof thps4Career.goalScriptFiles> | null = null; // (THPS4's scripts, read once)
+    // (the game's script files' scripts that run in each level, by its folder's name in lower case - read once)
+    let runsIn: Map<string, common.ScriptFile[]> | null = null;
     const careerLevels: thps4Career.ConvertedCareerLevel[] = [];
     const careerStreams = new Set<number>(); // (the streams the careers' scripts play on objects: the stream pack)
     // (round C4GOALS: the goals' voice-overs - the name THUG2 asks for -> THPS4's stream: thps4_voice.ts)
@@ -1355,7 +1425,8 @@ export function cmdConvert(args: Args): void {
         text += pedsCars.scriptsNs(movingScripts) + extraText + netScripts + animsText + netAnimsText;
         // (TrickObject / Cluster stay on every node, also on skinned sectors convertScene leaves out - as THPS4 and
         // THUGPRO have them; the graffiti code tolerates a missing sector: PC-THPS4-7 retired, round TPPASS2-GEO)
-        text = createdInPlay(text, base, report);
+        careerFiles ??= thps4Career.goalScriptFiles(args.thps4);
+        text = createdInPlay(text, base, report, careerFiles);
         const levelDir = staging.freshLevelFolder(out, name);
         fs.mkdirSync(levelDir, { recursive: true });
         const qbPath = path.join(levelDir, `${name}.qb`);
@@ -1451,14 +1522,14 @@ export function cmdConvert(args: Args): void {
         // (round NOHIDE: no proximity hiding - core proxim_hide.ts on the watchers' scripts)
         report.push(`  ${proximHide.noHideFolder(levelDir, name, { proxims })}`);
         // (z-fighting: the scene's coplanar overlaps resolved, once its qb says what is drawn - zfight_resolve.ts)
-        // (round SHOPCAM4: with THPS4's own script files - they show and hide the level's sectors too)
+        // (round SHOPCAM4: with THPS4's own script files - they show and hide the level's sectors too; round ZFSHOP:
+        // only the scripts that run in the level - core common.levelGameScripts)
         careerFiles ??= thps4Career.goalScriptFiles(args.thps4);
-        common.resolveZFight(
-            levelDir,
-            name,
-            report,
+        runsIn ??= common.levelGameScripts(
             careerFiles.map((f) => ({ file: f.label, data: f.data })),
+            common.levelFolderScripts(levelsDir),
         );
+        common.resolveZFight(levelDir, name, report, runsIn.get(path.basename(folder).toLowerCase()) ?? []);
         if (stats !== null) report.push(`  nodes: ${converted.length} of ${array.length} kept ${valueText(stats)}`);
         report.push(`  ${triggers.size} kill zones`);
 

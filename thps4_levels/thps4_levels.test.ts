@@ -186,6 +186,39 @@ test("port changes: every entry has id / op / target / why, read whatever the pr
     );
 });
 
+// (round ZFSHOP) The playable skate shop starts in THPS4's practice-run state whole: the script that creates the
+// PC-THPS4-3 node in play (skateshop.qb start_practice_run_skater) also kills the menu's piece of the fence - with only
+// the created half, the level drew both pieces, z-fighting.
+test("created_in_play: the level starts in the state of the script that creates the node", () => {
+    const tok = (t: number, value?: number): Buffer => {
+        if (value === undefined) return Buffer.from([t]);
+        const b = Buffer.alloc(5);
+        b[0] = t;
+        b.writeUInt32LE(value >>> 0, 1);
+        return b;
+    };
+    const name = (n: string): Buffer => tok(0x16, qb.checksum(n));
+    const line = (verb: string, node: string) => [name(verb), name("name"), tok(0x07), name(node), tok(0x01)];
+    // script menu: kill Fence05, create Fence02; script practice: create Fence05, kill Fence02
+    const skateshop = Buffer.concat([
+        ...[tok(0x23), name("menu"), tok(0x01), ...line("kill", "SSO_Fence05"), ...line("create", "SSO_Fence02")],
+        ...[tok(0x24), tok(0x01)],
+        ...[tok(0x23), name("practice"), tok(0x01), ...line("create", "SSO_Fence05"), ...line("kill", "SSO_Fence02")],
+        ...[tok(0x24), tok(0x01), tok(0x00)],
+    ]);
+    const text =
+        "{Name=SSO_Fence02 CreatedAtStart Class=LevelGeometry}\n{Name=SSO_Fence05 Class=LevelGeometry}\n" +
+        "{Name=SSO_Fence01 CreatedAtStart Class=LevelGeometry}";
+    const report: string[] = [];
+    const out = createdInPlay(text, "SkateShop", report, [{ data: skateshop, label: "skateshop.qb" }]);
+    assert.equal(
+        out,
+        "{Name=SSO_Fence02 Class=LevelGeometry}\n{Name=SSO_Fence05 CreatedAtStart Class=LevelGeometry}\n" +
+            "{Name=SSO_Fence01 CreatedAtStart Class=LevelGeometry}",
+    );
+    assert.equal(report.length, 2);
+});
+
 // z-fighting gates (thug2-level-converter-core/level_port/zfight_gate.ts): each level as the converter wrote and resolved it, at most
 // what it was when the gate was set (2026-10-25, C:\Games\THUG2-4) - skipped
 // where there is no such conversion (THUG2_ZFIGHT_GAME: the game folder, default the main install).
