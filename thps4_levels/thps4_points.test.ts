@@ -12,7 +12,6 @@ import {
     GET_FLAG,
     GET_GOAL_TOTAL,
     goalTotalEdits,
-    HUD_SCRIPTS,
     levelTable,
     NEW_LEVEL_ACCEPT,
     OWN_TABLE,
@@ -89,7 +88,7 @@ test("goal_utilities' edits: the level table, global flags, IsDemo, the pro chal
         [checksum("thps4_GoalManager_HideGoalPoints"), "thps4_GoalManager_HideGoalPoints"],
     ]);
     const table = [new Struct([])];
-    assert.equal(editGoalUtilities(source, names, table), 7);
+    assert.equal(editGoalUtilities(source, names, table), 5);
     const body = source.scripts.get(checksum("thps4_goal_give_rewards"))!;
     const named = body.map((t) => t.name());
     assert.equal(named[0], checksum(GET_FLAG));
@@ -99,14 +98,12 @@ test("goal_utilities' edits: the level table, global flags, IsDemo, the pro chal
     assert.equal(named[12], checksum(OWN_TABLE));
     assert.equal(named[13], checksum(NEW_LEVEL_ACCEPT));
     assert.equal(source.globals.get(checksum(OWN_TABLE)), table);
-    // (the HUD calls: the career's bar shown with its text / hidden)
+    // (round PHYS24, D-113: THPS4's own HUD scripts translated as they are - their bodies untouched)
     const show = source.scripts.get(checksum("thps4_GoalManager_ShowGoalPoints"))!;
     assert.deepEqual(
-        show.filter((t) => t.t === 0x16).map((t) => names.get(t.name()!)),
-        [...HUD_SCRIPTS.get("thps4_GoalManager_ShowGoalPoints")!],
+        show.map((t) => t.name()),
+        [checksum("DoScreenElementMorph"), null],
     );
-    // (the body starts with an empty defaults' line: else the statement's names are read as default parameters)
-    assert.equal(show[0]!.t, 0x01);
     // (no table: the level table's name is left as it is)
     const again = new Source(Buffer.alloc(0), "goal_utilities.qb");
     again.scripts.set(1, [nm("level_select_menu_level_info")]);

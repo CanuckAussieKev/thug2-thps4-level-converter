@@ -113,7 +113,13 @@ test("stat points: goal_rewards' reward_stat, the wrapper call given it, the poi
     const other = [nm("ForEachIn"), nm("list"), nm("do"), op(0x07), nm("something"), op(0x01)];
     assert.equal(each(other), other);
     const props = statements.get(checksum("SetScreenElementProps"))!;
-    assert.equal(props([nm("SetScreenElementProps"), nm("id"), op(0x07), nm("stats_menu"), op(0x01)]), null);
+    // (round PHYS24, D-115 (a): kept, stats_menu naming the career's stats screen's anchor)
+    assert.deepEqual(
+        props([nm("SetScreenElementProps"), nm("id"), op(0x07), nm("stats_menu"), op(0x01)])!.map((t) => t.name()),
+        [checksum("SetScreenElementProps"), checksum("id"), null, checksum("classic_stats_menu"), null],
+    );
+    const plain = [nm("SetScreenElementProps"), nm("id"), op(0x07), nm("other"), op(0x01)];
+    assert.deepEqual(props(plain), plain);
 });
 
 test("levelHandOffs: the THPS4 scripts the level's scripts name and only the career brings", () => {
