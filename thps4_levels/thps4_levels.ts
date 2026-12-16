@@ -1451,7 +1451,14 @@ export function cmdConvert(args: Args): void {
         // (round NOHIDE: no proximity hiding - core proxim_hide.ts on the watchers' scripts)
         report.push(`  ${proximHide.noHideFolder(levelDir, name, { proxims })}`);
         // (z-fighting: the scene's coplanar overlaps resolved, once its qb says what is drawn - zfight_resolve.ts)
-        common.resolveZFight(levelDir, name, report);
+        // (round SHOPCAM4: with THPS4's own script files - they show and hide the level's sectors too)
+        careerFiles ??= thps4Career.goalScriptFiles(args.thps4);
+        common.resolveZFight(
+            levelDir,
+            name,
+            report,
+            careerFiles.map((f) => ({ file: f.label, data: f.data })),
+        );
         if (stats !== null) report.push(`  nodes: ${converted.length} of ${array.length} kept ${valueText(stats)}`);
         report.push(`  ${triggers.size} kill zones`);
 
