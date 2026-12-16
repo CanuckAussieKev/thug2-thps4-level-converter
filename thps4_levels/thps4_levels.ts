@@ -1119,7 +1119,10 @@ export function cmdConvert(args: Args): void {
             );
             ({ converted, kills, scripts: brought, text: extraText, hasSetup, proxims } = result);
             freeSkateContexts = result.translator.contexts;
-            freeSkateDropped = result.translator.droppedIn;
+            // (round FREEANIMS2: not the skater states free skate brought - skaterStates, D-108 / D-118: the career's
+            // skater layer holds THPS4's by their own names)
+            const skaterStates = result.translator.skaterStates;
+            freeSkateDropped = new Set([...result.translator.droppedIn].filter((s) => !skaterStates.has(s)));
             // (round FLOATGOAL: the models' scripts go into the models' files)
             for (const [k, v] of vehicleModels_.takeModelScripts(brought, modelScripts.values()))
                 broughtModelScripts.set(k, v);

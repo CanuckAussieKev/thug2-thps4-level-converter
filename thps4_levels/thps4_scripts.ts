@@ -1284,6 +1284,9 @@ export function convert(
             names,
             {
                 scopeGlobals: "thps4", // (round CAREERGLOBALS: a global of THUG2's name is THPS4's own copy)
+                // (round FREEANIMS2, D-118: a model's scripts are written once, into its .qb, for free skate and the
+                // career - the states they send the skater to stay by name, as the career's skater layer has them)
+                sharedLabels: [MODEL_SCRIPTS],
                 provided,
                 undrawn,
                 leftOut: options.leftOut ?? [],
