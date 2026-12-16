@@ -30,8 +30,10 @@
 //   - the dialog's Change Level the career's own level list with its Back handing the goal flow back
 //     (ported_career_new_level_accept) - THUG2's launch_level_select_menu there ends in the career's menu, which would
 //     leave the goal waiting for the dialog to finish for ever;
-//   - GoalManager_ShowGoalPoints / HideGoalPoints (THPS4's HUD elements THUG2 hasn't) showing and hiding the career's
-//     HUD bar, with its PRO PTS and CASH (update_goal_points_display in the overlay's panelstuff).
+//   - (round PHYS24, port decision D-113) GoalManager_ShowGoalPoints / HideGoalPoints translated as they are: they show
+//     and hide THPS4's own HUD elements (cash_goal_sprite, cash_text, goal_points_text), which the career's HUD makes
+//     (the content pipeline's THPS4 HUD profile, as THPS4's create_panel_stuff). Rounds C4PROPTS / C4GOALUI had replaced
+//     their bodies with a call of the overlay's update_goal_points_display (the panel under ids of its own).
 
 import { checksum, Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
@@ -53,7 +55,6 @@ export const PROVIDED: readonly number[] = [
     SET_FLAG,
     NEW_LEVEL_ACCEPT,
     GET_GOAL_TOTAL,
-    "update_goal_points_display",
 ].map(checksum);
 
 // A name token replaced (never a parameter's key: `name = ...`).
@@ -63,14 +64,6 @@ export const NAME_EDITS: ReadonlyMap<number, string> = new Map([
     [checksum("SetGlobalFlag"), SET_FLAG],
     [checksum("IsDemo"), scriptPort.NEVER],
     [checksum("thps4_goal_new_level_accept"), NEW_LEVEL_ACCEPT],
-]);
-
-// A script's body replaced by one statement: a command and its bare flags.
-export const HUD_SCRIPTS: ReadonlyMap<string, readonly string[]> = new Map([
-    // (round C4GOALUI: `goal` - the goal's own channel of the panel's visibility, which THUG2's HUD-wide GoalManager_ShowPoints
-    // doesn't undo: the overlay's ported_career_goal_points_panel)
-    ["thps4_GoalManager_ShowGoalPoints", ["update_goal_points_display", "show", "need_text", "goal"]],
-    ["thps4_GoalManager_HideGoalPoints", ["update_goal_points_display", "hide", "goal"]],
 ]);
 
 // THPS4's TemporarilyDisableInput (goal_utilities.qb) blocks the menus' input AND the skater's pad for `time`, then gives
@@ -167,8 +160,7 @@ export function editGoalUtilities(
     table: QbValue[] | null,
 ): number {
     let changed = 0;
-    const text = (n: number): string => names.get(n) ?? source.names.get(n) ?? "";
-    for (const [script, body] of source.scripts) {
+    for (const body of source.scripts.values()) {
         changed += tierEdits(body, names);
         changed += goalTotalEdits(source, body, names);
         for (let k = 0; k < body.length; k++) {
@@ -180,21 +172,6 @@ export function editGoalUtilities(
             if (to === OWN_TABLE && table === null) continue;
             names.set(checksum(to), to);
             body[k] = scriptPort.nameTok(checksum(to), tok.i);
-            changed += 1;
-        }
-        const hud = HUD_SCRIPTS.get(text(script));
-        if (hud !== undefined) {
-            // (a script's first line is its defaults' line: an empty one first, or the statement's names were read as
-            // the script's default parameters and the call never ran - the career's HUD scripts did nothing, so the
-            // panel was never hidden for a goal; round C4GOALUI)
-            source.scripts.set(script, [
-                new scriptPort.Tok(0x01, Buffer.alloc(0), 0),
-                ...hud.map((n) => {
-                    names.set(checksum(n), n);
-                    return scriptPort.nameTok(checksum(n), 0);
-                }),
-                new scriptPort.Tok(0x01, Buffer.alloc(0), 0),
-            ]);
             changed += 1;
         }
     }

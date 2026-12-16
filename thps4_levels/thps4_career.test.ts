@@ -28,6 +28,7 @@ import {
     SCREEN_ELEMENT,
     scriptRunners,
     skaterStateAnims,
+    skaterStateScripts,
     startupFlags,
     TAKEN_SUFFIX,
     type Thps4LevelInfo,
@@ -809,4 +810,30 @@ test("startupFlags: default_system_startup's SetGlobalFlag outside an if", () =>
         0x00,
     ]);
     assert.deepEqual([...startupFlags([{ data: bytes, label: "startup.qb" }])], [checksum("LEVEL_UNLOCKED_SCH")]);
+});
+
+test("skaterStateScripts (port decision D-112, round PHYS23): the scripts MakeSkaterGoto / Gosub name, if brought", () => {
+    // (goal_utilities.qb goal_play_cam_anim: `MakeSkaterGoto Skater_GoalInit` - pro_anims.qb's, no skater file of the
+    // converter's: its NotifyBailDone / SwitchOffAtomic stay, as in a skater state)
+    const n = (s: string) => new Tok(0x16, Buffer.from(Uint32Array.of(checksum(s)).buffer), 0);
+    const op = (t: number) => new Tok(t, Buffer.alloc(0), 0);
+    const body = [
+        n("MakeSkaterGoto"),
+        n("Skater_GoalInit"),
+        op(0x01),
+        n("MakeSkaterGosub"),
+        n("Other_Own"),
+        op(0x01),
+        n("MakeSkaterGoto"),
+        n("Not_Brought"),
+        op(0x01),
+        n("SpawnSkaterScript"),
+        n("Spawned"),
+        op(0x01),
+    ];
+    const defined = new Set([checksum("Skater_GoalInit"), checksum("Other_Own"), checksum("Spawned")]);
+    assert.deepEqual(
+        [...skaterStateScripts([body], defined)].sort(),
+        [checksum("Skater_GoalInit"), checksum("Other_Own")].sort(),
+    );
 });

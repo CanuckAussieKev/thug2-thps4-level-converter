@@ -18,8 +18,12 @@
 //     no THPS4 goal);
 //   - goal_give_rewards' point goes to the career (AwardStatPoint - the engine's stats_in_career: the career's info),
 //     not to THUG2's skater profiles; and its stats screen is THUG2's classic one (the pipeline's career_menus.ts
-//     scopeStatsMenu: StatsInCareer), whose Done / Back run THPS4's goal_stats_menu_exit - THPS4's screen has the
-//     stats_menu element goal_give_rewards then sets the pad handlers of, THUG2's classic one doesn't: left out.
+//     scopeStatsMenu: StatsInCareer), whose Done / Back run THPS4's goal_stats_menu_exit. goal_give_rewards then sets
+//     the pad handlers of THPS4's screen's element stats_menu (`SetScreenElementProps id=stats_menu event_handlers=[{pad_back
+//     goal_stats_menu_exit}] replace_handlers`): kept, the id naming the career's screen's anchor, THUG2's
+//     create_classic_stats_menu's classic_stats_menu container (round PHYS24, port decision D-115 (a); THPS4's
+//     stats_menu had only pad_back's sound; the screen's Back already runs goal_stats_menu_exit). Round C4GOALS had left
+//     the statement out.
 
 import { FormatError } from "thug2-level-converter-core/level_port/binio.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
@@ -214,6 +218,8 @@ const FOR_EACH_IN = checksum("ForEachIn");
 const AWARD_STAT_POINT = checksum("AwardStatPoint");
 const SET_PROPS = checksum("SetScreenElementProps");
 const STATS_MENU = checksum("stats_menu");
+// The career's stats screen's anchor (THUG2's gamemenu_stats.qb create_classic_stats_menu: its ContainerElement).
+export const STATS_SCREEN_ANCHOR = "classic_stats_menu";
 
 // A goal wrapper's call given THPS4's reward_stat for its goal (`points` of them; 1: the bare flag), composed after
 // the career's own rewrite of it (`then`).
@@ -241,7 +247,7 @@ export function rewardRewrite(
 }
 
 // goal_give_rewards' statements: `ForEachIn master_skater_list do=<award script>` -> `AwardStatPoint` (the career's
-// point), `SetScreenElementProps id=stats_menu ...` left out (THUG2's classic screen has no stats_menu).
+// point), `SetScreenElementProps id=stats_menu ...` kept with the career's stats screen's anchor for stats_menu (D-115).
 export function rewardStatementRewrites(
     awardScript: number,
 ): Map<number, (toks: scriptPort.Tok[]) => scriptPort.Tok[] | null> {
@@ -256,6 +262,10 @@ export function rewardStatementRewrites(
                       ]
                     : toks,
         ],
-        [SET_PROPS, (toks) => (toks.some((t) => t.name() === STATS_MENU) ? null : toks)],
+        [
+            SET_PROPS,
+            (toks) =>
+                toks.map((t) => (t.name() === STATS_MENU ? scriptPort.nameTok(checksum(STATS_SCREEN_ANCHOR), t.i) : t)),
+        ],
     ]);
 }
