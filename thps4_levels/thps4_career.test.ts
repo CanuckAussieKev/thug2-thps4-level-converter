@@ -283,8 +283,13 @@ test("runnerContexts and callLocalCommands: who runs a handed-out script; Create
         n("id"),
         op(0x04),
         op(0x01),
+        // (round PHYS22 - goal_utilities.qb goal_play_cam_anim: `MakeSkaterGoto Skater_GoalInit`, a script of pro_anims.qb)
+        n("MakeSkaterGoto"),
+        n("Skater_GoalInit"),
+        op(0x01),
     ];
     const runners = runnerContexts([body]);
+    assert.equal(runners.get(checksum("Skater_GoalInit")), "skater");
     assert.equal(runners.get(checksum("ComboLetter_GotLetter2")), "skater");
     assert.equal(runners.get(checksum("bounce_skate_letter")), "object");
     assert.equal(runners.get(checksum("panel_message_new_record")), SCREEN_ELEMENT);
