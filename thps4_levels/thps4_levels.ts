@@ -465,10 +465,16 @@ export function boned(source: Struct): boolean {
 }
 
 // The names the brought scripts name (THUG2 code): for the animations the level loads (animScripts' `more`).
-export function levelAnimNames(scripts: ReadonlyMap<number, Uint8Array>): number[] {
+export function levelAnimNames(
+    scripts: ReadonlyMap<number, Uint8Array>,
+    thug2: Pick<scriptPort.Thug2, "calledScripts"> | null = null,
+): number[] {
     const out = new Set<number>();
-    for (const code of scripts.values())
-        for (const [t, p] of scriptPort.plainTokens(code)) if (t === 0x16) out.add(scriptPort.u32(p));
+    const bodies: scriptPort.AnimToken[][] = [];
+    for (const code of scripts.values()) bodies.push([...scriptPort.plainTokens(code)].map(([t, p]) => ({ t, p })));
+    // (round ANIMAUDIT: THUG2's scripts they call too - the shared ones it kept)
+    for (const body of [...bodies, ...(thug2?.calledScripts(bodies, (n) => scripts.has(n)).values() ?? [])])
+        for (const { t, p } of body) if (t === 0x16) out.add(scriptPort.u32(p));
     return [...out].sort((a, b) => a - b);
 }
 
@@ -1369,7 +1375,7 @@ export function cmdConvert(args: Args): void {
         animals_.sort();
         const animalsText = animals_.map((a) => animalSets.get(a.toLowerCase()) ?? "").join("");
         const [ownText, ownLoads] =
-            own === null ? ["", []] : thps4Peds.animScripts(peds!, own, levelAnimNames(brought));
+            own === null ? ["", []] : thps4Peds.animScripts(peds!, own, levelAnimNames(brought, port?.thug2 ?? null));
         const animsText =
             rigs.human || animals_.length
                 ? ownText + animalsText + pedRigs.loadLevelAnimsNs(rigs.female > 0, [...animals_, ...ownLoads])
@@ -1588,7 +1594,8 @@ export function cmdConvert(args: Args): void {
                 // level's .qb is written again with them)
                 if (own !== null && careerResult.animNames.length) {
                     const [careerOwnText] = thps4Peds.animScripts(peds!, own, [
-                        ...levelAnimNames(brought),
+                        ...levelAnimNames(brought, port?.thug2 ?? null),
+                        ...levelAnimNames(careerResult.scripts, port?.thug2 ?? null),
                         ...careerResult.animNames,
                     ]);
                     if (careerOwnText !== ownText) {
