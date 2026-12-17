@@ -517,6 +517,7 @@ const SCR = checksum("scr");
 // (a node's Type names its kind, not a script: College's pros of Type=Ped_Ollie aren't THPS4's Ped_Ollie script)
 const NODE_TYPE = checksum("Type");
 const GOTO = checksum("goto");
+const NODE_ARRAY = checksum("NodeArray");
 // (THPS4's goto keeping the caller's parameters: London's Lon_Copper -> Lon_Copper_Walk; round C4ANIM)
 const GOTOS: ReadonlySet<number> = new Set([GOTO, checksum("GotoPreserveParams")]);
 const ID = checksum("id");
@@ -1519,6 +1520,12 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         if (nodeName instanceof Name && trigger instanceof Name)
             nodeTriggers.push([nodeName.value, map.get(trigger.value) ?? trigger.value]);
     }
+    // (round ANIMAUDIT: and the waypoints' scripts by what walks there, as free skate - the career's copies of Zoo's
+    // penguins' and monkey's scripts had no known runner and lost their animations)
+    const nodeRuns = [
+        ...nodeTriggers,
+        ...pathSpawns.pathRunners(array, names).map(([o, s]): [number, number] => [o, map.get(s) ?? s]),
+    ];
     // (a goal wrapper's own trigger_obj_id: its generic params' - thps4_AddGoal_Collect's Goal_Collect_GenericParams)
     const wrapperObjects = new Map<number, number>();
     for (const w of wrapperTypes.keys()) {
@@ -1535,13 +1542,14 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     for (const s of sources) {
         if (!translatable(s.label)) continue;
         for (const [k, v] of s.scripts) runnerBodies.set(k, v);
-        for (const [k, v] of s.globals) runnerGlobals.set(k, v);
+        // (not the node array: its scripts' runners are nodeRuns' - levelAnimCommands)
+        for (const [k, v] of s.globals) if (k !== NODE_ARRAY) runnerGlobals.set(k, v);
     }
     const triggerObjects = new Set<number>();
     const scriptObjects = scriptRunners(
         runnerBodies,
         runnerGlobals,
-        nodeTriggers,
+        nodeRuns,
         wrapperObjects,
         nodeNames,
         triggerObjects,

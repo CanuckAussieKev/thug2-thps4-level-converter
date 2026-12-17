@@ -1,0 +1,6 @@
+{
+    "cnv lost clip CNV_Skater_Standing ped_pic_standlow": "the cutout photos of the gaps goal: only while that goal is active, never in free skate",
+    "sch lost clip MG_TP_TakeShot ped_tp_skaterrunninghit": "the tennis minigame: nothing makes its ball in free skate (the career has the clip)",
+    "sch lost clip MG_TP_TakeShot ped_tp_standinghit": "the tennis minigame: nothing makes its ball in free skate (the career has the clip)",
+    "sch lost clip MG_TennisPlayer_There ped_tp_idle": "the tennis minigame: nothing makes its ball in free skate (the career has the clip)"
+}

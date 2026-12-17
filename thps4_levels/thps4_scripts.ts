@@ -1120,6 +1120,7 @@ export type AnimCommands = (
     triggers: readonly (readonly [number, number])[],
     sources: readonly scriptPort.Source[],
     leftOut: Map<number, Set<string>>,
+    target: () => number | null, // (the object of the `object:command` being translated - animRewrites)
 ) => Map<number, Rewrite>;
 
 // (round C4ANIMALS) `made`'s animals THPS4's own (Nodes.animals / isAnimal).
@@ -1245,6 +1246,7 @@ export function convert(
         made.triggers.map(([node, script]) => [node, script] as const),
         sources.filter((s) => allowed.has(s.label)),
         animLeftOut,
+        () => tr?.onTarget ?? null,
     );
     for (const [k, v] of animCommands ?? []) rewrites.set(k, v);
     const keptIn = [...KEPT_IN, ...(animCommands === undefined ? [] : ANIM_COMMANDS)];

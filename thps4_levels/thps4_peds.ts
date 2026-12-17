@@ -412,7 +412,9 @@ export class Thps4Peds {
             );
             const variant = random ? (checksum(nodeName) % VARIANTS) + 1 : 0;
             const name = `${Thps4Peds.ours(profileText)}${variant ? `_${level.toLowerCase()}_${variant}` : ""}`;
-            return this.cached(`${name}|${woman}`, () => this.make(profileText, profile, name, woman, load));
+            const own = this.cached(`${name}|${woman}`, () => this.make(profileText, profile, name, woman, load));
+            // (round ANIMAUDIT: its animations are the node's, whatever its body)
+            return own !== null && woman && !female ? { ...own, rig: pedRigs.THPS4_FEMALE_BODY } : own;
         }
         if (model !== null && model !== "") {
             const stem =
