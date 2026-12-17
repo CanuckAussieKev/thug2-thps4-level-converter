@@ -38,6 +38,7 @@ import { fixGlyphs } from "./thps4_glyphs.ts";
 import * as thps4GoalCast from "./thps4_goal_cast.ts";
 import * as goalTricks from "./thps4_goal_tricks.ts";
 import * as thps4Handoff from "./thps4_handoff.ts";
+import * as thps4Jumps from "./thps4_jumps.ts";
 import * as thps4Minigames from "./thps4_minigames.ts";
 import * as thps4Pause from "./thps4_pause.ts";
 import * as pedScripts from "./thps4_ped_scripts.ts";
@@ -1304,6 +1305,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     // (round C4PEDANIM: THPS4's RunScriptOnObject spawns the script on the object - thps4_run_on_object.ts)
     const onObjects = spawnOnObjects(sources);
     names.set(checksum("Obj_SpawnScript"), "Obj_SpawnScript");
+    names.set(checksum(thps4Jumps.LANDS_WHERE_STARTED), thps4Jumps.LANDS_WHERE_STARTED);
     report.push(
         `  RunScriptOnObject: ${onObjects.spawned} spawned on the object, ${onObjects.kept} kept (they set handlers)`,
     );
@@ -1419,6 +1421,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     );
     // (round T3GLASS: LoadSound's file is THPS4's own - thps4_sounds.ts)
     for (const [k, v] of thps4Sounds.soundRewrites(thps4Sounds.brought)) rewrites.set(k, v);
+    for (const [k, v] of thps4Jumps.JUMP_REWRITES) rewrites.set(k, v); // (round VERTLAND: thps4_jumps.ts)
     // (round C4GOALS: the win line - THPS4's endgoal line, else a random Success line: thps4_voice.ts)
     const [winStream, winRewrite] = thps4Voice.winStreamRewrite(level);
     rewrites.set(winStream, winRewrite);
