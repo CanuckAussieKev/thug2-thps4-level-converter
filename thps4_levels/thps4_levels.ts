@@ -570,6 +570,7 @@ export function levelAnimCommands(
     triggers: readonly (readonly [number, number])[],
     sources: readonly scriptPort.Source[],
     leftOut: Map<number, Set<string>>,
+    target: () => number | null = () => null,
 ): Map<number, (toks: scriptPort.Tok[]) => scriptPort.Tok[] | null> {
     const bodies = new Map<number, scriptPort.Tok[]>();
     const globals = new Map<number, qb.QbValue>();
@@ -585,7 +586,7 @@ export function levelAnimCommands(
     // (the node array's scripts are run by its nodes: the trigger scripts by their node, a waypoint's SpawnObjScript by
     // the objects walking a path through it - Zoo's penguins waddle by Zoo_Penguin_Waddle so; named in the array as a
     // global it read as run by objects not known)
-    const runs = [...triggers, ...pathSpawnRunners(array, names)];
+    const runs = [...triggers, ...pathSpawns.pathRunners(array, names)];
     const runners = thps4Career.scriptRunners(bodies, globals, runs, new Map(), new Set(byName.keys()));
     const anims = (node: number): ReadonlySet<number> | null | undefined => {
         const source = byName.get(node);
@@ -593,38 +594,7 @@ export function levelAnimCommands(
         return objects.anims(source);
     };
     const text = (n: number): string => names.get(n) ?? `#${n.toString(16).padStart(8, "0")}`;
-    return thps4Career.animRewrites(current, runners, anims, text, leftOut, objects.personAnim);
-}
-
-// [object, script]: each waypoint's path script (SpawnObjScript, SwitchObjScript) with the objects (not waypoints)
-// whose Links lead along a path through it.
-export function pathSpawnRunners(array: readonly qb.QbValue[], names: ReadonlyMap<number, string>): [number, number][] {
-    const out: [number, number][] = [];
-    const linksOf = (n: Struct): number[] => {
-        const links = n.get("Links");
-        return Array.isArray(links) ? links.filter((v): v is number => typeof v === "number") : [];
-    };
-    const isWaypoint = (i: number): boolean => {
-        const n = array[i];
-        return n instanceof Struct && nodes.classOf(n, names) === "waypoint";
-    };
-    for (const n of array) {
-        if (!(n instanceof Struct) || nodes.classOf(n, names) === "waypoint") continue;
-        const object = n.get("Name");
-        if (!(object instanceof Name)) continue;
-        const seen = new Set<number>();
-        const todo = linksOf(n).filter(isWaypoint);
-        while (todo.length) {
-            const i = todo.pop()!;
-            if (seen.has(i)) continue;
-            seen.add(i);
-            const waypoint = array[i] as Struct;
-            const script = pathSpawns.pathScript(waypoint);
-            if (script !== null) out.push([object.value, script.value]);
-            todo.push(...linksOf(waypoint).filter(isWaypoint));
-        }
-    }
-    return out;
+    return thps4Career.animRewrites(current, runners, anims, text, leftOut, objects.personAnim, target);
 }
 
 export function addNetNodes(
@@ -1184,8 +1154,8 @@ export function cmdConvert(args: Args): void {
                     animals, // (round C4ANIMALS)
                     // (rounds C4ANIMALS, C4RULES2: the animals' and the peds' animation commands, by the career's rule -
                     // thps4_career.ts animRewrites; the peds run their own scripts in free skate too)
-                    animCommands: (current, triggers, sources, leftOut) =>
-                        levelAnimCommands(array, names, objectAnims, current, triggers, sources, leftOut),
+                    animCommands: (current, triggers, sources, leftOut, target) =>
+                        levelAnimCommands(array, names, objectAnims, current, triggers, sources, leftOut, target),
                 },
             );
             ({ converted, kills, scripts: brought, text: extraText, hasSetup, proxims } = result);
