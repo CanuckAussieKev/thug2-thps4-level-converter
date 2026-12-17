@@ -2012,9 +2012,9 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
                 if (seen.has(at)) continue;
                 seen.add(at);
                 const waypoint = array[at] as Struct;
-                const spawn = waypoint.get(pathSpawns.SPAWN_SCRIPT);
+                const spawn = pathSpawns.pathScript(waypoint);
                 const wname = waypoint.get("Name");
-                if (spawn instanceof Name && input.levelScripts.has(spawn.value)) {
+                if (spawn !== null && input.levelScripts.has(spawn.value)) {
                     const who = wname instanceof Name ? pathContexts.get(wname.value) : undefined;
                     found.push([spawn.value, who?.size ? [...who][0]! : worldContext(name)]);
                 }
@@ -2089,8 +2089,8 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         // kinds of walker that follow the path - College's Viper: Sch_ChaseDoneCheck at the lap's end sets the goal's flag
         // while the skater still skitches, the turns' Sch_Chase* the car's steering)
         for (const name of kept) {
-            const spawn = candidates.get(name)!.get(pathSpawns.SPAWN_SCRIPT);
-            if (!(spawn instanceof Name) || !bodies.has(spawn.value)) continue;
+            const spawn = pathSpawns.pathScript(candidates.get(name)!);
+            if (spawn === null || !bodies.has(spawn.value)) continue;
             const who = pathContexts.get(name);
             if (addRoot(spawn.value, who?.size ? [...who][0]! : scriptPort.OBJECT)) grew = true;
         }
@@ -2133,18 +2133,16 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
             return [k, linked];
         });
         const script = node.get("TriggerScript");
-        // (a SpawnObjScript nothing brought or THUG2 has is taken off with its params, as the free-skate port does)
+        // (a path script - SpawnObjScript, SwitchObjScript - nothing brought or THUG2 has is taken off with its params,
+        // as the free-skate port does)
         // (round C4RULES: one test for every script key - the career's own, THUG2's, or the level's: the free-skate
         // level's translation, which the career loads with it. A waypoint's spawn script the level already had was
         // taken off: College's TRG_Ped_Playa_Nav90 lost Car_HeightCheck)
-        const spawn = node.get(pathSpawns.SPAWN_SCRIPT);
-        const spawnGone =
-            spawn instanceof Name && !available(spawn.value)
-                ? new Set([pathSpawns.SPAWN_SCRIPT, pathSpawns.SPAWN_PARAMS].map(checksum))
-                : new Set<number>();
+        const spawn = pathSpawns.pathScript(node);
+        const spawnGone = spawn !== null && !available(spawn.value);
         const filtered = entries.filter(
             ([k, v]) =>
-                !(k !== null && spawnGone.has(k.value)) &&
+                !(spawnGone && pathSpawns.isPathScriptKey(k)) &&
                 !(k !== null && k.value === linksKey && Array.isArray(v) && v.length === 0) &&
                 !(k !== null && k.value === checksum("TriggerScript") && v instanceof Name && !available(v.value)),
         );
