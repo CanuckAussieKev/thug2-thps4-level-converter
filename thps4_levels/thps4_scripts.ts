@@ -661,6 +661,11 @@ export class Nodes {
             const value = node.get(k);
             if (value !== undefined) entries.push([key(n, k), value]);
         }
+        // (round GOALSWEEP: what the object tells its model's own trigger scripts about itself - THUG2's triggers read it
+        // too: ActivationZoneModule::get_trigger_node. Left off, London's five wallride buses were all "some bus", and none
+        // counted for the goal)
+        const params = node.get("ModelTriggerScriptParams");
+        if (params instanceof Struct) entries.push([key(n, "ModelTriggerScriptParams"), params]);
         const links = this.links(node);
         if (links.length) entries.push([key(n, "Links"), links]);
         return entries;
