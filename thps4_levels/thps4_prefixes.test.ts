@@ -7,6 +7,7 @@ import { checksum } from "thug2-level-converter-core/level_port/qb.ts";
 import {
     auditPrefixes,
     auditRowBroken,
+    goalPrefixesIn,
     passedPrefixesIn,
     prefixUses,
     prosetNotPrefix,
@@ -83,4 +84,19 @@ test("a node's whole name is found by its prefix text (the engine's string prefi
             ["TRG_Here", false],
         ],
     );
+});
+
+test("goalPrefixesIn: what a goal's own *_prefix parameters make, not a command's prefix= (round GOALSWEEP)", () => {
+    const script = [
+        key("trigger_prefix"),
+        eq,
+        str("TRG_Beat"),
+        key("prefix"),
+        eq,
+        str("Gone"),
+        key("geo_prefix"),
+        eq,
+        str("Geo_"),
+    ];
+    assert.deepEqual([...goalPrefixesIn([script])].sort(), ["GeoNOT_", "Geo_", "TRG_Beat", "TRG_GeoNOT_", "TRG_Geo_"]);
 });

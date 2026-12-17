@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checksum, Name, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import { Tok } from "thug2-level-converter-core/level_port/script_port.ts";
-import { isMinigameWrapper, memberCalls } from "./thps4_minigames.ts";
+import { engineScripts, isMinigameWrapper, memberCalls } from "./thps4_minigames.ts";
 
 const nm = (s: string): Tok => {
     const p = Buffer.alloc(4);
@@ -46,4 +46,12 @@ test("a wrapper naming a structure with the bare flag minigame registers a minig
     ]);
     assert.equal(isMinigameWrapper([NL, nm("GoalManager_AddGoal"), nm("Mg_GenericParams"), NL], globals), true);
     assert.equal(isMinigameWrapper([NL, nm("GoalManager_AddGoal"), nm("Goal_GenericParams"), NL], globals), false);
+});
+
+test("engineScripts: what THPS4's engine starts by name, as the career names it (round GOALSWEEP)", () => {
+    const bodies = new Map([
+        [checksum("thps4_minigame_got_cash"), []],
+        [checksum("minigame_cash_depleted"), []],
+    ]);
+    assert.deepEqual(engineScripts("thps4_", bodies), [checksum("thps4_minigame_got_cash")]);
 });

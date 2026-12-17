@@ -250,3 +250,10 @@ test("TP-28: the reverse winding of a face is the back of a two-sided surface, k
     };
     assert.deepEqual(withoutDuplicates(o), [o.faces[0], o.faces[1]]);
 });
+
+test("applyEdits: a node THPS4's own scripts name keeps its name (round GOALSWEEP)", () => {
+    const [converted, names] = level();
+    const refs = { text: "", scripts: new Map(), source: new Set([qb.checksum("Old_Restart")]) };
+    applyEdits("Sch", { ...emptyEdits(), renames: { Old_Restart: "New_Restart" } }, converted, names, refs, []);
+    assert.ok(converted.some((c) => (c.get("Name") as Name).value === qb.checksum("Old_Restart")));
+});
