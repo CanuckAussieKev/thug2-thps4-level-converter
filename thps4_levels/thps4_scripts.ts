@@ -48,6 +48,7 @@ import { installPath } from "./install_path.ts";
 import type { Animal, Thps4Animals } from "./thps4_animals.ts";
 import * as thps4CareerModels from "./thps4_career_models.ts";
 import { fixGlyphs } from "./thps4_glyphs.ts";
+import * as thps4Jumps from "./thps4_jumps.ts";
 import * as pedScripts from "./thps4_ped_scripts.ts";
 import { spawnOnObjects } from "./thps4_run_on_object.ts";
 import { startRunsWhereReset } from "./thps4_run_state.ts";
@@ -1191,6 +1192,7 @@ export function convert(
     // (round C4PEDANIM: THPS4's RunScriptOnObject spawns the script on the object - thps4_run_on_object.ts)
     spawnOnObjects(sources);
     names.set(checksum("Obj_SpawnScript"), "Obj_SpawnScript");
+    names.set(checksum(thps4Jumps.LANDS_WHERE_STARTED), thps4Jumps.LANDS_WHERE_STARTED);
     // (round COMBOTIME: the skater's run state reset where THPS4's engine reset it - thps4_run_state.ts)
     startRunsWhereReset(sources, port.thug2.scripts);
     for (const n of ["RunStarted", "Skater"]) names.set(checksum(n), n);
@@ -1206,6 +1208,7 @@ export function convert(
     for (const n of array) if (n instanceof Struct && nameOf(n) !== null) allNames.add(nameOf(n)!);
     const rewrites = new Map([
         ...REWRITES,
+        ...thps4Jumps.JUMP_REWRITES, // (round VERTLAND: a jump lands where THPS4's did - thps4_jumps.ts)
         ...thps4Sounds.soundRewrites(thps4Sounds.brought), // (round T3GLASS: LoadSound's file is THPS4's own - thps4_sounds.ts)
         [
             checksum("MakeSkaterGoto"),
