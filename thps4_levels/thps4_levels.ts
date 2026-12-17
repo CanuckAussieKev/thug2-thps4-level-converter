@@ -23,6 +23,7 @@ import { setDropScope } from "thug2-level-converter-core/level_port/drop_audit.t
 import * as geometry from "thug2-level-converter-core/level_port/geometry.ts";
 import * as nodes from "thug2-level-converter-core/level_port/nodes.ts";
 import * as overlayBias from "thug2-level-converter-core/level_port/overlay_bias.ts";
+import * as pathSpawns from "thug2-level-converter-core/level_port/path_spawns.ts";
 import * as pedModels from "thug2-level-converter-core/level_port/ped_models.ts";
 import * as pedRigs from "thug2-level-converter-core/level_port/ped_rigs.ts";
 import * as pedsCars from "thug2-level-converter-core/level_port/peds_cars.ts";
@@ -595,8 +596,8 @@ export function levelAnimCommands(
     return thps4Career.animRewrites(current, runners, anims, text, leftOut, objects.personAnim);
 }
 
-// [object, script]: each waypoint's SpawnObjScript with the objects (not waypoints) whose Links lead along a path
-// through it.
+// [object, script]: each waypoint's path script (SpawnObjScript, SwitchObjScript) with the objects (not waypoints)
+// whose Links lead along a path through it.
 export function pathSpawnRunners(array: readonly qb.QbValue[], names: ReadonlyMap<number, string>): [number, number][] {
     const out: [number, number][] = [];
     const linksOf = (n: Struct): number[] => {
@@ -618,8 +619,8 @@ export function pathSpawnRunners(array: readonly qb.QbValue[], names: ReadonlyMa
             if (seen.has(i)) continue;
             seen.add(i);
             const waypoint = array[i] as Struct;
-            const script = waypoint.get("SpawnObjScript");
-            if (script instanceof Name) out.push([object.value, script.value]);
+            const script = pathSpawns.pathScript(waypoint);
+            if (script !== null) out.push([object.value, script.value]);
             todo.push(...linksOf(waypoint).filter(isWaypoint));
         }
     }
