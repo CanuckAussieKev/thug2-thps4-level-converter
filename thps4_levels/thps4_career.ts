@@ -21,6 +21,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { rewriteBouncyObjects } from "thug2-level-converter-core/level_port/bouncy_object.ts";
 import { openFlag } from "thug2-level-converter-core/level_port/career_save.ts";
 import { recordDrop } from "thug2-level-converter-core/level_port/drop_audit.ts";
 import * as nodes from "thug2-level-converter-core/level_port/nodes.ts";
@@ -1281,15 +1282,16 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     const nodesName = `${level}_career_nodes`;
     const report: string[] = [];
     // the sources (THPS4's scripts folder, then the level's own files - later ones win), renamed
-    const sources = [
-        ...input.files.map((f) => new scriptPort.Source(fixGlyphs(f.data), f.label)),
-        ...input.levelFiles.map((p) => new scriptPort.Source(fixGlyphs(fs.readFileSync(p)), "level")),
-    ];
     // (round FLOATGOAL: the Vehicles' models' scripts - each model's once; renamed with the rest: they call the level's)
     const modelSources = [
         ...new Map([...(input.modelScripts?.values() ?? [])].map((m) => [m.file, m.source])).values(),
     ];
-    sources.push(...modelSources);
+    // (round GOALSWEEP: the bouncy objects' own commands as the rigid bodies' - core bouncy_object.ts)
+    const [sources] = rewriteBouncyObjects([
+        ...input.files.map((f) => new scriptPort.Source(fixGlyphs(f.data), f.label)),
+        ...input.levelFiles.map((p) => new scriptPort.Source(fixGlyphs(fs.readFileSync(p)), "level")),
+        ...modelSources,
+    ]);
     for (const s of sources) for (const [k, v] of s.names) if (!names.has(k)) names.set(k, v);
     const pedFiles = pedScripts.pedFiles(sources); // (round T4PEDS)
     const map = renames(sources, names, goalsValue.value, goalsScript, input.taken, pedFiles);
@@ -1395,6 +1397,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         label === vehicleModels.MODEL_SCRIPTS ||
         CAREER_FILE.test(label) ||
         thps4Scripts.SOURCES.includes(label) ||
+        thps4Scripts.SHARED_FILES.includes(label) ||
         nodeFiles.has(label) ||
         pedFiles.has(label); // (round T4PEDS: THPS4's generic ped's files, renamed - thps4_ped_scripts.ts)
     const nodeNames = new Set([...levelNames, ...candidates.keys()]);
@@ -1608,11 +1611,8 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         [checksum(goalsScript), scriptPort.NONE],
         ...[...geoTriggers].map((s): [number, scriptPort.Context] => [s, scriptPort.SKATER]),
     ];
-    // (round T4MINI: the scripts THPS4's engine starts for the level's minigames, when it has any)
-    if ((bodies.get(checksum(goalsScript)) ?? []).some((t) => t.t === 0x16 && minigameWrappers.has(t.name()!))) {
-        for (const script of thps4Minigames.ENGINE_SCRIPTS)
-            if (bodies.has(script)) roots.push([script, scriptPort.NONE]);
-    }
+    // (rounds T4MINI, GOALSWEEP: the scripts THPS4's engine starts by name)
+    for (const script of thps4Minigames.engineScripts(PREFIX, bodies)) roots.push([script, scriptPort.NONE]);
     const rootSet = new Set<number>(roots.map(([r]) => r));
     // (the career's own peds' trigger scripts too - College's intro: no goal names them, and the scripts and globals
     // they name - the intro's speech box script, its text - are brought by the rounds below; the scripts they call run
@@ -1820,6 +1820,14 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         for (const context of more) roots.push([script, context]);
     }
     const globals = new Set<number>();
+    const goalPrefixes = thps4Prefixes.goalPrefixesIn(
+        sources.flatMap((s) => [...s.scripts.values()].map((body) => body.map((t) => [t.t, t.p] as const))),
+        names,
+    );
+    const created = {
+        names: input.levelCreated?.names ?? [],
+        prefixes: [...(input.levelCreated?.prefixes ?? []), ...goalPrefixes],
+    };
     const rounds = (): void => {
         runnersSettled();
         for (let round = 0; round < 20; round++) {
@@ -1831,7 +1839,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
                 // skater layer's, by name - core skaterGotoRewrite's comment)
                 skaterLayer: true,
                 objects,
-                created: input.levelCreated,
+                created,
                 full: true,
                 railTriggers: true, // (round T4GOALS: THPS4 rail nodes' TRIGGER_LAND_ON / _SKATE_ONTO / _SKATE_OFF - core RAIL_TRIGGER_ARRAYS)
                 objectExceptions: true, // (round T4GOALS3: core OBJECT_EXCEPTION_RENAMES)

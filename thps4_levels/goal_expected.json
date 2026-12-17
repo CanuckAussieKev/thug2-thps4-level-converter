@@ -1,0 +1,162 @@
+{
+    "carmode": {
+        "count": 4,
+        "why": "the cart and luge rides start by the career's own ride state"
+    },
+    "cleartrickandscoretext": {
+        "count": 2,
+        "why": "hides the score text while looking through the viewfinder: THUG2 has no such command"
+    },
+    "debugfn": {
+        "count": 6,
+        "why": "a debugging print"
+    },
+    "destroyparticlesystem": {
+        "count": 3,
+        "why": "the Junkyard's rocket and ricochet particles (an effect only): THUG2 has no SetScript particles"
+    },
+    "emit_skatersplash": {
+        "count": 2,
+        "why": "the Junkyard's rocket and ricochet particles (an effect only): THUG2 has no SetScript particles"
+    },
+    "emitscript": {
+        "count": 3,
+        "why": "the Junkyard's rocket and ricochet particles (an effect only): THUG2 has no SetScript particles"
+    },
+    "flag": {
+        "count": 1,
+        "why": "the first-time explanation is remembered by the career's save"
+    },
+    "getupbackwards": {
+        "count": 2,
+        "why": "the bail's clips by THUG2's names"
+    },
+    "getupspasmodic": {
+        "count": 2,
+        "why": "the bail's clips by THUG2's names"
+    },
+    "headfirstfall": {
+        "count": 2,
+        "why": "the bail's clips by THUG2's names"
+    },
+    "headfirstsplat": {
+        "count": 2,
+        "why": "the bail's clips by THUG2's names"
+    },
+    "id": {
+        "count": 8,
+        "why": "`RunScriptOnObject id=X Script` is written `X:Obj_SpawnScript Script`"
+    },
+    "is_career": {
+        "count": 1,
+        "why": "the first-time explanation is remembered by the career's save"
+    },
+    "iscareermode": {
+        "count": 14,
+        "why": "IsCareerMode is written GameModeEquals is_ported_career"
+    },
+    "kill_combo_messages": {
+        "count": 9,
+        "why": "THPS4's own saving, replays, menus and demo: the career framework has its own"
+    },
+    "luge": {
+        "count": 3,
+        "why": "the cart and luge rides start by the career's own ride state"
+    },
+    "makeskatergoto": {
+        "count": 6,
+        "why": "the cart and luge rides start by the career's own ride state"
+    },
+    "mangled_id": {
+        "count": 5,
+        "why": "the Junkyard's rocket and ricochet particles (an effect only): THUG2 has no SetScript particles"
+    },
+    "mg_balloon": {
+        "count": 1,
+        "why": "never defined in THPS4 either"
+    },
+    "name": {
+        "count": 8,
+        "why": "the Junkyard's rocket and ricochet particles (an effect only): THUG2 has no SetScript particles"
+    },
+    "obj_createmodellights": {
+        "count": 2,
+        "why": "a model's own lights: the renderer lights it"
+    },
+    "particle_ricco": {
+        "count": 3,
+        "why": "the Junkyard's rocket and ricochet particles (an effect only): THUG2 has no SetScript particles"
+    },
+    "particlesoff": {
+        "count": 1,
+        "why": "the Junkyard's rocket and ricochet particles (an effect only): THUG2 has no SetScript particles"
+    },
+    "particleson": {
+        "count": 1,
+        "why": "the Junkyard's rocket and ricochet particles (an effect only): THUG2 has no SetScript particles"
+    },
+    "pc_cas_riccoparticle": {
+        "count": 1,
+        "why": "the Junkyard's rocket and ricochet particles (an effect only): THUG2 has no SetScript particles"
+    },
+    "racemode": {
+        "count": 6,
+        "why": "the cart and luge rides start by the career's own ride state"
+    },
+    "remove_level_select_menu_textures_from_vram": {
+        "count": 9,
+        "why": "THPS4's own saving, replays, menus and demo: the career framework has its own"
+    },
+    "remove_pause_menu_textures_from_vram": {
+        "count": 9,
+        "why": "THPS4's own saving, replays, menus and demo: the career framework has its own"
+    },
+    "replayrecordsimplescriptcall": {
+        "count": 9,
+        "why": "THPS4's own saving, replays, menus and demo: the career framework has its own"
+    },
+    "runobjectmemberfunction": {
+        "count": 1,
+        "why": "`RunObjectMemberFunction id=X Command` is written `X:Command`"
+    },
+    "scriptname": {
+        "count": 9,
+        "why": "THPS4's own saving, replays, menus and demo: the career framework has its own"
+    },
+    "setglobalflag": {
+        "count": 1,
+        "why": "the first-time explanation is remembered by the career's save"
+    },
+    "setscript": {
+        "count": 3,
+        "why": "the Junkyard's rocket and ricochet particles (an effect only): THUG2 has no SetScript particles"
+    },
+    "shoppingcart": {
+        "count": 2,
+        "why": "the cart and luge rides start by the career's own ride state"
+    },
+    "shoppingcart_start": {
+        "count": 6,
+        "why": "the cart and luge rides start by the career's own ride state"
+    },
+    "slalom": {
+        "count": 1,
+        "why": "the cart and luge rides start by the career's own ride state"
+    },
+    "smackwallfeet": {
+        "count": 2,
+        "why": "the bail's clips by THUG2's names"
+    },
+    "spasmodic": {
+        "count": 2,
+        "why": "the bail's clips by THUG2's names"
+    },
+    "trick_impossible": {
+        "count": 1,
+        "why": "Kona's Mullen round asks for his Fingerflip by its own name (thps4_pro_tricks.ts)"
+    },
+    "zoo_hippo_lovin": {
+        "count": 1,
+        "why": "never defined in THPS4 either"
+    }
+}

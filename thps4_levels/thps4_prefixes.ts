@@ -80,6 +80,21 @@ export function passedPrefixesIn(scripts: Iterable<TokenPairs>, names?: Readonly
     return out;
 }
 
+// (round GOALSWEEP) The prefixes whose nodes a goal makes when it starts: the goal parameters ending _prefix
+// (goal_start's `create prefix=<trigger_prefix>`, <geo_prefix>, ...), with their TRG_ forms; a command's own prefix= is
+// not one (it may be a Kill's). What the translator is to take as created: San Francisco's Muska beats goal counts on
+// TRG_Test_Music, which only its trigger_prefix="TRG_Test_Music" makes - its `TRG_Test_Music:Obj_VarInc` had been turned
+// on the skater as nothing's, and the count never rose.
+export function goalPrefixesIn(scripts: Iterable<TokenPairs>, names?: ReadonlyMap<number, string>): Set<string> {
+    const out = new Set<string>();
+    for (const [text, keys] of prefixUses(scripts, names)) {
+        if (![...keys].some((k) => k.endsWith("_prefix"))) continue;
+        out.add(text);
+        if (keys.has("geo_prefix") || keys.has("proset_prefix")) addGeometryPrefixes(out, text);
+    }
+    return out;
+}
+
 // (compiled scripts)
 export function passedPrefixes(scripts: Iterable<Uint8Array>, names?: ReadonlyMap<number, string>): Set<string> {
     return passedPrefixesIn([...scripts].map(compiledTokens), names);

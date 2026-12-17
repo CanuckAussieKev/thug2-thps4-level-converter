@@ -31,6 +31,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { rewriteBouncyObjects } from "thug2-level-converter-core/level_port/bouncy_object.ts";
 import { recordDrops } from "thug2-level-converter-core/level_port/drop_audit.ts";
 import * as nodes from "thug2-level-converter-core/level_port/nodes.ts";
 import * as pathSpawns from "thug2-level-converter-core/level_port/path_spawns.ts";
@@ -67,6 +68,10 @@ export const SOURCES = [
     "js_scripts.qb",
     "sk4_scripts.qb",
 ];
+// (round GOALSWEEP) THPS4's shared helper files its level scripts call into: skutils.qb (the arrow over a person,
+// attach_arrow_to_object) and proset.qb (the switching of a level's optional parts, toggle_geo_nomenu - how the
+// Junkyard's medium combo and gap goals clear the competition's ramps away). What THUG2 has a script of is THUG2's.
+export const SHARED_FILES: readonly string[] = ["skutils.qb", "proset.qb"];
 // (round C4RULES) The node keys naming a script THPS4 runs on the node's object or on what arrives at it.
 export const NODE_SCRIPT_KEYS: readonly string[] = [
     "TriggerScript",
@@ -656,6 +661,11 @@ export class Nodes {
             const value = node.get(k);
             if (value !== undefined) entries.push([key(n, k), value]);
         }
+        // (round GOALSWEEP: what the object tells its model's own trigger scripts about itself - THUG2's triggers read it
+        // too: ActivationZoneModule::get_trigger_node. Left off, London's five wallride buses were all "some bus", and none
+        // counted for the goal)
+        const params = node.get("ModelTriggerScriptParams");
+        if (params instanceof Struct) entries.push([key(n, "ModelTriggerScriptParams"), params]);
         const links = this.links(node);
         if (links.length) entries.push([key(n, "Links"), links]);
         return entries;
@@ -1079,6 +1089,14 @@ export class DropRecordingTranslator extends scriptPort.Translator {
         if (this.translating !== null) this.droppedIn.add(this.translating);
         super.note(reason);
     }
+
+    // (round GOALSWEEP) and the scripts with a statement on an object free skate never makes: it was kept, on the
+    // script's own object - the skater, for a trigger script. The career makes the object and ran that version: Alcatraz's
+    // bottles and cart race turns, London's parking warden and the car to skitch, Kona's gap goal, the Junkyard's
+    // crane and San Francisco's fishermen told the skater what their goals' objects wait for.
+    protected override objectNotMade(): void {
+        if (this.translating !== null) this.droppedIn.add(this.translating);
+    }
 }
 
 // This project's own choices in convert() (port changes - thug2-thugpro-compat/thugpro/thps4_levels.json port_changes, README
@@ -1189,7 +1207,8 @@ export function convert(
     // (round FLOATGOAL: the Vehicles' models' scripts - each model's once)
     const modelSources = [...new Set([...(options.modelScripts?.values() ?? [])].map((m) => m.source))];
     for (const s of modelSources) for (const [k, v] of s.names) if (!names.has(k)) names.set(k, v);
-    const sources = [...port.sources, ...levelSources, ...modelSources];
+    // (round GOALSWEEP: THPS4's bouncy objects' own commands as the rigid bodies' - core bouncy_object.ts)
+    const [sources] = rewriteBouncyObjects([...port.sources, ...levelSources, ...modelSources]);
     // (round C4PEDANIM: THPS4's RunScriptOnObject spawns the script on the object - thps4_run_on_object.ts)
     spawnOnObjects(sources);
     names.set(checksum("Obj_SpawnScript"), "Obj_SpawnScript");
@@ -1200,6 +1219,7 @@ export function convert(
     for (const n of ["GameModeEquals", IS_PORTED_CAREER]) names.set(checksum(n), n); // (isCareerMode's)
     const allowed = new Set([
         ...SOURCES,
+        ...SHARED_FILES,
         "level",
         MODEL_SCRIPTS,
         ...nodeScriptFiles(port.sources, array),

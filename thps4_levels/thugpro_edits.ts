@@ -28,6 +28,7 @@ import * as fs from "node:fs";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { Name, type QbValue, Struct, Vector } from "thug2-level-converter-core/level_port/qb.ts";
+import type * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 import * as thug2Col from "thug2-level-converter-core/level_port/thug2_col.ts";
 import { findPath, resolveInstall } from "thug2-level-converter-core/lib/install.ts";
 import { Float, intFromBytesLE } from "thug2-level-converter-core/lib/numbers.ts";
@@ -450,6 +451,30 @@ function setFlag(node: Struct, flag: string, on: boolean, names: Names): boolean
 export interface References {
     text: string;
     scripts: ReadonlyMap<number, Uint8Array>;
+    // (round GOALSWEEP) every name THPS4's own scripts and shared tables use (namesUsed): the career runs on them. A
+    // goal's params name its restart (goal_highcombo.qb's goal_highcombo_genericParams: TRG_G_HighCombo_RestartNode) -
+    // renamed for THUGPRO, the node was gone for the career, and Hollywood's high combo was never added
+    source?: ReadonlySet<number> | undefined;
+}
+
+// Every name the sources' scripts and globals use; a level file's globals (its node array: every node's own Name) left
+// out.
+export function namesUsed(sources: readonly scriptPort.Source[]): Set<number> {
+    const out = new Set<number>();
+    const walk = (v: QbValue): void => {
+        if (v instanceof Name) out.add(v.value);
+        else if (Array.isArray(v)) for (const x of v) walk(x);
+        else if (v instanceof Struct) for (const [, x] of v.entries) walk(x);
+    };
+    for (const s of sources) {
+        for (const body of s.scripts.values())
+            for (const t of body) {
+                const n = t.name();
+                if (n !== null) out.add(n);
+            }
+        if (s.label !== "level") for (const v of s.globals.values()) walk(v);
+    }
+    return out;
 }
 
 function referenced(value: number, own: Struct, converted: readonly Struct[], refs: References, names: Names): boolean {
@@ -462,6 +487,7 @@ function referenced(value: number, own: Struct, converted: readonly Struct[], re
             );
         return false;
     };
+    if (refs.source?.has(value)) return true;
     for (const n of converted) if (n !== own && walk(n, false)) return true;
     if (own.entries.some(([k, x]) => !(k !== null && k.value === qb.checksum("Name")) && walk(x, false))) return true;
     const t = names.get(value);

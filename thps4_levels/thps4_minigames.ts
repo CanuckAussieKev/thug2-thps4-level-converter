@@ -42,11 +42,29 @@ export const COMMAND_EDITS: ReadonlyMap<number, number> = new Map(
 export const PROVIDED: readonly number[] = COMMANDS.map(([, to]) => checksum(to));
 export const COMMAND_NAMES: readonly string[] = COMMANDS.map(([, to]) => to);
 
-// The scripts THPS4's engine starts by name for a minigame, none of its scripts calling them (so the career brings them
-// as roots, with the minigames): GoalManager_AwardMinigameCash's (0x004F3830) panel messages - minigame_got_cash with
-// the amount paid, minigame_cash_depleted once its cash_limit is spent (minigame_utilities.qb). The engine runs the
-// career's version (ported_career::hook_script, the script prefix).
-export const ENGINE_SCRIPTS: readonly number[] = ["minigame_got_cash", "minigame_cash_depleted"].map(checksum);
+// The scripts THPS4's engine starts by name, none of its scripts calling them, so the career brings them as roots (round
+// GOALSWEEP: in every level - they were looked for only in a level with minigames, and by the name they have before the
+// career's prefix: no career had them, and a minigame paid without a word). The engine runs the career's version
+// (ported_career::hook_script, the script prefix):
+// - GoalManager_AwardMinigameCash's (0x004F3830) panel messages - minigame_got_cash with the amount paid,
+//   minigame_cash_depleted once its cash_limit is spent (minigame_utilities.qb);
+// - goal_highcombo_check_score: a combo landed while a high combo goal runs (goal_highcombo.qb);
+// - goal_no_valid_key_combos: a trick goal whose skater knows too few tricks (goal_utilities.qb);
+// - goal_got_flag_sound: one of a goal's flags set (goal_utilities.qb).
+// Not goal_play_stream: THUG2's plays the voice the engine has loaded ahead for the speaker's mouth; THPS4's starts it
+// again by name.
+const ENGINE_SCRIPTS: readonly string[] = [
+    "minigame_got_cash",
+    "minigame_cash_depleted",
+    "goal_highcombo_check_score",
+    "goal_no_valid_key_combos",
+    "goal_got_flag_sound",
+];
+
+// Those of them `bodies` has, by the career's name (`prefix` + name).
+export function engineScripts(prefix: string, bodies: { has(name: number): boolean }): number[] {
+    return ENGINE_SCRIPTS.map((n) => checksum(prefix + n)).filter((n) => bodies.has(n));
+}
 
 const MINIGAME = checksum("minigame");
 

@@ -1259,6 +1259,7 @@ export function cmdConvert(args: Args): void {
             {
                 text: [extraText, pedsCars.scriptsNs(movingScripts), ...kills.values()].join("\n"),
                 scripts: brought,
+                source: port === null ? undefined : thugproEdits.namesUsed([...port.sources, ...levelSources]),
             },
             report,
             { collides: (n) => solid.has(n), nonPhysicalScript: (n) => visual.has(n) },

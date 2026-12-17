@@ -303,6 +303,7 @@ test("a THPS4 Vehicle stays a THUG2 Vehicle of its own model, with the car skele
         [null, k("CreatedAtStart")],
         [null, k("AbsentInNetGames")],
         [k("TriggerScript"), k("tev_TramB01Script")],
+        [k("ModelTriggerScriptParams"), new qb.Struct([[null, k("BusWallride_1")]])],
     ]);
     const lost = new qb.Struct([
         [k("Position"), new qb.Vector("vector", [0, 0, 0])],
@@ -329,6 +330,8 @@ test("a THPS4 Vehicle stays a THUG2 Vehicle of its own model, with the car skele
     assert.equal(out.get("model"), "thps4\\levels\\alc\\veh_alctram\\thps4_veh_alctram.mdl");
     assert.deepEqual(out.get("skeletonName"), k("car"));
     assert.deepEqual(out.get("Type"), k("AlcTram"));
+    // (round GOALSWEEP: what it tells its model's trigger scripts)
+    assert.equal((out.get("ModelTriggerScriptParams") as qb.Struct).hasFlag("BusWallride_1"), true);
     assert.equal(out.get("SuspendDistance"), 100000);
     assert.equal(out.get("lod_dist1"), 300);
     assert.equal(out.get("lod_dist2"), 350);
