@@ -16,8 +16,10 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 import { FormatError } from "thug2-level-converter-core/level_port/binio.ts";
 import * as careerSave from "thug2-level-converter-core/level_port/career_save.ts";
+import * as careerSource from "thug2-level-converter-core/level_port/career_source.ts";
 import * as common from "thug2-level-converter-core/level_port/common.ts";
 import { setDropScope } from "thug2-level-converter-core/level_port/drop_audit.ts";
 import * as geometry from "thug2-level-converter-core/level_port/geometry.ts";
@@ -29,7 +31,6 @@ import * as pedModels from "thug2-level-converter-core/level_port/ped_models.ts"
 import * as pedRigs from "thug2-level-converter-core/level_port/ped_rigs.ts";
 import * as pedsCars from "thug2-level-converter-core/level_port/peds_cars.ts";
 import * as portedLevels from "thug2-level-converter-core/level_port/ported_levels.ts";
-import type { Proxim } from "thug2-level-converter-core/level_port/proxim_hide.ts";
 import * as proximHide from "thug2-level-converter-core/level_port/proxim_hide.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { Name, Struct, Vector } from "thug2-level-converter-core/level_port/qb.ts";
@@ -980,6 +981,10 @@ interface Args {
     thugproBanners: boolean;
     legacyNames: boolean;
     extra: string[];
+    // (port decision D-144: the career plays the levels as THPS4 had them - careerSource.careerFromSource; the
+    // converter's arguments for the second conversion, and whether to make it)
+    argv: readonly string[];
+    careerSource: boolean;
 }
 
 const sceneSectors = (scene4: thps4.Scene): Set<number> =>
@@ -1110,7 +1115,6 @@ export function cmdConvert(args: Args): void {
         let brought = new Map<number, Buffer>();
         let extraText = "";
         let hasSetup = false;
-        let proxims: Proxim[] = []; // (the watchers, for proxim_hide - round NOHIDE)
         let hasGoals = false;
         let goals: thugproGoals.GoalScripts | null = null;
         let stats: Map<string, number> | null = null;
@@ -1185,7 +1189,7 @@ export function cmdConvert(args: Args): void {
                         levelAnimCommands(array, names, objectAnims, current, triggers, sources, leftOut, target),
                 },
             );
-            ({ converted, kills, scripts: brought, text: extraText, hasSetup, proxims } = result);
+            ({ converted, kills, scripts: brought, text: extraText, hasSetup } = result);
             freeSkateContexts = result.translator.contexts;
             // (round FREEANIMS2: not the skater states free skate brought - skaterStates, D-108 / D-118: the career's
             // skater layer holds THPS4's by their own names)
@@ -1518,17 +1522,8 @@ export function cmdConvert(args: Args): void {
             writeQb(text);
             report = report.concat(groundReport);
         }
-        // (round NOHIDE: no proximity hiding - core proxim_hide.ts on the watchers' scripts)
-        report.push(`  ${proximHide.noHideFolder(levelDir, name, { proxims })}`);
-        // (z-fighting: the scene's coplanar overlaps resolved, once its qb says what is drawn - zfight_resolve.ts)
-        // (round SHOPCAM4: with THPS4's own script files - they show and hide the level's sectors too; round ZFSHOP:
-        // only the scripts that run in the level - core common.levelGameScripts)
-        careerFiles ??= thps4Career.goalScriptFiles(args.thps4);
-        runsIn ??= common.levelGameScripts(
-            careerFiles.map((f) => ({ file: f.label, data: f.data })),
-            common.levelFolderScripts(levelsDir),
-        );
-        common.resolveZFight(levelDir, name, report, runsIn.get(path.basename(folder).toLowerCase()) ?? []);
+        // (round NOHIDE's rule and the z-fighting: below, once the level's .qb files are written for the last time -
+        // round LONSB)
         if (stats !== null) report.push(`  nodes: ${converted.length} of ${array.length} kept ${valueText(stats)}`);
         report.push(`  ${triggers.size} kill zones`);
 
@@ -1788,6 +1783,27 @@ export function cmdConvert(args: Args): void {
             }
         }
 
+        // (round NOHIDE: no proximity hiding - core proxim_hide.ts on the watchers' scripts) On the level's files as they
+        // are finally written (round LONSB: it ran before the career's steps, and each later writeQb compiled the
+        // level's scripts again from the text - THPS4's hiding back in every level; the career's copies were never
+        // read): the level's files, then the career's copies of its scripts - loaded after them - as the career has
+        // them, by the same rule (as THPS3's converter does).
+        report.push(`  ${proximHide.noHideFolder(levelDir, name)}`);
+        // (careerBrought: the career's .qb was written above)
+        if (careerBrought !== null) {
+            const overrides = [`${name}_career.qb`];
+            report.push(`  career: ${proximHide.noHideFolder(levelDir, `${name}_career`, { overrides })}`);
+        }
+        // (z-fighting: the scene's coplanar overlaps resolved, once its qb says what is drawn - zfight_resolve.ts)
+        // (round SHOPCAM4: with THPS4's own script files - they show and hide the level's sectors too; round ZFSHOP:
+        // only the scripts that run in the level - core common.levelGameScripts)
+        careerFiles ??= thps4Career.goalScriptFiles(args.thps4);
+        runsIn ??= common.levelGameScripts(
+            careerFiles.map((f) => ({ file: f.label, data: f.data })),
+            common.levelFolderScripts(levelsDir),
+        );
+        common.resolveZFight(levelDir, name, report, runsIn.get(path.basename(folder).toLowerCase()) ?? []);
+
         // The sky.
         let sky: string | null = null;
         const skyValue = struct?.get("sky");
@@ -1976,6 +1992,11 @@ export function cmdConvert(args: Args): void {
         fs.writeFileSync(path.join(out, "careers", "thps4.json"), `${JSON.stringify(career, null, 2)}\n`);
         print(`career: careers/thps4.json - ${(career.levels as unknown[]).length} levels`);
     }
+    // (port decision D-144, the user 2026-12-18: in the career every level exactly as THPS4's - none of the profile's
+    // edits, whatever entry made them: the same levels converted again with --compat none and the difference made the
+    // career's layer - its nodes, scripts and collision; core level_port/career_source.ts)
+    if (args.careerSource && port !== null && !args.noCareer)
+        careerSource.careerFromSource(fileURLToPath(import.meta.url), args.argv, out, report);
     print(report.join("\n"));
     print(`wrote ${out} (${manifest.levels.length} levels)`);
     print(staging.installHint(out));
@@ -2094,6 +2115,8 @@ export function main(argv: readonly string[] = process.argv.slice(2)): number {
             thugpro: { kind: "string", default: thugproNew.DEFAULT_THUGPRO },
             // also place THUGPRO's banners / posters (thugpro_new models) - THUGPRO itself doesn't show them
             "thugpro-banners": { kind: "flag" },
+            // no second conversion for the career (D-144: without it the career gets the profile's edits)
+            "no-career-source": { kind: "flag" },
             extra: { kind: "list" },
         },
         argv,
@@ -2121,6 +2144,8 @@ export function main(argv: readonly string[] = process.argv.slice(2)): number {
         thugpro: parsed.strings.get("thugpro")!,
         thugproBanners: parsed.flags.get("thugpro-banners")!,
         extra: parsed.lists.get("extra")!,
+        argv: [...argv],
+        careerSource: compatName !== "none" && !parsed.flags.get("no-career-source"),
     };
     // (the install root or the game folder itself: C:\Games\THUG2 -> C:\Games\THUG2\Game - thug2-level-converter-core/lib/install.ts)
     args.thug2 = resolveInstall(args.thug2, "thug2");

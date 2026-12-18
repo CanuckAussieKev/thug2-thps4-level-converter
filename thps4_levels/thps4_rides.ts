@@ -190,6 +190,7 @@ export class Rides {
             const source = renamed(this.cart, map);
             const translator = new scriptPort.Translator([source], thug2, () => true, [], [], names, {
                 scopeGlobals: "thps4", // (round CAREERGLOBALS)
+                proximInside: true, // (round PROXIMFIRE: THPS4's `if Inside` is the engine's Inside command - its ProximNodes are THUG2's)
                 objects: new Map([[checksum("Skater"), [scriptPort.SKATER, true]]]),
                 full: true,
                 railTriggers: true, // (round T4GOALS: THPS4 rail nodes' TRIGGER_LAND_ON / _SKATE_ONTO / _SKATE_OFF - core RAIL_TRIGGER_ARRAYS)
