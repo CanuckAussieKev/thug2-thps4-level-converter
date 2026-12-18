@@ -3,13 +3,15 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checksum } from "thug2-level-converter-core/level_port/qb.ts";
+import { checksum, Name, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import {
     auditPrefixes,
     auditRowBroken,
     goalPrefixesIn,
     passedPrefixesIn,
+    prefixTexts,
     prefixUses,
+    prefixValuesIn,
     prosetNotPrefix,
     stringPrefixes,
     thug2Finds,
@@ -99,4 +101,27 @@ test("goalPrefixesIn: what a goal's own *_prefix parameters make, not a command'
         str("Geo_"),
     ];
     assert.deepEqual([...goalPrefixesIn([script])].sort(), ["GeoNOT_", "Geo_", "TRG_Beat", "TRG_GeoNOT_", "TRG_Geo_"]);
+});
+
+test("prefixValuesIn: a goal parameter structure's geo_prefix is a use too (round LONGROUND: Zoo's G_COMP_)", () => {
+    const params = new Struct([
+        [new Name(checksum("time")), 30],
+        [new Name(checksum("geo_prefix")), "G_COMP_"],
+        [new Name(checksum("inner")), new Struct([[new Name(checksum("trigger_prefix")), "TRG_Foo"]])],
+        [new Name(checksum("goal_text")), "not a prefix"],
+    ]);
+    const uses = prefixValuesIn([params]);
+    assert.deepEqual([...uses.keys()].sort(), ["G_COMP_", "TRG_Foo"]);
+    assert.deepEqual([...prefixTexts(uses)].sort(), [
+        "G_COMPNOT_",
+        "G_COMP_",
+        "TRG_Foo",
+        "TRG_G_COMPNOT_",
+        "TRG_G_COMP_",
+    ]);
+    // and the competition's nodes are then listed: THUG2's rule finds g_COMP_Bowl01 by "G_COMP" only, never "G_COMP_"
+    assert.deepEqual(stringPrefixes(prefixTexts(uses), ["g_COMP_Bowl01", "G_COMPNOT_Bob_Zoo_Ground03"]), [
+        "G_COMPNOT_",
+        "G_COMP_",
+    ]);
 });

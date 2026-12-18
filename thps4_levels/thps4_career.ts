@@ -85,6 +85,13 @@ export const KEPT_IN = [
     // the letters' SpawnSkaterScript / Goal_GotLetter, THPS4INTRO the cameras, LEFTOUT34 Vibrate / DoFlash /
     // SetMusicVolume)
     ...thps4Scripts.KEPT_IN,
+    // (round PROPROMPT: and level_select_change_level - THUG2's script, THPS4's own name for it: the goal system's
+    // goal_pro_challenges_unlocked_accept ends with `level_select_change_level <...>` (the "Go there now?" prompt's YES
+    // takes the skater to the pro challenge's level). script_port's LEFT_OUT keeps a level script from changing level;
+    // here it is THPS4's goal screen doing it, as THPS4 did - the ported career's gate in level_select_change_level
+    // (ported_career_level_allowed) still decides which levels load. Left out, YES spent the goal points, set the
+    // level's flag and went nowhere)
+    "level_select_change_level",
     // (the career's object streams - THPS4's own, the converter's stream pack, core stream_pack.ts - are kept by core
     // script_port itself since round NODROP)
     // (the career's ped animations: kept only where every object running the script has every animation it names -
@@ -503,6 +510,16 @@ function namesIn(code: Uint8Array): number[] {
     for (const [t, p] of scriptPort.plainTokens(code)) if (t === 0x16) out.push(scriptPort.u32(p));
     return out;
 }
+// Two prefix use tables as one (each text's keys together).
+function mergeUses(
+    a: ReadonlyMap<string, ReadonlySet<string>>,
+    b: ReadonlyMap<string, ReadonlySet<string>>,
+): Map<string, Set<string>> {
+    const out = new Map<string, Set<string>>();
+    for (const m of [a, b]) for (const [t, k] of m) out.set(t, new Set([...(out.get(t) ?? []), ...k]));
+    return out;
+}
+
 function valueNames(value: qb.QbValue, out: number[] = []): number[] {
     if (value instanceof Name) out.push(value.value);
     else if (Array.isArray(value)) for (const v of value) valueNames(v, out);
@@ -2454,9 +2471,18 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         const body = bodies.get(n);
         return body === undefined ? [] : [body.map((t): [number, Uint8Array] => [t.t, t.p])];
     });
+    // (round LONGROUND: and the globals the career writes - the goals' parameter structures' geo_prefix ...)
+    const globalUses = thps4Prefixes.prefixValuesIn(
+        [...globals].flatMap((g) => {
+            const value = translator!.globals.get(g);
+            return value === undefined ? [] : [value];
+        }),
+        names,
+    );
     const usedPrefixes = new Set([
         ...thps4Prefixes.passedPrefixes(out.values(), names),
         ...thps4Prefixes.passedPrefixesIn(levelBodies, names),
+        ...thps4Prefixes.prefixTexts(globalUses),
     ]);
     const listed = new Set(
         thps4Prefixes.stringPrefixes(
@@ -2465,7 +2491,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         ),
     );
     const prefixAudit = thps4Prefixes.auditPrefixes(
-        thps4Prefixes.prefixUses([...out.values()].map(thps4Prefixes.compiledTokens), names),
+        mergeUses(thps4Prefixes.prefixUses([...out.values()].map(thps4Prefixes.compiledTokens), names), globalUses),
         thps4Prefixes.prefixUses(levelBodies, names),
         usedPrefixes,
         array.flatMap((n) => {

@@ -21,6 +21,7 @@ import * as careerSave from "thug2-level-converter-core/level_port/career_save.t
 import * as common from "thug2-level-converter-core/level_port/common.ts";
 import { setDropScope } from "thug2-level-converter-core/level_port/drop_audit.ts";
 import * as geometry from "thug2-level-converter-core/level_port/geometry.ts";
+import * as localCollision from "thug2-level-converter-core/level_port/local_collision.ts";
 import * as nodes from "thug2-level-converter-core/level_port/nodes.ts";
 import * as overlayBias from "thug2-level-converter-core/level_port/overlay_bias.ts";
 import * as pathSpawns from "thug2-level-converter-core/level_port/path_spawns.ts";
@@ -1094,6 +1095,17 @@ export function cmdConvert(args: Args): void {
         const [scene4, , col4] = geometryRead;
         const edits = editsOf(base);
         openWalls(col4, base, report);
+        // (round ZOOWALLS: a collision-only LevelObject's collision is in the node's space - it goes where the node is)
+        for (const p of localCollision.placeLocalCollision(
+            col4.objects,
+            array.filter((v): v is Struct => v instanceof Struct),
+            new Set(scene4.sectors.map((sector) => sector.checksum)),
+            names,
+        )) {
+            report.push(
+                `  ${base}: ${p.name}'s collision (${p.faces} faces) moved to its node ${p.at.map((x) => x.toFixed(0)).join(", ")}`,
+            );
+        }
         thugproEdits.removeDuplicateFaces(col4, edits, base, report); // (TP-28)
         let brought = new Map<number, Buffer>();
         let extraText = "";

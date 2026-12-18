@@ -745,6 +745,10 @@ export class Nodes {
                         ...this.base(node, "LevelObject"),
                         ...this.collision(node),
                         [null, key(n, "Bouncy")],
+                        // (round BOUNCEALL: THPS4's bouncy object ran its CollideScript only for a hit at rest, not again
+                        // while it was still bouncing - THPS4.exe 0x004981A0, state +0x712 != 2; THUG2's rigid body runs it
+                        // at every push, again after its 1/12 s pusher pause. The engine reads this flag per body.)
+                        [null, key(n, "CollideScriptAtRestOnly")],
                         [key(n, "Type"), type instanceof Name ? type : key(n, "Normal")],
                         [key(n, "SuspendDistance"), 0],
                         [key(n, "lod_dist1"), 10000],
