@@ -132,6 +132,7 @@ type Rewrite = (toks: scriptPort.Tok[]) => scriptPort.Tok[] | null;
 // is_career=0): THPS4's career test. Only College's intro asks it (Sch_Scripts.qb SCH_Ped_ExplainsGoals: in the
 // career, with no goal points yet - the career's own, PortedCareer keeps them apart from THUG2's); no THPS4 goal file
 // or other level script names is_career.
+const WAIT_FOR_SAVE = checksum("goal_wait_for_save");
 const UNLIMITED_TIME = checksum("unlimited_time");
 const SHOW_GOAL_TIMER = checksum("show_goal_timer");
 const CAN_RETRY_GOAL = checksum("can_retry_goal");
@@ -188,15 +189,20 @@ export function careerRewrites(
         return [...toks.slice(0, end), ...added, ...toks.slice(end)];
     };
     // THPS4's "Do you want to save now?" after each goal's rewards (goal_utilities goal_give_rewards: goal_want_to_save,
-    // then WaitForEvent goal_wait_for_save) is kept (port decision D-114, round PHYS23): its dialog (THUG2's
-    // create_snazzy_dialog_box, drawn by the new front end) and its two answers, THPS4's goal_save_accept /
-    // goal_save_reject. Yes started THPS4's memory-card save of the game (launch_beat_goal_save_game_sequence
-    // pad_back_script=goal_save_reject) - the save that holds the ported career is the career's own file: saveCareer.
+    // then WaitForEvent goal_wait_for_save): left out (port decision D-114b, the user, 2026-12-18 - replacing D-114,
+    // which had kept it): THPS4 on PC asked because it never saved by itself; the ported career saves its own file on
+    // every goal won and every reward (PortedCareer, the engine's ported_career.cpp), so either answer left the same save.
+    // The dialog's scripts are then never reached. A memory-card save the career's scripts start elsewhere still writes
+    // the career's file: saveCareer.
+    const saveAsk: Rewrite = () => null;
+    const saveWait: Rewrite = (toks) => (toks.some((t) => t.name() === WAIT_FOR_SAVE) ? null : toks);
     const out = new Map<number, Rewrite>([
         [checksum("MakeSkaterGoto"), goto],
         [checksum("GameModeEquals"), careerMode],
         [checksum("IsCareerMode"), thps4Scripts.isCareerMode],
         ...thps4Scripts.PAUSE_REWRITES,
+        [checksum(`${PREFIX}goal_want_to_save`), saveAsk],
+        [checksum("WaitForEvent"), saveWait],
         // (memcard.qb's: the brought scripts' calls name it with the prefix, whether or not it is brought)
         [checksum("launch_beat_goal_save_game_sequence"), saveCareer],
         [checksum(`${PREFIX}launch_beat_goal_save_game_sequence`), saveCareer],
