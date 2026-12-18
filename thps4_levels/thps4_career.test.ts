@@ -734,6 +734,9 @@ test("killZoneScripts: the kill zones THPS4 defines run as THPS4's in the career
     const bodies = new Map<number, Tok[]>([[water, []]]);
     assert.deepEqual(killZoneScripts(new Set([water, added]), bodies), [water]);
     for (const m of ["KillSkater", "SK3_KillSkater", "SK3_KillSkater_Water"]) assert.ok(KEPT_IN.includes(m), m);
+    // (round PROPROMPT: goal_pro_challenges_unlocked_accept ends with `level_select_change_level <...>` - YES goes to the
+    // pro challenge's level; script_port's LEFT_OUT would drop it)
+    assert.ok(KEPT_IN.includes("level_select_change_level"));
 });
 
 test("careerProvided (round T4MINI2): a level script that is THUGPRO's is not taken where THPS4 has its own", () => {

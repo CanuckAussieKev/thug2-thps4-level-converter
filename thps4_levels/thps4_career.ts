@@ -85,6 +85,13 @@ export const KEPT_IN = [
     // the letters' SpawnSkaterScript / Goal_GotLetter, THPS4INTRO the cameras, LEFTOUT34 Vibrate / DoFlash /
     // SetMusicVolume)
     ...thps4Scripts.KEPT_IN,
+    // (round PROPROMPT: and level_select_change_level - THUG2's script, THPS4's own name for it: the goal system's
+    // goal_pro_challenges_unlocked_accept ends with `level_select_change_level <...>` (the "Go there now?" prompt's YES
+    // takes the skater to the pro challenge's level). script_port's LEFT_OUT keeps a level script from changing level;
+    // here it is THPS4's goal screen doing it, as THPS4 did - the ported career's gate in level_select_change_level
+    // (ported_career_level_allowed) still decides which levels load. Left out, YES spent the goal points, set the
+    // level's flag and went nowhere)
+    "level_select_change_level",
     // (the career's object streams - THPS4's own, the converter's stream pack, core stream_pack.ts - are kept by core
     // script_port itself since round NODROP)
     // (the career's ped animations: kept only where every object running the script has every animation it names -
