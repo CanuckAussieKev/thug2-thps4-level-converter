@@ -51,6 +51,7 @@ import * as thugproGoals from "thug2-thugpro-compat/thugpro_goals.ts";
 import * as thugproKills from "thug2-thugpro-compat/thugpro_kills.ts";
 import { nodeArray } from "thug2-thugpro-compat/thugpro_nodes.ts";
 import { installPath } from "./install_path.ts";
+import * as soundClash from "./sound_clash.ts";
 import * as thps4 from "./thps4.ts";
 import { Thps4Animals } from "./thps4_animals.ts";
 import * as thps4Cameras from "./thps4_cameras.ts";
@@ -992,11 +993,14 @@ const NEW_FILES = new Map<string, Buffer | string>();
 export function cmdConvert(args: Args): void {
     const levelsDir = installPath(resolveInstall(args.thps4, "thps4"), "data", "levels");
     const out = args.out || path.join(args.thug2, STAGING);
-    thps4Sounds.brought.paths.clear(); // (round T3GLASS: the sounds this convert's scripts load)
+    thps4Sounds.brought.reset(new Set()); // (round T3GLASS: the sounds this convert's scripts load)
     args.ns = requireNs(args.ns); // (--ns, NEVERSCRIPT, ... or `npx thug2-neverscript fetch` - lib/neverscript.ts)
     const structs = levelStructs(args.thps4);
     const thug2 = new pedsCars.Thug2Assets(args.thug2);
     const port = args.noScripts ? null : new thps4Scripts.Port(args.thps4, args.thug2);
+    // (round GLOBALSFX2: the sounds THUG2 loads at start-up - a sound of THPS4's with such a name is loaded under its own)
+    if (port !== null)
+        thps4Sounds.brought.reset(soundClash.startupNames((n) => port.thug2.scriptBody(n), thps4Sounds.THUG2_ENTRY));
     // (round NODROP: every script THPS4 defines, in any of its files - a script it defines nowhere is no drop)
     if (port !== null) scriptPort.knowGameScriptsIn(installPath(resolveInstall(args.thps4, "thps4"), "data"), "thps4");
     // THPS4's own people (thps4_peds.ts: its ped and pro models, skeleton and animations), where THPS4's skeleton is
@@ -1013,6 +1017,11 @@ export function cmdConvert(args: Args): void {
     // TP-76: THUGPRO's kill zones, read from its install (none there: ours as they are)
     // (the THUG2 sounds a kill's DeathSound may name - nodes.thug2Sound; round TPRULES)
     nodes.useThug2Sounds(args.thug2);
+    // (round GLOBALSFX3: as per the original, a kill plays THPS4's own sound where THPS4 ships the file; THUG2's only
+    // for a name THPS4 has no file for)
+    const loadable =
+        port === null ? new Map<number, thps4Sounds.PermSound>() : thps4Sounds.loadableSounds(port.sources);
+    nodes.useSourceSounds(port === null ? null : thps4Sounds.shippedNames(args.thps4, loadable));
     thugproKills.useNs(args.ns); // (TP-76's carried scripts are decompiled with the converter's ns)
     thugproKills.useThug2(port?.thug2 ?? null); // (the scripts THUGPRO's kill-free trigger scripts call that THUG2 has)
     thugproKills.useInstall(COMPAT.killZones ? (tpScripts ?? thugproGoals.openThugpro(args.thugpro)) : null);
@@ -1511,6 +1520,7 @@ export function cmdConvert(args: Args): void {
         if (stats !== null) report.push(`  nodes: ${converted.length} of ${array.length} kept ${valueText(stats)}`);
         report.push(`  ${triggers.size} kill zones`);
 
+        let careerBrought: ReadonlyMap<number, Uint8Array> | null = null; // (round GLOBALSFX)
         // THPS4's career of the level (thps4_career.ts): its own .qb beside the level's, loaded only in the ported
         // career - the level's files above are as they were.
         if (port !== null && !args.noCareer) {
@@ -1626,6 +1636,7 @@ export function cmdConvert(args: Args): void {
                     writeQb(text);
                     careerResult.report.push(`string prefixes: ${careerResult.stringPrefixes.join(", ")}`);
                 }
+                careerBrought = careerResult.scripts;
                 const careerPath = path.join(levelDir, `${name}_career.qb`);
                 // (THPS4's cameras: the level's LoadCameras, above - round LEFTOUT34B)
                 // (round C4GOALS: the goals' voice-overs THPS4 has, and the level's win-line script)
@@ -1718,6 +1729,53 @@ export function cmdConvert(args: Args): void {
             }
         }
 
+        // (round GLOBALSFX) THPS4's start-up sounds the level's scripts name (the career's too, in the career only),
+        // loaded by the level's setup script - thps4_sounds.ts
+        if (port !== null) {
+            const sfx = port.sources.find((src) => src.label === "skater_sfx.qb");
+            const startup = sfx === undefined ? [] : thps4Sounds.permSounds(sfx);
+            // (round GLOBALSFX3) the sounds the level's kills play (DeathSound=<name> in its node array text) that are not
+            // start-up ones are loaded by the level too: THPS4's LoadSound of them, named by the kill
+            const killSounds = [...text.matchAll(/\bDeathSound\s*=\s*(\w+)/g)].map((m) => qb.checksum(m[1]!));
+            const known = new Set(startup.map((x) => x.name));
+            const extra = [...new Set(killSounds)].flatMap((n) => (known.has(n) ? [] : (loadable.get(n) ?? [])));
+            const perm = [...startup, ...extra];
+            const killWords: thps4Sounds.Word[] = killSounds.map((n) => {
+                const p = Buffer.alloc(4);
+                p.writeUInt32LE(n);
+                return { t: 0x16, p };
+            });
+            const free = thps4Sounds.soundsNeeded(perm, [
+                ...[...brought.values()].map(thps4Sounds.compiledWords),
+                killWords,
+            ]);
+            const freeNames = new Set(free.map((s) => s.name));
+            const careerOnly = careerBrought
+                ? thps4Sounds
+                      .soundsNeeded(
+                          perm,
+                          [...brought.values(), ...careerBrought.values()]
+                              .map(thps4Sounds.compiledWords)
+                              .concat([killWords]),
+                      )
+                      .filter((s) => !freeNames.has(s.name))
+                : [];
+            if (free.length || careerOnly.length) {
+                const allNames = new Map<number, string>();
+                for (const s of port.sources) for (const [k, v] of s.names) allNames.set(k, v);
+                const loadsName = `${name}_ported_sounds`;
+                let body = thps4Sounds.loadsNs(free, allNames, thps4Sounds.brought);
+                if (careerOnly.length)
+                    body += `    if GameModeEquals is_ported_career {\n${thps4Sounds.loadsNs(careerOnly, allNames, thps4Sounds.brought)}    }\n`;
+                text += `script ${loadsName} {\n${body}}\n`;
+                [text, hasSetup] = thugproNew.hookStart(text, thps4Scripts.setupName(name), loadsName, hasSetup);
+                writeQb(text);
+                report.push(
+                    `  global sounds: ${free.length} loaded, ${careerOnly.length} more in the career (THPS4's ${startup.length} start-up sounds)`,
+                );
+            }
+        }
+
         // The sky.
         let sky: string | null = null;
         const skyValue = struct?.get("sky");
@@ -1799,6 +1857,20 @@ export function cmdConvert(args: Args): void {
         report.push(writeStreams(args.thps4, args.thug2, out, careerStreams, voiceStreams));
     // (round T3GLASS) THPS4's sounds the scripts load: .snd files under sounds\thps4 (thps4_sounds.ts)
     if (thps4Sounds.brought.size) thps4Sounds.writeSounds(args.thps4, out, thps4Sounds.brought, report);
+    // (round GLOBALSFX2) the scripts' names of a sound that was loaded under a name of its own: the new name
+    if (port !== null && thps4Sounds.brought.renamed.size) {
+        const done = soundClash.renameOutput(
+            manifest.levels.map((l) => path.join(out, "levels", String(l.level))),
+            thps4Sounds.brought.renamed,
+            [...port.thug2.bodies.keys()].map((k): [number, readonly soundClash.Word[]] => [
+                k,
+                port.thug2.scriptBody(k) ?? [],
+            ]),
+        );
+        report.push(
+            `sounds of THUG2's names (${thps4Sounds.brought.renamed.size}) loaded under their own: ${done.refs} names in ${done.files} files rewritten`,
+        );
+    }
     // THPS4's career (thps4_career.ts): careers/thps4.json, for make_menu_level - written for a full convert (every
     // level of the career converted)
     if (careerLevels.length && !args.levels.length) {
