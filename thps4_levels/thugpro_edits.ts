@@ -564,8 +564,18 @@ export function applyEdits(
         return true;
     });
     each("flags (present at the start / online)", "TP-24", edits.flags, (node, f) => {
+        // (round ROCKETARM: and CreatedAtStart - a flag that acts in every mode - not on a node a network game never has,
+        // as the edit leaves it - AbsentInNetGames: such an edit changes no network game, only free skate and the
+        // career. THUGPRO took CreatedAtStart off Carnival's BusRideCenter - the rocket ride's hub, AbsentInNetGames in
+        // THPS4 -, so nothing was there for the rockets to lock to and they lay on the ground by the ride)
+        const lower = (list: string[] | undefined) => (list ?? []).map((x) => x.toLowerCase());
+        const netAbsent =
+            lower(f.add).includes("absentinnetgames") ||
+            (node.hasFlag("AbsentInNetGames") && !lower(f.remove).includes("absentinnetgames"));
         const applies = (flag: string): boolean => {
-            const yes = editEffects.flagEditApplies(flag, node, names, facts);
+            const yes =
+                editEffects.flagEditApplies(flag, node, names, facts) &&
+                (editEffects.NET_ONLY_FLAGS.has(flag.toLowerCase()) || !netAbsent);
             if (!yes) leftOut.add("flags");
             return yes;
         };

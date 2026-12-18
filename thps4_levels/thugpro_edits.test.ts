@@ -177,6 +177,42 @@ test("TP-24 / TP-27 (round BATCH10): a light's or a particle-hiding node's edits
     assert.ok(report.some((l) => l.includes("non-physical edits left out") && l.includes("2 flags")));
 });
 
+test("TP-24: CreatedAtStart left as THPS4 has it on a node absent in network games (round ROCKETARM)", () => {
+    const nm = (t: string): Name => new Name(qb.checksum(t));
+    const names = new Map<number, string>();
+    const object = (name: string, absent: boolean): Struct =>
+        new Struct([
+            [nm("Name"), nm(name)],
+            [nm("Class"), nm("LevelObject")],
+            [nm("TriggerScript"), nm(`${name}Script`)],
+            [null, nm("CreatedAtStart")],
+            ...(absent ? [[null, nm("AbsentInNetGames")] as qb.Entry] : []),
+        ]);
+    // (Hub: THPS4's BusRideCenter - AbsentInNetGames; Gate: in network games; Back: made present there by the edit)
+    const converted = [object("Hub", true), object("Gate", false), object("Back", true)];
+    const report: string[] = [];
+    applyEdits(
+        "T",
+        {
+            ...emptyEdits(),
+            flags: {
+                Hub: { remove: ["CreatedAtStart"] },
+                Gate: { remove: ["CreatedAtStart"] },
+                Back: { remove: ["CreatedAtStart", "AbsentInNetGames"] },
+            },
+        },
+        converted,
+        names,
+        { text: "", scripts: new Map() },
+        report,
+        { collides: () => true, nonPhysicalScript: () => false },
+    );
+    assert.ok(converted[0]!.hasFlag("CreatedAtStart") && converted[0]!.hasFlag("AbsentInNetGames"));
+    assert.ok(!converted[1]!.hasFlag("CreatedAtStart")); // (a network game sees it: THUGPRO's)
+    assert.ok(!converted[2]!.hasFlag("CreatedAtStart") && !converted[2]!.hasFlag("AbsentInNetGames"));
+    assert.ok(report.some((l) => l.includes("non-physical edits left out") && l.includes("1 flags")));
+});
+
 test("--compat none: no edits; TP-29 (the shop's door walls) off in the profile", () => {
     setCompat("none");
     const none = editsOf("Sch");
