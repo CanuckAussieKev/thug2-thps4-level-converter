@@ -1,6 +1,6 @@
-// NOT ORIGINAL - THPS4's "Do you want to save now?" in the career (round C4FLOW left it out; port decision D-114, round
-// PHYS23, keeps it): the prompt after the rewards (goal_want_to_save, then WaitForEvent goal_wait_for_save) stays, and its
-// Yes saves the career's own file before going the dialog's way back.
+// NOT ORIGINAL - THPS4's "Do you want to save now?" in the career (port decision D-114b, 2026-12-18): the prompt after the
+// rewards (goal_want_to_save, then WaitForEvent goal_wait_for_save) is left out - the career saves itself; a memory-card
+// save its scripts start still saves the career's own file before going the dialog's way back.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -10,10 +10,21 @@ import { careerRewrites, PREFIX } from "./thps4_career.ts";
 
 const name = (text: string, i: number): Tok => new Tok(0x16, Buffer.from(Uint32Array.of(checksum(text)).buffer), i);
 
-test("careerRewrites (D-114): the save prompt and its wait are kept; Yes saves the career, then its way back", () => {
+test("careerRewrites (D-114b): the save prompt and its wait are left out; a save saves the career, then its way back", () => {
     const rewrites = careerRewrites([]);
-    assert.equal(rewrites.get(checksum(`${PREFIX}goal_want_to_save`)), undefined);
-    assert.equal(rewrites.get(checksum("WaitForEvent")), undefined);
+    assert.equal(rewrites.get(checksum(`${PREFIX}goal_want_to_save`))!([name(`${PREFIX}goal_want_to_save`, 0)]), null);
+    const wait = rewrites.get(checksum("WaitForEvent"))!;
+    assert.equal(
+        wait([
+            name("WaitForEvent", 0),
+            name("type", 1),
+            new Tok(0x07, Buffer.alloc(0), 2),
+            name("goal_wait_for_save", 3),
+        ]),
+        null,
+    );
+    const other = [name("WaitForEvent", 0), name("type", 1), new Tok(0x07, Buffer.alloc(0), 2), name("goal_done", 3)];
+    assert.equal(wait(other), other);
     const save = rewrites.get(checksum(`${PREFIX}launch_beat_goal_save_game_sequence`));
     assert.ok(save);
     const eol = new Tok(0x01, Buffer.alloc(0), 5);
