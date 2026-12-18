@@ -23,8 +23,8 @@
 //                      THPS4's generic ped scripts brought under THPS4's names: thps4_ped_scripts.ts); animals as
 //                      themselves with their own trigger script (thps4_animals.ts - the `animals` hook), else left out.
 //   Waypoint           kept (the objects' paths), ped paths as peds_cars.ts makes them.
-//   ProximNode         left out (THUG2's proximity nodes are boxes of the scene - BoundingBox - not THPS4's radius
-//                      spheres); their trigger scripts run once at the start (they swap objects in and out).
+//   ProximNode         THUG2's own ProximNode (Type, radius, TriggerScript - the same node and engine path; round
+//                      PROXIMFIRE); their trigger scripts also run once at the start.
 //   ParticleEmitter    left out (THPS4's script-driven emitters: no THUG2 counterpart).
 // The scripts brought along: the nodes' trigger scripts (sectors' and rails' run by the skater, objects' by the
 // object) and THPS4's level structure's setup_script / startup_script, run from the level's own setup script.
@@ -36,7 +36,6 @@ import { recordDrops } from "thug2-level-converter-core/level_port/drop_audit.ts
 import * as nodes from "thug2-level-converter-core/level_port/nodes.ts";
 import * as pathSpawns from "thug2-level-converter-core/level_port/path_spawns.ts";
 import * as pedsCars from "thug2-level-converter-core/level_port/peds_cars.ts";
-import type { Proxim } from "thug2-level-converter-core/level_port/proxim_hide.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { checksum, Name, Struct, Vector } from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
@@ -183,37 +182,6 @@ export function anyRunner(thug2: Pick<scriptPort.Thug2, "members">): Set<string>
     for (const who of thug2.members.values()) for (const w of who) out.add(w);
     return out;
 }
-
-// (round C4RULES) THPS4's proximity nodes (Class=ProximNode, radius in inches; THPS4's engine runs the node's trigger script
-// with Inside when the camera comes within the radius, and without when it leaves) made a ghost object watching the
-// skater with THUG2's object proximity (Obj_SetInnerRadius / Obj_SetOuterRadius in feet, the ObjectInRadius /
-// ObjectOutofRadius exceptions - src/engine/objects/object_proximity.cpp: each fires every frame while it holds, so one
-// radius is armed at a time). THUG2's proximity is the skater's distance, THPS4's the camera's - the camera follows the
-// skater. Each node's watcher (proximWatcher) starts it outside; the level's setup script has run the script once
-// without Inside at the start, as before.
-export const PROXIM_OUTSIDE = "thps4_proxim_outside";
-// What a node's script hides (College's "framerate fighters", the Zoo's) is the core's proxim_hide.ts's (round NOHIDE:
-// the watchers given to it as proximity nodes - convert()'s `proxims`; it replaced CULL2's shown_inside / outside).
-export const PROXIM_SCRIPTS = `script ${PROXIM_OUTSIDE} {
-    Obj_ClearExceptions
-    Obj_SetOuterRadius 0
-    Obj_SetInnerRadius <radius>
-    Obj_SetException ex=ObjectInRadius scr=thps4_proxim_inside params={ radius=<radius> proxim_script=<proxim_script> }
-}
-script thps4_proxim_inside {
-    Obj_ClearExceptions
-    Obj_SetInnerRadius 0
-    Obj_SetOuterRadius <radius>
-    Obj_SetException ex=ObjectOutofRadius scr=thps4_proxim_left params={ radius=<radius> proxim_script=<proxim_script> }
-    SpawnScript <proxim_script> params={ Inside }
-}
-script thps4_proxim_left {
-    SpawnScript <proxim_script>
-    ${PROXIM_OUTSIDE} radius=<radius> proxim_script=<proxim_script>
-}
-`;
-export const proximWatcher = (node: string): string => `thps4_proxim_${node}`;
-const fmtFeet = (feet: number): string => (Number.isInteger(feet) ? `${feet}.0` : `${feet}`);
 
 // A translated script (THUG2 code: script header, statements, end) with no statement left.
 // (round CAREERSHOP) The objects a script of THPS4's creates: every `create name=<x>` and `create prefix=<x>` statement
@@ -552,9 +520,7 @@ export class Nodes {
     // (round C4VEH, the career's: the bouncy objects' CollideScript - node name, script - run when the skater hits one)
     readonly collideScripts: [number, number][] = [];
     readonly objects = new Map<number, [scriptPort.Context, boolean]>(); // node name -> (context, created at start)
-    readonly proximScripts: number[] = [];
-    // (round C4RULES) the proximity nodes' watchers: [node name, the watcher script's name, THPS4's script, radius in feet]
-    readonly proximWatchers: [number, string, number, number][] = [];
+    readonly proximScripts: number[] = []; // the ProximNodes' trigger scripts (run once at the start too)
     readonly gameModeObjects = new Set<number>(); // the game-mode flags (created by THUG2's game modes, not at start)
     // TP-73: the goal pick-ups THUGPRO's goal scripts name (its goals make them by name: S-K-A-T-E, C-O-M-B-O letters)
     goalObjects: ReadonlySet<number> = new Set();
@@ -954,32 +920,24 @@ export class Nodes {
             return this.scriptedPed(node);
         }
         if (cls === "proximnode") {
+            // (round PROXIMFIRE) THPS4's proximity nodes are THUG2's own ProximNodes: the same node - Type (Camera in every
+            // THPS4 level), a sphere of `radius` in the level's units round the node, its TriggerScript - and the same
+            // engine path (src/engine/objects/proximity.cpp: proximity_notify runs the script on the way in and out,
+            // its Inside command telling which). THPS4's scripts ask `if Inside` - the command, not a parameter - often
+            // in a script the node's own calls (London's Lon_Proxim_SB, Lon_SFX_Proxim, Lon_Proxim_Garage; Junkyard's
+            // Jnk_SFX_Proxim; College's Sch_KegBO_Killer), so the translator keeps it THUG2's Inside (proximInside).
+            // They create the objects near them - Carnival's Mad Hatter teacups, the Zoo's penguins, San Francisco's
+            // ocean sounds -, stop the cranes, set the sounds. Round C4RULES's ghost watchers (THUG2's object
+            // proximity, the skater's distance, `GotParam Inside`) lost Inside in every called script (15 of THPS4's 45
+            // nodes) and watched the skater instead of the camera. The script runs on the skater (THUG2 starts it on
+            // him), and once at the start from the level's setup script, as before.
             const script = node.get("TriggerScript");
-            if (script instanceof Name) this.proximScripts.push(script.value);
-            // (round C4RULES: a watcher at the node - PROXIM_SCRIPTS - runs THPS4's script when the skater comes within
-            // the node's radius, with Inside, and when he leaves it again, without: THPS4's proximity nodes create the
-            // objects near them - Carnival's Mad Hatter teacups, the Zoo's penguins, San Francisco's ocean sounds -,
-            // stop the cranes, hide the geometry out of sight. Run only once at the start, outside, they never did)
             const radius = node.get("radius");
-            const feet = typeof radius === "number" ? radius / 12 : radius instanceof Float ? radius.value / 12 : 0;
-            if (!(script instanceof Name) || !(feet > 0)) return this.leftOut("proximity nodes");
-            this.count("proximity nodes (watchers)");
-            const watcher = proximWatcher(qb.nameText(name.value, n));
-            this.proximWatchers.push([name.value, watcher, script.value, feet]);
-            return this.made(
-                node,
-                [
-                    ...this.base(node, "GameObject"),
-                    [key(n, "Type"), key(n, "Ghost")],
-                    [null, key(n, "NeverSuspend")],
-                    [key(n, "model"), "none"],
-                    [key(n, "lod_dist1"), 400],
-                    [key(n, "lod_dist2"), 401],
-                    [key(n, "TriggerScript"), key(n, watcher)],
-                ],
-                scriptPort.OBJECT,
-                false,
-            );
+            const known = typeof radius === "number" || radius instanceof Float;
+            if (!(script instanceof Name) || !known) return this.leftOut("proximity nodes");
+            this.proximScripts.push(script.value);
+            this.count("proximity nodes");
+            return this.made(node, this.base(node, "ProximNode", ["Type", "radius", "Shape"]), scriptPort.SKATER);
         }
         return this.leftOut(`${cls || "unknown"} nodes`);
     }
@@ -1076,7 +1034,6 @@ export interface ConvertResult {
     hasSetup: boolean;
     report: string;
     translator: DropRecordingTranslator;
-    proxims: Proxim[]; // (the proximity watchers: node, THPS4 script, Links - for proxim_hide)
     models: string[]; // (round CAREERSHOP) THPS4's model files the kept objects draw (vehicle_models' form)
 }
 
@@ -1300,10 +1257,7 @@ export function convert(
             }
         }
         objects.set(checksum("Skater"), [scriptPort.SKATER, true]);
-        provided = new Set([
-            ...kills.keys(),
-            ...["LoadTerrain", ...made.proximWatchers.map(([, w]) => w)].map(checksum),
-        ]);
+        provided = new Set([...kills.keys(), ...["LoadTerrain"].map(checksum)]);
         const translator = new DropRecordingTranslator(
             sources,
             port.thug2,
@@ -1313,6 +1267,7 @@ export function convert(
             names,
             {
                 scopeGlobals: "thps4", // (round CAREERGLOBALS: a global of THUG2's name is THPS4's own copy)
+                proximInside: true, // (round PROXIMFIRE: THPS4's `if Inside` is the engine's Inside command - its ProximNodes are THUG2's)
                 // (round FREEANIMS2, D-118: a model's scripts are written once, into its .qb, for free skate and the
                 // career - the states they send the skater to stay by name, as the career's skater layer has them)
                 sharedLabels: [MODEL_SCRIPTS],
@@ -1480,23 +1435,6 @@ export function convert(
     }
     const run = [...new Set(starts)].filter((s) => out.has(s));
     let text = translator.globalsNs();
-    const watchers = made.proximWatchers.filter(([node, , script]) => out.has(script) && byName.has(node));
-    if (watchers.length) text += PROXIM_SCRIPTS;
-    // (round NOHIDE: each watcher a proximity node for the core's proxim_hide.ts - its node, its script, its Links)
-    const proxims: Proxim[] = [];
-    for (const [node, watcher, script, feet] of watchers) {
-        const own = byName.get(node)?.get("Links");
-        const links = (Array.isArray(own) ? own : []).flatMap((v) => {
-            const to = typeof v === "number" ? converted[v] : undefined;
-            const n = to !== undefined ? nameOf(to) : null;
-            return n !== null ? [n] : [];
-        });
-        proxims.push({ node, script, links });
-        text += `script ${watcher} {\n    ${PROXIM_OUTSIDE} radius=${fmtFeet(feet)} proxim_script=${qb.nameText(script, names)} \n}\n`;
-    }
-    // (THPS4's script not brought: the watcher goes)
-    for (const [node] of made.proximWatchers)
-        if (!watchers.some(([n]) => n === node)) byName.get(node)?.remove("TriggerScript");
     if (run.length) {
         text += `script ${setupName(level)} {\n${run.map((s) => `    SpawnScript ${qb.nameText(s, names)} \n`).join("")}}\n`;
     }
@@ -1541,7 +1479,7 @@ ${l}`,
         if (typeof m === "string") nodeModels.push(m);
     }
     const models = ownModels.files(nodeModels);
-    return { converted, kills, scripts: out, text, hasSetup: run.length > 0, report, translator, proxims, models };
+    return { converted, kills, scripts: out, text, hasSetup: run.length > 0, report, translator, models };
 }
 
 // The names a value holds (a structure's, a list's), added to `out`.
