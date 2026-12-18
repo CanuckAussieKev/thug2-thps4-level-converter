@@ -124,10 +124,12 @@ test("cash icons: THPS4's Init_Cash_Icon call as the framework's set-up, the nod
     ];
     assert.equal(iconInitCalls(body), 1);
     assert.equal(body[0]!.name(), checksum(ICON_SCRIPT));
-    assert.equal(body[1]!.t, 0x2c);
-    assert.equal(body[2]!.t, 0x01);
-    assert.equal(body[3]!.name(), checksum("Obj_LockToObject")); // (the rest of THPS4's script kept)
-    assert.equal(body.length, 10);
+    assert.equal(body[1]!.name(), checksum("Name")); // (THPS4's own parameters kept)
+    assert.equal(body[3]!.name(), checksum("TRG_CASH_ICON_02"));
+    assert.equal(body[4]!.t, 0x2c); // (the node's handed on after them)
+    assert.equal(body[5]!.t, 0x01);
+    assert.equal(body[6]!.name(), checksum("Obj_LockToObject")); // (the rest of THPS4's script kept)
+    assert.equal(body.length, 13);
     // (only a statement's start: a name passed as a value is left alone)
     const passed = [nm("Foo"), nm("scr"), op(0x07), nm("Init_Cash_Icon"), op(0x01)];
     assert.equal(iconInitCalls(passed), 0);

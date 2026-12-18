@@ -41,6 +41,8 @@ export const RENAMED: Readonly<Record<string, string>> = {
     ...Object.fromEntries(
         Object.entries(scriptPort.FLAG_RENAMES).map(([from, to]) => [from.toLowerCase(), to.toLowerCase()]),
     ),
+    // (the career framework's cash icon set-up takes THPS4's - thps4_cash.ts iconInitCalls, round CASHRIDE)
+    init_cash_icon: "ported_career_cash_icon",
     obj_setobjectexception: "obj_setexception",
     obj_clearobjectexception: "obj_clearexception",
     obj_clearobjectexceptions: "obj_clearexceptions",
