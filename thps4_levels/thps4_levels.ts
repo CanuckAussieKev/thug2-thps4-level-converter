@@ -16,8 +16,10 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 import { FormatError } from "thug2-level-converter-core/level_port/binio.ts";
 import * as careerSave from "thug2-level-converter-core/level_port/career_save.ts";
+import * as careerSource from "thug2-level-converter-core/level_port/career_source.ts";
 import * as common from "thug2-level-converter-core/level_port/common.ts";
 import { setDropScope } from "thug2-level-converter-core/level_port/drop_audit.ts";
 import * as geometry from "thug2-level-converter-core/level_port/geometry.ts";
@@ -980,6 +982,10 @@ interface Args {
     thugproBanners: boolean;
     legacyNames: boolean;
     extra: string[];
+    // (port decision D-144: the career plays the levels as THPS4 had them - careerSource.careerFromSource; the
+    // converter's arguments for the second conversion, and whether to make it)
+    argv: readonly string[];
+    careerSource: boolean;
 }
 
 const sceneSectors = (scene4: thps4.Scene): Set<number> =>
@@ -1976,6 +1982,11 @@ export function cmdConvert(args: Args): void {
         fs.writeFileSync(path.join(out, "careers", "thps4.json"), `${JSON.stringify(career, null, 2)}\n`);
         print(`career: careers/thps4.json - ${(career.levels as unknown[]).length} levels`);
     }
+    // (port decision D-144, the user 2026-12-18: in the career every level exactly as THPS4's - none of the profile's
+    // edits, whatever entry made them: the same levels converted again with --compat none and the difference made the
+    // career's layer - its nodes, scripts and collision; core level_port/career_source.ts)
+    if (args.careerSource && port !== null && !args.noCareer)
+        careerSource.careerFromSource(fileURLToPath(import.meta.url), args.argv, out, report);
     print(report.join("\n"));
     print(`wrote ${out} (${manifest.levels.length} levels)`);
     print(staging.installHint(out));
@@ -2094,6 +2105,8 @@ export function main(argv: readonly string[] = process.argv.slice(2)): number {
             thugpro: { kind: "string", default: thugproNew.DEFAULT_THUGPRO },
             // also place THUGPRO's banners / posters (thugpro_new models) - THUGPRO itself doesn't show them
             "thugpro-banners": { kind: "flag" },
+            // no second conversion for the career (D-144: without it the career gets the profile's edits)
+            "no-career-source": { kind: "flag" },
             extra: { kind: "list" },
         },
         argv,
@@ -2121,6 +2134,8 @@ export function main(argv: readonly string[] = process.argv.slice(2)): number {
         thugpro: parsed.strings.get("thugpro")!,
         thugproBanners: parsed.flags.get("thugpro-banners")!,
         extra: parsed.lists.get("extra")!,
+        argv: [...argv],
+        careerSource: compatName !== "none" && !parsed.flags.get("no-career-source"),
     };
     // (the install root or the game folder itself: C:\Games\THUG2 -> C:\Games\THUG2\Game - thug2-level-converter-core/lib/install.ts)
     args.thug2 = resolveInstall(args.thug2, "thug2");
