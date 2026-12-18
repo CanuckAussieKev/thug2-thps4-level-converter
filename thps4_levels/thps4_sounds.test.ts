@@ -8,7 +8,15 @@ import * as path from "node:path";
 import { test } from "node:test";
 import { checksum } from "thug2-level-converter-core/level_port/qb.ts";
 import { type Source, Tok } from "thug2-level-converter-core/level_port/script_port.ts";
-import { loadsNs, permSounds, SoundSet, soundRewrites, soundsNeeded, writeSounds } from "./thps4_sounds.ts";
+import {
+    loadableSounds,
+    loadsNs,
+    permSounds,
+    SoundSet,
+    soundRewrites,
+    soundsNeeded,
+    writeSounds,
+} from "./thps4_sounds.ts";
 
 const name = (n: string): Tok => new Tok(0x16, Buffer.from(new Uint32Array([checksum(n)]).buffer), 0);
 const text = (s: string): Tok => new Tok(0x1b, Buffer.from(`${s}\0`, "latin1"), 0);
@@ -175,4 +183,14 @@ test("a sound of a name THUG2 loads at start-up loads under a name of its own (r
     );
     const loads = [name("LoadSound"), text("thps4\\Skater\\thps4_bail04")];
     assert.equal(soundsNeeded(permSounds(startup()), [plays, loads]).length, 0);
+});
+
+test("loadableSounds: a name's LoadSound with a folder wins over a bare one (round GLOBALSFX3)", () => {
+    const one = { scripts: new Map([[1, [name("LoadSound"), text("FallPungee")]]]) } as unknown as Source;
+    const two = {
+        scripts: new Map([[2, [name("LoadSound"), text("Shared\\FallPungee"), name("vol")]]]),
+    } as unknown as Source;
+    const got = loadableSounds([one, two]).get(checksum("fallpungee"));
+    assert.equal(got?.path, "Shared\\FallPungee");
+    assert.equal(got?.params.length, 1);
 });
