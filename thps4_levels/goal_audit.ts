@@ -32,10 +32,10 @@ const SPLIT_PREFIX = "thug2decomp_vanilla_";
 const REPLACED_SCRIPTS = /_Goals$|_Setup$|_Startup$|^LoadTerrain$|^load_level_anims$/i;
 // THUGPRO's hand edits that take a script's place (TPN-THPS4-1: the teleports), and the prefix forms of a name.
 const THUGPRO_CALL = /^THUGPRO_/i;
-const SAME_NAME = /^(?:(?:thps4|alc|cnv|hof|jnk|kon|lon|sf2|sch|zoo)_(?=thps4_))?(?:thps4_)?(?:global_)?/;
+export const SAME_NAME = /^(?:(?:thps4|alc|cnv|hof|jnk|kon|lon|sf2|sch|zoo)_(?=thps4_))?(?:thps4_)?(?:global_)?/;
 
 // THPS4's command or parameter -> what the port writes for it.
-const RENAMED: Readonly<Record<string, string>> = {
+export const RENAMED: Readonly<Record<string, string>> = {
     obj_setobjectexception: "obj_setexception",
     obj_clearobjectexception: "obj_clearexception",
     obj_clearobjectexceptions: "obj_clearexceptions",
@@ -62,7 +62,7 @@ export interface Loss {
     scripts: string[]; // <level>:<script>
 }
 
-type Body = readonly scriptPort.Tok[];
+export type Body = readonly scriptPort.Tok[];
 
 function counts(body: Body, text: (name: number) => string): Map<string, number> {
     const out = new Map<string, number>();
@@ -159,20 +159,28 @@ export function liveScripts(
     return live;
 }
 
-const qbFiles = (folder: string): string[] =>
+export const qbFiles = (folder: string): string[] =>
     (fs.readdirSync(folder, { recursive: true }) as string[])
         .filter((f) => f.toLowerCase().endsWith(".qb"))
         .sort()
         .map((f) => path.join(folder, f));
 
-export function auditLevel(
+export interface LevelPairs {
+    text: (name: number) => string;
+    source: ReadonlyMap<number, Body>; // THPS4's scripts of the level and the shared files
+    live: ReadonlySet<number>;
+    pairs: ReadonlyMap<number, Body>; // THPS4's script -> the body the career runs
+    numbers: ReadonlySet<string>; // the globals that are numbers, by name
+}
+
+// A level's THPS4 scripts paired with what the career runs in their place (the header's rule).
+export function pairLevel(
     level: string,
     shared: readonly scriptPort.Source[],
     own: readonly scriptPort.Source[],
     career: scriptPort.Source,
     free: scriptPort.Source,
-    losses: Map<string, Loss>,
-): void {
+): LevelPairs {
     const names = new Map<number, string>(Object.keys(RENAMED).map((n) => [checksum(n), n]));
     for (const s of [...shared, ...own, free, career]) for (const [k, v] of s.names) names.set(k, v);
     for (const v of [...names.values()])
@@ -205,6 +213,18 @@ export function auditLevel(
             if (body !== undefined && !body.some((t) => t.name() !== null && THUGPRO_CALL.test(text(t.name()!))))
                 pairs.set(k, body);
         }
+    return { text, source, live, pairs, numbers };
+}
+
+export function auditLevel(
+    level: string,
+    shared: readonly scriptPort.Source[],
+    own: readonly scriptPort.Source[],
+    career: scriptPort.Source,
+    free: scriptPort.Source,
+    losses: Map<string, Loss>,
+): void {
+    const { text, source, live, pairs, numbers } = pairLevel(level, shared, own, career, free);
     for (const [k, body] of pairs) {
         if (!live.has(k)) continue;
         for (const [name, n] of lostNames(source.get(k)!, body, text)) {

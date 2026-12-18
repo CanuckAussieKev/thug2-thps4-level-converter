@@ -29,6 +29,7 @@
   },
   "commands": [
     "thps4_levels/goal_audit.ts",
+    "thps4_levels/port_diff.ts",
     "thps4_levels/migrate_layouts.ts",
     "thps4_levels/model_triggers.ts",
     "thps4_levels/object_drops.ts",

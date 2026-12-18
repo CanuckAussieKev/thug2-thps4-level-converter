@@ -46,3 +46,17 @@ test("liveScripts: what the goals and the objects there at the start run, and wh
         [checksum("NeverAdded")],
     );
 });
+
+test("port_diff's reviewed list: every key a reason, `re:` keys valid expressions", async () => {
+    const fs = await import("node:fs");
+    const expected = JSON.parse(
+        fs.readFileSync(new URL("./port_diff_expected.json", import.meta.url), "utf8"),
+    ) as Record<string, string>;
+    const { reason } = await import("./port_diff.ts");
+    for (const [key, why] of Object.entries(expected)) {
+        assert.ok(why.length > 0, key);
+        if (key.startsWith("re:")) assert.doesNotThrow(() => new RegExp(key.slice(3)), key);
+    }
+    assert.equal(reason(expected, "~ triggertype: trigger_bonk => <numbers>")?.startsWith("THPS4's TRIGGER_"), true);
+    assert.equal(reason(expected, "- somethingnew"), undefined);
+});
