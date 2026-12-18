@@ -17,6 +17,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import * as portDiff from "thug2-level-converter-core/level_port/port_diff.ts";
 import { checksum, Name, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 import { helpFromHeader, isMain, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
@@ -32,10 +33,10 @@ const SPLIT_PREFIX = "thug2decomp_vanilla_";
 const REPLACED_SCRIPTS = /_Goals$|_Setup$|_Startup$|^LoadTerrain$|^load_level_anims$/i;
 // THUGPRO's hand edits that take a script's place (TPN-THPS4-1: the teleports), and the prefix forms of a name.
 const THUGPRO_CALL = /^THUGPRO_/i;
-const SAME_NAME = /^(?:(?:thps4|alc|cnv|hof|jnk|kon|lon|sf2|sch|zoo)_(?=thps4_))?(?:thps4_)?(?:global_)?/;
+export const SAME_NAME = /^(?:(?:thps4|alc|cnv|hof|jnk|kon|lon|sf2|sch|zoo)_(?=thps4_))?(?:thps4_)?(?:global_)?/;
 
 // THPS4's command or parameter -> what the port writes for it.
-const RENAMED: Readonly<Record<string, string>> = {
+export const RENAMED: Readonly<Record<string, string>> = {
     obj_setobjectexception: "obj_setexception",
     obj_clearobjectexception: "obj_clearexception",
     obj_clearobjectexceptions: "obj_clearexceptions",
@@ -62,7 +63,7 @@ export interface Loss {
     scripts: string[]; // <level>:<script>
 }
 
-type Body = readonly scriptPort.Tok[];
+export type Body = readonly scriptPort.Tok[];
 
 function counts(body: Body, text: (name: number) => string): Map<string, number> {
     const out = new Map<string, number>();
@@ -88,91 +89,29 @@ export function lostNames(source: Body, ported: Body, text: (name: number) => st
     return out;
 }
 
-const NAME = checksum("Name");
-const TRIGGER_SCRIPT = checksum("TriggerScript");
-const CREATED_AT_START = checksum("CreatedAtStart");
-const CLASS = checksum("Class");
-const ALWAYS_THERE: ReadonlySet<number> = new Set(
-    ["EnvironmentObject", "LevelGeometry", "RailNode", "LevelObject"].map(checksum),
-);
-const SHORTEST_PREFIX = 4;
-
-export interface LevelNode {
-    name: string;
-    script: number | null;
-    atStart: boolean;
-}
-
-function levelNodes(own: readonly scriptPort.Source[], text: (name: number) => string): LevelNode[] {
-    const out: LevelNode[] = [];
-    for (const s of own)
-        for (const [, v] of s.globals) {
-            if (!Array.isArray(v)) continue;
-            for (const n of v as readonly unknown[]) {
-                if (!(n instanceof Struct)) continue;
-                const name = n.get(NAME);
-                if (!(name instanceof Name)) continue;
-                const script = n.get(TRIGGER_SCRIPT);
-                const kind = n.get(CLASS);
-                out.push({
-                    name: text(name.value).toLowerCase(),
-                    script: script instanceof Name ? script.value : null,
-                    atStart:
-                        n.entries.some(([k, v]) => k === null && v instanceof Name && v.value === CREATED_AT_START) ||
-                        (kind instanceof Name && ALWAYS_THERE.has(kind.value)),
-                });
-            }
-        }
-    return out;
-}
-
-// The scripts something in THPS4's level runs: what <Level>_Goals names, and the trigger scripts of the world's pieces
-// and of the objects there at the start; then whatever those name, and the trigger scripts of the objects they name or
-// make by the start of a name.
-export function liveScripts(
-    level: string,
-    scripts: ReadonlyMap<number, Body>,
-    nodes: readonly LevelNode[],
-): ReadonlySet<number> {
-    const live = new Set<number>();
-    const todo: number[] = [];
-    const run = (k: number | null): void => {
-        if (k === null || live.has(k) || !scripts.has(k)) return;
-        live.add(k);
-        todo.push(k);
-    };
-    const byName = new Map(nodes.map((n) => [checksum(n.name), n]));
-    run(checksum(`${level}_Goals`));
-    for (const n of nodes) if (n.atStart) run(n.script);
-    for (let k = todo.pop(); k !== undefined; k = todo.pop())
-        for (const t of scripts.get(k)!) {
-            const name = t.name();
-            if (name !== null) {
-                run(name);
-                run(byName.get(name)?.script ?? null);
-            } else if (t.t === STRING || t.t === LOCAL_STRING) {
-                const start = Buffer.from(t.p).toString("latin1").replace(/\0.*$/s, "").toLowerCase();
-                if (start.length < SHORTEST_PREFIX) continue;
-                for (const n of nodes) if (n.name.startsWith(start) || n.name.startsWith(`trg_${start}`)) run(n.script);
-            }
-        }
-    return live;
-}
-
-const qbFiles = (folder: string): string[] =>
+export const qbFiles = (folder: string): string[] =>
     (fs.readdirSync(folder, { recursive: true }) as string[])
         .filter((f) => f.toLowerCase().endsWith(".qb"))
         .sort()
         .map((f) => path.join(folder, f));
 
-export function auditLevel(
+export interface LevelPairs {
+    text: (name: number) => string;
+    source: ReadonlyMap<number, Body>; // THPS4's scripts of the level and the shared files
+    live: ReadonlySet<number>;
+    pairs: ReadonlyMap<number, Body>; // THPS4's script -> the body the career runs
+    numbers: ReadonlySet<string>; // the globals that are numbers, by name
+    objects: ReadonlySet<string>; // the level's nodes' names, as port_diff's words
+}
+
+// A level's THPS4 scripts paired with what the career runs in their place (the header's rule).
+export function pairLevel(
     level: string,
     shared: readonly scriptPort.Source[],
     own: readonly scriptPort.Source[],
     career: scriptPort.Source,
     free: scriptPort.Source,
-    losses: Map<string, Loss>,
-): void {
+): LevelPairs {
     const names = new Map<number, string>(Object.keys(RENAMED).map((n) => [checksum(n), n]));
     for (const s of [...shared, ...own, free, career]) for (const [k, v] of s.names) names.set(k, v);
     for (const v of [...names.values()])
@@ -183,7 +122,9 @@ export function auditLevel(
     const text = (n: number): string => names.get(n) ?? `#${n.toString(16)}`;
     const source = new Map<number, Body>();
     for (const s of [...shared, ...own]) for (const [k, v] of s.scripts) source.set(k, v);
-    const live = liveScripts(level, source, levelNodes(own, text));
+    const nodes = portDiff.levelNodes(own, text);
+    const live = portDiff.liveScripts([checksum(`${level}_Goals`)], source, nodes);
+    const objects = new Set(nodes.map((n) => n.name.replace(SAME_NAME, "")));
     const numbers = new Set<string>();
     for (const s of [...shared, ...own])
         for (const [k, v] of s.globals) if (typeof v === "number") numbers.add(text(k).toLowerCase());
@@ -205,6 +146,18 @@ export function auditLevel(
             if (body !== undefined && !body.some((t) => t.name() !== null && THUGPRO_CALL.test(text(t.name()!))))
                 pairs.set(k, body);
         }
+    return { text, source, live, pairs, numbers, objects };
+}
+
+export function auditLevel(
+    level: string,
+    shared: readonly scriptPort.Source[],
+    own: readonly scriptPort.Source[],
+    career: scriptPort.Source,
+    free: scriptPort.Source,
+    losses: Map<string, Loss>,
+): void {
+    const { text, source, live, pairs, numbers } = pairLevel(level, shared, own, career, free);
     for (const [k, body] of pairs) {
         if (!live.has(k)) continue;
         for (const [name, n] of lostNames(source.get(k)!, body, text)) {
