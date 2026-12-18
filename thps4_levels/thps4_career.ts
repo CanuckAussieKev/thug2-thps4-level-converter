@@ -1490,6 +1490,13 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         if (s.label === PRO_ANIMS)
             for (const name of s.scripts.keys()) if (!runners.has(name)) runners.set(name, scriptPort.PED);
     for (const s of sources) for (const body of s.scripts.values()) callLocalCommands(body);
+    // (round CASHRIDE: the cash icons' own trigger scripts call the framework's set-up script - thps4_cash.ts iconInitCalls)
+    let iconCalls = 0;
+    for (const s of sources) for (const body of s.scripts.values()) iconCalls += thps4Cash.iconInitCalls(body);
+    if (iconCalls) {
+        names.set(checksum(thps4Cash.ICON_SCRIPT), thps4Cash.ICON_SCRIPT);
+        report.push(`cash icons' Init_Cash_Icon as the framework's ported_career_cash_icon: ${iconCalls}`);
+    }
     // (round T4MINI: THPS4's RunObjectMemberFunction as THUG2's object call - thps4_minigames.ts)
     let memberCalls = 0;
     for (const s of sources) for (const body of s.scripts.values()) memberCalls += thps4Minigames.memberCalls(body);
@@ -2115,9 +2122,9 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         }
         // (a pass that kept more nodes runs again: a node it kept may be what an at-start node's script talks to)
         let grew = kept.size > keptBefore;
-        // (the cash icons excepted: they run the framework's pick-up script - thps4_cash.ts -, not THPS4's)
+        // (the cash icons too - round CASHRIDE: their own scripts, calling the framework's pick-up - thps4_cash.ts)
         for (const [node, script, context] of made.triggers)
-            if (kept.has(node) && !icons.includes(node) && addRoot(script, context)) grew = true;
+            if (kept.has(node) && addRoot(script, context)) grew = true;
         // (round FLOATGOAL: a kept Vehicle's model's scripts, run on the skater - College's parade floats' gaps)
         for (const [node, model] of input.modelScripts ?? [])
             if (kept.has(node))
@@ -2208,6 +2215,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
                 // (the icon's model as every goal object's - made: THPS4's own where its install has it, OwnModels)
                 typeof node.get("model") === "string" ? (node.get("model") as string) : "none",
                 names,
+                filtered.some(([k]) => k !== null && k.value === checksum("TriggerScript")),
             );
             const rest = filtered.filter(([k]) => k === null || !own.drop.has(k.value));
             filtered.length = 0;

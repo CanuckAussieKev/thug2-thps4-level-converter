@@ -14,6 +14,7 @@ import {
     iconAmount,
     iconEntries,
     iconFlag,
+    iconInitCalls,
     PROVIDED,
     panelFontRewrite,
     rewardCashRewrite,
@@ -63,7 +64,10 @@ test("the wrapper call given reward_cash, after the career's own rewrite; left-o
 test("THPS4's cash commands as the engine's source edits, which the translator is told it provides", () => {
     assert.equal(COMMAND_EDITS.get(checksum("GoalManager_AddCash")), checksum("PortedCareer_AddCash"));
     assert.equal(COMMAND_EDITS.get(checksum("GoalManager_GetCash")), checksum("PortedCareer_GetCash"));
-    assert.deepEqual([...PROVIDED].sort(), [checksum("PortedCareer_AddCash"), checksum("PortedCareer_GetCash")].sort());
+    assert.deepEqual(
+        [...PROVIDED].sort(),
+        [checksum("PortedCareer_AddCash"), checksum("PortedCareer_GetCash"), checksum(ICON_SCRIPT)].sort(),
+    );
     const body = [nm("GoalManager_AddCash"), nm("cash")];
     assert.equal(callLocalCommands(body), 1);
     assert.equal(body[0]!.name(), checksum("PortedCareer_AddCash"));
@@ -85,7 +89,7 @@ test("cash icons: init_cash_icon's amount, an icon's flag by level and number", 
 test("cash icons: the career node's model, the framework's pick-up script and its params", () => {
     const names = new Map<number, string>();
     const flags = ["ported_cash_sch_01", "ported_cash_sch_02"];
-    const own = iconEntries(flags[0]!, flags, 100, "thps4\\gameobjects\\goal_money\\goal_money.mdl", names);
+    const own = iconEntries(flags[0]!, flags, 100, "thps4\\gameobjects\\goal_money\\goal_money.mdl", names, false);
     assert.ok(own.drop.has(checksum("TriggerScript")) && own.drop.has(checksum("model")));
     const entry = (k: string) => own.add.find(([n]) => n !== null && n.value === checksum(k))?.[1];
     assert.equal(entry("model"), "thps4\\gameobjects\\goal_money\\goal_money.mdl");
@@ -96,6 +100,37 @@ test("cash icons: the career node's model, the framework's pick-up script and it
     assert.equal((params.get("flag") as Name).value, checksum("ported_cash_sch_01"));
     assert.equal((params.get("flags") as Name[]).length, 2);
     assert.equal(names.get(checksum("ported_cash_sch_02")), "ported_cash_sch_02");
+    // (round CASHRIDE) an icon with its own trigger script keeps it: no framework script given, none dropped
+    const kept = iconEntries(flags[0]!, flags, 100, "m.mdl", names, true);
+    assert.ok(!kept.drop.has(checksum("TriggerScript")) && kept.drop.has(checksum("params")));
+    assert.ok(!kept.add.some(([k]) => k !== null && k.value === checksum("TriggerScript")));
+});
+
+test("cash icons: THPS4's Init_Cash_Icon call as the framework's set-up, the node's params handed on (round CASHRIDE)", () => {
+    const vec = new Tok(0x1e, Buffer.alloc(12), 0);
+    const body = [
+        nm("Init_Cash_Icon"),
+        nm("Name"),
+        op(0x07),
+        nm("TRG_CASH_ICON_02"),
+        op(0x01),
+        nm("Obj_LockToObject"),
+        nm("ObjectName"),
+        op(0x07),
+        nm("TRG_FerrisCar05"),
+        vec,
+        nm("NoRotation"),
+        op(0x01),
+    ];
+    assert.equal(iconInitCalls(body), 1);
+    assert.equal(body[0]!.name(), checksum(ICON_SCRIPT));
+    assert.equal(body[1]!.t, 0x2c);
+    assert.equal(body[2]!.t, 0x01);
+    assert.equal(body[3]!.name(), checksum("Obj_LockToObject")); // (the rest of THPS4's script kept)
+    assert.equal(body.length, 10);
+    // (only a statement's start: a name passed as a value is left alone)
+    const passed = [nm("Foo"), nm("scr"), op(0x07), nm("Init_Cash_Icon"), op(0x01)];
+    assert.equal(iconInitCalls(passed), 0);
 });
 
 test("THPS4's panel messages in its small font (round C4POLISH): given unless the call names one", () => {
