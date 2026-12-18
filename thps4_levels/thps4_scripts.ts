@@ -24,7 +24,7 @@
 //                      themselves with their own trigger script (thps4_animals.ts - the `animals` hook), else left out.
 //   Waypoint           kept (the objects' paths), ped paths as peds_cars.ts makes them.
 //   ProximNode         THUG2's own ProximNode (Type, radius, TriggerScript - the same node and engine path; round
-//                      PROXIMFIRE); their trigger scripts also run once at the start.
+//                      PROXIMFIRE): the engine runs the script on the way in and out, and on the way out as it's made.
 //   ParticleEmitter    left out (THPS4's script-driven emitters: no THUG2 counterpart).
 // The scripts brought along: the nodes' trigger scripts (sectors' and rails' run by the skater, objects' by the
 // object) and THPS4's level structure's setup_script / startup_script, run from the level's own setup script.
@@ -520,7 +520,6 @@ export class Nodes {
     // (round C4VEH, the career's: the bouncy objects' CollideScript - node name, script - run when the skater hits one)
     readonly collideScripts: [number, number][] = [];
     readonly objects = new Map<number, [scriptPort.Context, boolean]>(); // node name -> (context, created at start)
-    readonly proximScripts: number[] = []; // the ProximNodes' trigger scripts (run once at the start too)
     readonly gameModeObjects = new Set<number>(); // the game-mode flags (created by THUG2's game modes, not at start)
     // TP-73: the goal pick-ups THUGPRO's goal scripts name (its goals make them by name: S-K-A-T-E, C-O-M-B-O letters)
     goalObjects: ReadonlySet<number> = new Set();
@@ -930,12 +929,14 @@ export class Nodes {
             // ocean sounds -, stop the cranes, set the sounds. Round C4RULES's ghost watchers (THUG2's object
             // proximity, the skater's distance, `GotParam Inside`) lost Inside in every called script (15 of THPS4's 45
             // nodes) and watched the skater instead of the camera. The script runs on the skater (THUG2 starts it on
-            // him), and once at the start from the level's setup script, as before.
+            // him). No run of it at the start from the level's setup script any more: the engine runs it itself, on
+            // the way out, for each skater as the node is made (nearby_zone_add_node), and the setup's run - spawned
+            // after the first frame's entries - read Inside as the last entry left it and ran the inside side of nodes
+            // the camera wasn't in.
             const script = node.get("TriggerScript");
             const radius = node.get("radius");
             const known = typeof radius === "number" || radius instanceof Float;
             if (!(script instanceof Name) || !known) return this.leftOut("proximity nodes");
-            this.proximScripts.push(script.value);
             this.count("proximity nodes");
             return this.made(node, this.base(node, "ProximNode", ["Type", "radius", "Shape"]), scriptPort.SKATER);
         }
@@ -1308,7 +1309,6 @@ export function convert(
             const value = struct?.get(k);
             if (value instanceof Name && translator.canBring(value.value)) starts.push(value.value);
         }
-        starts.push(...made.proximScripts.filter((s) => translator.canBring(s)));
         for (const s of starts) roots.push([s, scriptPort.NONE]);
         out = translator.run(roots);
         if (never.size || !options.neverCreated) break;
