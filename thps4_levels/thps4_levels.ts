@@ -1511,6 +1511,7 @@ export function cmdConvert(args: Args): void {
         if (stats !== null) report.push(`  nodes: ${converted.length} of ${array.length} kept ${valueText(stats)}`);
         report.push(`  ${triggers.size} kill zones`);
 
+        let careerBrought: ReadonlyMap<number, Uint8Array> | null = null; // (round GLOBALSFX)
         // THPS4's career of the level (thps4_career.ts): its own .qb beside the level's, loaded only in the ported
         // career - the level's files above are as they were.
         if (port !== null && !args.noCareer) {
@@ -1626,6 +1627,7 @@ export function cmdConvert(args: Args): void {
                     writeQb(text);
                     careerResult.report.push(`string prefixes: ${careerResult.stringPrefixes.join(", ")}`);
                 }
+                careerBrought = careerResult.scripts;
                 const careerPath = path.join(levelDir, `${name}_career.qb`);
                 // (THPS4's cameras: the level's LoadCameras, above - round LEFTOUT34B)
                 // (round C4GOALS: the goals' voice-overs THPS4 has, and the level's win-line script)
@@ -1715,6 +1717,37 @@ export function cmdConvert(args: Args): void {
                     display: typeof struct?.get("name") === "string" ? String(struct.get("name")) : base,
                     result: careerResult,
                 });
+            }
+        }
+
+        // (round GLOBALSFX) THPS4's start-up sounds the level's scripts name (the career's too, in the career only),
+        // loaded by the level's setup script - thps4_sounds.ts
+        if (port !== null) {
+            const sfx = port.sources.find((src) => src.label === "skater_sfx.qb");
+            const perm = sfx === undefined ? [] : thps4Sounds.permSounds(sfx);
+            const free = thps4Sounds.soundsNeeded(perm, [...brought.values()].map(thps4Sounds.compiledWords));
+            const freeNames = new Set(free.map((s) => s.name));
+            const careerOnly = careerBrought
+                ? thps4Sounds
+                      .soundsNeeded(
+                          perm,
+                          [...brought.values(), ...careerBrought.values()].map(thps4Sounds.compiledWords),
+                      )
+                      .filter((s) => !freeNames.has(s.name))
+                : [];
+            if (free.length || careerOnly.length) {
+                const allNames = new Map<number, string>();
+                for (const s of port.sources) for (const [k, v] of s.names) allNames.set(k, v);
+                const loadsName = `${name}_ported_sounds`;
+                let body = thps4Sounds.loadsNs(free, allNames, thps4Sounds.brought);
+                if (careerOnly.length)
+                    body += `    if GameModeEquals is_ported_career {\n${thps4Sounds.loadsNs(careerOnly, allNames, thps4Sounds.brought)}    }\n`;
+                text += `script ${loadsName} {\n${body}}\n`;
+                [text, hasSetup] = thugproNew.hookStart(text, thps4Scripts.setupName(name), loadsName, hasSetup);
+                writeQb(text);
+                report.push(
+                    `  global sounds: ${free.length} loaded, ${careerOnly.length} more in the career (THPS4's ${perm.length} start-up sounds)`,
+                );
             }
         }
 

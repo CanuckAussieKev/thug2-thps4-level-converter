@@ -7,8 +7,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 import { checksum } from "thug2-level-converter-core/level_port/qb.ts";
-import { Tok } from "thug2-level-converter-core/level_port/script_port.ts";
-import { SoundSet, soundRewrites, writeSounds } from "./thps4_sounds.ts";
+import { type Source, Tok } from "thug2-level-converter-core/level_port/script_port.ts";
+import { loadsNs, permSounds, SoundSet, soundRewrites, soundsNeeded, writeSounds } from "./thps4_sounds.ts";
 
 const name = (n: string): Tok => new Tok(0x16, Buffer.from(new Uint32Array([checksum(n)]).buffer), 0);
 const text = (s: string): Tok => new Tok(0x1b, Buffer.from(`${s}\0`, "latin1"), 0);
@@ -80,4 +80,72 @@ test("writeSounds: the files found under THPS4's data\\sounds\\Wav, case aside, 
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
     }
+});
+
+// --- round GLOBALSFX: THPS4's start-up sounds -------------------------------------------------------------------------
+
+const EOL_TOK = new Tok(0x01, Buffer.alloc(0), 0);
+const int = (n: number): Tok => new Tok(0x17, Buffer.from(new Int32Array([n]).buffer), 0);
+const equals = new Tok(0x07, Buffer.alloc(0), 0);
+
+function startup(): Source {
+    const words = ["LoadPermSounds", "LoadPermSFX", "LoadSound", "FLAG_PERM", "vol", "dropoff"];
+    const names = new Map(words.map((w) => [checksum(w), w]));
+    const scripts = new Map<number, Tok[]>([
+        [checksum("LoadPermSounds"), [name("LoadPermSFX"), EOL_TOK]],
+        [
+            checksum("LoadPermSFX"),
+            [
+                name("LoadSound"),
+                text("Shared\\Goals\\GapSound"),
+                name("FLAG_PERM"),
+                name("vol"),
+                equals,
+                int(100),
+                EOL_TOK,
+                name("LoadSound"),
+                text("Skater\\bail04"),
+                name("FLAG_PERM"),
+                EOL_TOK,
+            ],
+        ],
+    ]);
+    return { scripts, names } as unknown as Source;
+}
+
+test("permSounds: the LoadSounds of the start-up script and what it calls, by name, without FLAG_PERM", () => {
+    const perm = permSounds(startup());
+    assert.deepEqual(
+        perm.map((s) => s.path),
+        ["Shared\\Goals\\GapSound", "Skater\\bail04"],
+    );
+    assert.equal(perm[0]!.name, checksum("GapSound"));
+    assert.equal(perm[0]!.params.length, 3); // vol = 100
+    assert.equal(perm[1]!.params.length, 0);
+});
+
+test("soundsNeeded: a global sound a script names and doesn't load; one the scripts load themselves isn't", () => {
+    const perm = permSounds(startup());
+    const plays = [name("Playsound"), name("GapSound"), EOL_TOK, name("Obj_PlaySound"), name("bail04")];
+    assert.deepEqual(
+        soundsNeeded(perm, [plays]).map((s) => s.path),
+        ["Shared\\Goals\\GapSound", "Skater\\bail04"],
+    );
+    const loads = [name("LoadSound"), text("thps4\\Shared\\Goals\\GapSound")];
+    assert.deepEqual(
+        soundsNeeded(perm, [plays, loads]).map((s) => s.path),
+        ["Skater\\bail04"],
+    );
+    assert.equal(soundsNeeded(perm, [[name("Other")]]).length, 0);
+});
+
+test("loadsNs: THPS4's own file under thps4\\, its parameters kept, the file recorded", () => {
+    const found = new SoundSet();
+    const perm = permSounds(startup());
+    const ns = loadsNs(perm, new Map([[checksum("vol"), "vol"]]), found);
+    assert.equal(
+        ns,
+        '    LoadSound "thps4\\\\Shared\\\\Goals\\\\GapSound" vol = 100\n    LoadSound "thps4\\\\Skater\\\\bail04" \n',
+    );
+    assert.deepEqual([...found.paths.values()].sort(), ["Shared\\Goals\\GapSound", "Skater\\bail04"]);
 });
