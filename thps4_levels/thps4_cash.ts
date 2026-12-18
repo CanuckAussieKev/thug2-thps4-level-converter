@@ -25,7 +25,12 @@ import * as scriptPort from "thug2-level-converter-core/level_port/script_port.t
 // The engine's commands the career's scripts call (the translator takes them as the career's own).
 export const ADD_CASH = "PortedCareer_AddCash";
 export const GET_CASH = "PortedCareer_GetCash";
-export const PROVIDED: readonly number[] = [checksum(ADD_CASH), checksum(GET_CASH)];
+// (round CASHRIDE: and the icons' set-up script, which the icons' own trigger scripts call - iconInitCalls)
+export const PROVIDED: readonly number[] = [
+    checksum(ADD_CASH),
+    checksum(GET_CASH),
+    checksum("ported_career_cash_icon"),
+];
 
 const REWARD_CASH = checksum("reward_cash");
 
@@ -88,11 +93,38 @@ export function goalCash(goals: readonly string[], rewards: ReadonlyMap<number, 
 // GoalManager_AddCash <amount> - the amount is init_cash_icon's own first line, `amount = 100` -, says "You got $%i" or,
 // when the level's last icon is taken, "All cash cleared in this level!", and dies; initialize_cash_icons (the level
 // load) kills the icons already taken in the career and every icon outside it.
-// In the ported career the icons are career nodes (the framework's pick-up, as THPS3's stat points: TriggerScript
-// ported_career_cash_icon, params flag / flags / amount): the engine's career flags keep which are taken (a flag per
-// icon, <level>'s own: ported_cash_<level>_<n>), PortedCareer_AddCash pays.
+// In the ported career the icons are career nodes (the framework's pick-up, as THPS3's stat points: ported_career_cash_icon,
+// params flag / flags / amount): the engine's career flags keep which are taken (a flag per icon, <level>'s own:
+// ported_cash_<level>_<n>), PortedCareer_AddCash pays.
+// (round CASHRIDE) Each icon runs its own THPS4 trigger script, its `Init_Cash_Icon Name=<icon>` the framework's
+// `ported_career_cash_icon <...>` (the node's params handed on - iconInitCalls, a source edit): what else THPS4's script
+// does is kept. Carnival's TRG_CASH_ICON_02 / 05 / 09 / 20 / 21Script go on `Obj_LockToObject ObjectName=<ride> (offset)
+// NoRotation` - two Ferris wheel cars, the rocket ride's car, the Gravitron -, and ride with it; given only the
+// framework's script, they hung where their nodes are while the rides turned.
 export const ICON_PREFIX = "trg_cash_icon_";
 export const ICON_SCRIPT = "ported_career_cash_icon";
+const INIT_ICON = checksum("Init_Cash_Icon");
+
+// THPS4's icon set-up call as the framework's, in a script's body (each statement that starts with it): the whole
+// statement `Init_Cash_Icon <its params>` -> `ported_career_cash_icon <...>` - the framework's script reads the icon's
+// flag, flags and amount from the node's params, which the trigger script was given. The number of calls changed.
+export function iconInitCalls(body: scriptPort.Tok[]): number {
+    let changed = 0;
+    for (let k = 0; k < body.length; k++) {
+        const tok = body[k]!;
+        if (tok.t !== 0x16 || tok.name() !== INIT_ICON || (k > 0 && !scriptPort.EOL.includes(body[k - 1]!.t))) continue;
+        let end = k + 1;
+        while (end < body.length && !scriptPort.EOL.includes(body[end]!.t)) end++;
+        body.splice(
+            k,
+            end - k,
+            scriptPort.nameTok(checksum(ICON_SCRIPT), tok.i),
+            new scriptPort.Tok(0x2c, Buffer.alloc(0), tok.i),
+        );
+        changed += 1;
+    }
+    return changed;
+}
 const ICON_NAME = /^trg_cash_icon_(\d\d)$/i;
 
 // What an icon pays: init_cash_icon's `amount = <n>` (its first statement), null when THPS4's script says none.
@@ -113,25 +145,27 @@ export function iconFlag(level: string, icon: string): string | null {
 }
 
 // The entries a cash icon career node gets after the generic made ones: its THUG2 model path (THPS4's, written by the
-// level's converter), created at the start, the framework's pick-up script with its flag, the level's flags (the
-// "all cash cleared" count) and the amount.
+// level's converter), created at the start, its params - its flag, the level's flags (the "all cash cleared" count)
+// and the amount - and, only when it has no trigger script of its own (`ownScript` false: THPS4's isn't brought), the
+// framework's pick-up script itself. Its own (THPS4's, calling the framework's - iconInitCalls) is kept.
 export function iconEntries(
     flag: string,
     flags: readonly string[],
     amount: number,
     modelPath: string,
     names: Map<number, string>,
+    ownScript: boolean,
 ): { drop: ReadonlySet<number>; add: [Name | null, QbValue][] } {
     const key = (text: string): Name => {
         names.set(checksum(text), text);
         return new Name(checksum(text));
     };
     return {
-        drop: new Set([checksum("model"), checksum("TriggerScript"), checksum("params")]),
+        drop: new Set([checksum("model"), checksum("params"), ...(ownScript ? [] : [checksum("TriggerScript")])]),
         add: [
             [key("model"), modelPath],
             [null, key("CreatedAtStart")],
-            [key("TriggerScript"), key(ICON_SCRIPT)],
+            ...(ownScript ? [] : [[key("TriggerScript"), key(ICON_SCRIPT)] as [Name, QbValue]]),
             [
                 key("params"),
                 new Struct([
