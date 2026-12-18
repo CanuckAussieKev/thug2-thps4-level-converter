@@ -17,6 +17,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import * as portDiff from "thug2-level-converter-core/level_port/port_diff.ts";
 import { checksum, Name, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 import { helpFromHeader, isMain, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
@@ -88,77 +89,6 @@ export function lostNames(source: Body, ported: Body, text: (name: number) => st
     return out;
 }
 
-const NAME = checksum("Name");
-const TRIGGER_SCRIPT = checksum("TriggerScript");
-const CREATED_AT_START = checksum("CreatedAtStart");
-const CLASS = checksum("Class");
-const ALWAYS_THERE: ReadonlySet<number> = new Set(
-    ["EnvironmentObject", "LevelGeometry", "RailNode", "LevelObject"].map(checksum),
-);
-const SHORTEST_PREFIX = 4;
-
-export interface LevelNode {
-    name: string;
-    script: number | null;
-    atStart: boolean;
-}
-
-function levelNodes(own: readonly scriptPort.Source[], text: (name: number) => string): LevelNode[] {
-    const out: LevelNode[] = [];
-    for (const s of own)
-        for (const [, v] of s.globals) {
-            if (!Array.isArray(v)) continue;
-            for (const n of v as readonly unknown[]) {
-                if (!(n instanceof Struct)) continue;
-                const name = n.get(NAME);
-                if (!(name instanceof Name)) continue;
-                const script = n.get(TRIGGER_SCRIPT);
-                const kind = n.get(CLASS);
-                out.push({
-                    name: text(name.value).toLowerCase(),
-                    script: script instanceof Name ? script.value : null,
-                    atStart:
-                        n.entries.some(([k, v]) => k === null && v instanceof Name && v.value === CREATED_AT_START) ||
-                        (kind instanceof Name && ALWAYS_THERE.has(kind.value)),
-                });
-            }
-        }
-    return out;
-}
-
-// The scripts something in THPS4's level runs: what <Level>_Goals names, and the trigger scripts of the world's pieces
-// and of the objects there at the start; then whatever those name, and the trigger scripts of the objects they name or
-// make by the start of a name.
-export function liveScripts(
-    level: string,
-    scripts: ReadonlyMap<number, Body>,
-    nodes: readonly LevelNode[],
-): ReadonlySet<number> {
-    const live = new Set<number>();
-    const todo: number[] = [];
-    const run = (k: number | null): void => {
-        if (k === null || live.has(k) || !scripts.has(k)) return;
-        live.add(k);
-        todo.push(k);
-    };
-    const byName = new Map(nodes.map((n) => [checksum(n.name), n]));
-    run(checksum(`${level}_Goals`));
-    for (const n of nodes) if (n.atStart) run(n.script);
-    for (let k = todo.pop(); k !== undefined; k = todo.pop())
-        for (const t of scripts.get(k)!) {
-            const name = t.name();
-            if (name !== null) {
-                run(name);
-                run(byName.get(name)?.script ?? null);
-            } else if (t.t === STRING || t.t === LOCAL_STRING) {
-                const start = Buffer.from(t.p).toString("latin1").replace(/\0.*$/s, "").toLowerCase();
-                if (start.length < SHORTEST_PREFIX) continue;
-                for (const n of nodes) if (n.name.startsWith(start) || n.name.startsWith(`trg_${start}`)) run(n.script);
-            }
-        }
-    return live;
-}
-
 export const qbFiles = (folder: string): string[] =>
     (fs.readdirSync(folder, { recursive: true }) as string[])
         .filter((f) => f.toLowerCase().endsWith(".qb"))
@@ -191,7 +121,7 @@ export function pairLevel(
     const text = (n: number): string => names.get(n) ?? `#${n.toString(16)}`;
     const source = new Map<number, Body>();
     for (const s of [...shared, ...own]) for (const [k, v] of s.scripts) source.set(k, v);
-    const live = liveScripts(level, source, levelNodes(own, text));
+    const live = portDiff.liveScripts([checksum(`${level}_Goals`)], source, portDiff.levelNodes(own, text));
     const numbers = new Set<string>();
     for (const s of [...shared, ...own])
         for (const [k, v] of s.globals) if (typeof v === "number") numbers.add(text(k).toLowerCase());
