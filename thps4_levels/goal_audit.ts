@@ -133,10 +133,13 @@ export function pairLevel(
     for (const s of [...shared, ...own])
         for (const [k, v] of s.globals) if (typeof v === "number") numbers.add(text(k).toLowerCase());
     const pairs = new Map<number, Body>(); // THPS4's script -> the body the career runs
+    // (a level-structure script the career's .qb defines again is the source conversion's level form - core
+    // career_source: <level>_Goals as THPS4's level without its goals, which the career's own <level>_career_goals
+    // replace -, not the career's stand-in: not paired, as on the level's side below)
     for (const [k, body] of career.scripts) {
         const plain = checksum(text(k).replace(CAREER_PREFIX, ""));
         const at = source.has(k) ? k : plain;
-        if (source.has(at)) pairs.set(at, body);
+        if (source.has(at) && !REPLACED_SCRIPTS.test(text(at))) pairs.set(at, body);
     }
     for (const s of own)
         for (const k of s.scripts.keys()) {
