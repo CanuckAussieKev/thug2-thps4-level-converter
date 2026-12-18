@@ -1518,17 +1518,8 @@ export function cmdConvert(args: Args): void {
             writeQb(text);
             report = report.concat(groundReport);
         }
-        // (round NOHIDE: no proximity hiding - core proxim_hide.ts on the watchers' scripts)
-        report.push(`  ${proximHide.noHideFolder(levelDir, name, { proxims })}`);
-        // (z-fighting: the scene's coplanar overlaps resolved, once its qb says what is drawn - zfight_resolve.ts)
-        // (round SHOPCAM4: with THPS4's own script files - they show and hide the level's sectors too; round ZFSHOP:
-        // only the scripts that run in the level - core common.levelGameScripts)
-        careerFiles ??= thps4Career.goalScriptFiles(args.thps4);
-        runsIn ??= common.levelGameScripts(
-            careerFiles.map((f) => ({ file: f.label, data: f.data })),
-            common.levelFolderScripts(levelsDir),
-        );
-        common.resolveZFight(levelDir, name, report, runsIn.get(path.basename(folder).toLowerCase()) ?? []);
+        // (round NOHIDE's rule and the z-fighting: below, once the level's .qb files are written for the last time -
+        // round LONSB)
         if (stats !== null) report.push(`  nodes: ${converted.length} of ${array.length} kept ${valueText(stats)}`);
         report.push(`  ${triggers.size} kill zones`);
 
@@ -1787,6 +1778,27 @@ export function cmdConvert(args: Args): void {
                 );
             }
         }
+
+        // (round NOHIDE: no proximity hiding - core proxim_hide.ts on the watchers' scripts) On the level's files as they
+        // are finally written (round LONSB: it ran before the career's steps, and each later writeQb compiled the
+        // level's scripts again from the text - THPS4's hiding back in every level; the career's copies were never
+        // read): the level's files, then the career's copies of its scripts - loaded after them - as the career has
+        // them, by the same rule (as THPS3's converter does).
+        report.push(`  ${proximHide.noHideFolder(levelDir, name, { proxims })}`);
+        // (careerBrought: the career's .qb was written above)
+        if (careerBrought !== null) {
+            const overrides = [`${name}_career.qb`];
+            report.push(`  career: ${proximHide.noHideFolder(levelDir, `${name}_career`, { proxims, overrides })}`);
+        }
+        // (z-fighting: the scene's coplanar overlaps resolved, once its qb says what is drawn - zfight_resolve.ts)
+        // (round SHOPCAM4: with THPS4's own script files - they show and hide the level's sectors too; round ZFSHOP:
+        // only the scripts that run in the level - core common.levelGameScripts)
+        careerFiles ??= thps4Career.goalScriptFiles(args.thps4);
+        runsIn ??= common.levelGameScripts(
+            careerFiles.map((f) => ({ file: f.label, data: f.data })),
+            common.levelFolderScripts(levelsDir),
+        );
+        common.resolveZFight(levelDir, name, report, runsIn.get(path.basename(folder).toLowerCase()) ?? []);
 
         // The sky.
         let sky: string | null = null;
