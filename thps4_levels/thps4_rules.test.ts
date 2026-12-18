@@ -1,5 +1,5 @@
 // NOT ORIGINAL - tests of round C4RULES' rules (no game data): which script files a level's nodes need, links to the
-// waypoints peds_cars made again, THPS4's file names cut on the disc, the proximity nodes' watchers.
+// waypoints peds_cars made again, THPS4's file names cut on the disc.
 
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
@@ -9,7 +9,7 @@ import { test } from "node:test";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import type { Source } from "thug2-level-converter-core/level_port/script_port.ts";
 import { redirectMadeAgain } from "./thps4_levels.ts";
-import { NODE_SCRIPT_KEYS, nodeScriptFiles, PROXIM_OUTSIDE, PROXIM_SCRIPTS, proximWatcher } from "./thps4_scripts.ts";
+import { NODE_SCRIPT_KEYS, nodeScriptFiles } from "./thps4_scripts.ts";
 import { DISC_NAME_LIMIT, findModelFile } from "./vehicle_models.ts";
 
 const { checksum, Name, Struct } = qb;
@@ -55,17 +55,4 @@ test("findModelFile: a name cut to the disc's limit still finds its file; a shor
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
     }
-});
-
-test("the proximity watchers: in on ObjectInRadius, out on ObjectOutofRadius, THPS4's script with and without Inside", () => {
-    assert.equal(proximWatcher("TRG_HatterRide_ProximNode"), "thps4_proxim_TRG_HatterRide_ProximNode");
-    assert.match(
-        PROXIM_SCRIPTS,
-        // (round CULL2: the one-player branches before it have braces of their own - within the script: no line of only `}`)
-        new RegExp(
-            `script ${PROXIM_OUTSIDE} \\{\\n(?:(?!\\}\\n)[^\\n]*\\n)*?    Obj_SetException ex=ObjectInRadius scr=thps4_proxim_inside`,
-        ),
-    );
-    assert.match(PROXIM_SCRIPTS, /script thps4_proxim_inside \{[\s\S]*ex=ObjectOutofRadius[\s\S]*params=\{ Inside \}/);
-    assert.match(PROXIM_SCRIPTS, /script thps4_proxim_left \{\s*SpawnScript <proxim_script>\s*\n/);
 });

@@ -1,5 +1,5 @@
 // NOT ORIGINAL - tests of nohide_audit.ts (no game data): a converted level's .qb files made of THUG2 tokens by hand - a
-// node array with a THPS4 watcher, the watcher's script, THPS4's script it watches (London's Lon_Proxim_SB shape: shows
+// node array with a ProximNode, its TriggerScript, the script that calls (London's Lon_Proxim_SB shape: shows
 // a set inside, hides it outside), and a career copy of that script.
 
 import assert from "node:assert/strict";
@@ -12,8 +12,7 @@ import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import { encodeValue } from "thug2-level-converter-core/level_port/qb_write.ts";
 import { pack } from "thug2-level-converter-core/lib/struct.ts";
-import { auditLevel, watchedScript, watchersIn } from "./nohide_audit.ts";
-import { PROXIM_OUTSIDE } from "./thps4_scripts.ts";
+import { auditLevel } from "./nohide_audit.ts";
 
 const c = qb.checksum;
 const n = (text: string): Name => new Name(c(text));
@@ -27,12 +26,11 @@ const on = (command: string, target: string): number[] => [
     ...word(target),
     ...EOL,
 ];
-// if GotParam Inside <a> else <b> endif (the jumps aren't read)
+// if Inside <a> else <b> endif (the jumps aren't read)
 const ifInside = (a: number[][], b: number[][]): number[] => [
     0x47,
     0,
     0,
-    ...word("GotParam"),
     ...word("Inside"),
     ...EOL,
     ...a.flat(),
@@ -59,21 +57,6 @@ const node = (name: string, ...entries: [string | null, QbValue][]): Struct =>
     ]);
 const geometry = (name: string): Struct => node(name, ["Class", n("LevelGeometry")], [null, n("CreatedAtStart")]);
 
-// The watcher's script as thps4_scripts.ts writes it: thps4_proxim_outside radius=375 proxim_script=<script>
-const watcher = (name: string, watched: string): Buffer =>
-    script(
-        name,
-        [
-            ...word(PROXIM_OUTSIDE),
-            ...word("radius"),
-            0x07,
-            ...float(375),
-            ...word("proxim_script"),
-            0x07,
-            ...word(watched),
-        ],
-        EOL,
-    );
 const southBank = (): number[] =>
     ifInside(
         [on("Visible", "Lon_SB_Tree01"), on("Visible", "Lon_SB_Floor01")],
@@ -85,12 +68,11 @@ function writeLevel(dir: string): void {
         global("lon_NodeArray", [
             geometry("Lon_SB_Tree01"),
             geometry("Lon_SB_Floor01"),
-            node("TRG_Lon_Proxim01", ["Class", n("GameObject")], ["TriggerScript", n("thps4_proxim_TRG_Lon_Proxim01")]),
+            node("TRG_Lon_Proxim01", ["Class", n("ProximNode")], ["TriggerScript", n("TRG_Lon_Proxim01Script")]),
         ]),
-        watcher("thps4_proxim_TRG_Lon_Proxim01", "TRG_Lon_Proxim01Script"),
         script("TRG_Lon_Proxim01Script", [...word("Lon_Proxim_SB"), ...EOL]),
         script("Lon_Proxim_SB", southBank()),
-        names("LevelGeometry", "GameObject"),
+        names("LevelGeometry", "ProximNode"),
         Buffer.from([0x00]),
     ]);
     // (the career's copy of the script - loaded after the level's)
@@ -100,32 +82,20 @@ function writeLevel(dir: string): void {
     fs.writeFileSync(path.join(dir, "lon", "lon_career.qb"), career);
 }
 
-test("watchedScript: the script a watcher hands thps4_proxim_outside", () => {
-    const body = watcher("w", "TRG_Lon_Proxim01Script");
-    assert.equal(watchedScript(body), c("TRG_Lon_Proxim01Script"));
-    // (proxim_script= without the call: not a watcher)
-    assert.equal(watchedScript(Buffer.from([...word("proxim_script"), 0x07, ...word("x")])), null);
-});
-
-test("watchersIn / auditLevel: what the final files hide, free skate and career; the rule on both leaves none", () => {
+test("auditLevel: what the final files hide, free skate and career; the rule on both leaves none", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lonsb-"));
     try {
         writeLevel(dir);
-        const files = [{ name: "lon.qb", data: fs.readFileSync(path.join(dir, "lon", "lon.qb")) }];
-        assert.deepEqual(watchersIn(files), [
-            { node: c("TRG_Lon_Proxim01"), script: c("TRG_Lon_Proxim01Script"), links: [] },
-        ]);
         const before = auditLevel(dir, "lon");
         assert.equal(before.free.hiding, 2);
         assert.equal(before.career?.hiding, 2);
         // the level's files only (round LONSB's bug: the career's copy keeps THPS4's hiding)
-        const proxims = watchersIn(files);
-        noHideFolder(path.join(dir, "lon"), "lon", { proxims });
+        noHideFolder(path.join(dir, "lon"), "lon");
         const levelOnly = auditLevel(dir, "lon");
         assert.equal(levelOnly.free.hiding, 0);
         assert.equal(levelOnly.career?.hiding, 2);
         // and the career's copies, read as the career loads them
-        noHideFolder(path.join(dir, "lon"), "lon_career", { proxims, overrides: ["lon_career.qb"] });
+        noHideFolder(path.join(dir, "lon"), "lon_career", { overrides: ["lon_career.qb"] });
         const after = auditLevel(dir, "lon");
         assert.equal(after.free.hiding, 0);
         assert.equal(after.career?.hiding, 0);

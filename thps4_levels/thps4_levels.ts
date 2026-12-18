@@ -31,7 +31,6 @@ import * as pedModels from "thug2-level-converter-core/level_port/ped_models.ts"
 import * as pedRigs from "thug2-level-converter-core/level_port/ped_rigs.ts";
 import * as pedsCars from "thug2-level-converter-core/level_port/peds_cars.ts";
 import * as portedLevels from "thug2-level-converter-core/level_port/ported_levels.ts";
-import type { Proxim } from "thug2-level-converter-core/level_port/proxim_hide.ts";
 import * as proximHide from "thug2-level-converter-core/level_port/proxim_hide.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { Name, Struct, Vector } from "thug2-level-converter-core/level_port/qb.ts";
@@ -1116,7 +1115,6 @@ export function cmdConvert(args: Args): void {
         let brought = new Map<number, Buffer>();
         let extraText = "";
         let hasSetup = false;
-        let proxims: Proxim[] = []; // (the watchers, for proxim_hide - round NOHIDE)
         let hasGoals = false;
         let goals: thugproGoals.GoalScripts | null = null;
         let stats: Map<string, number> | null = null;
@@ -1191,7 +1189,7 @@ export function cmdConvert(args: Args): void {
                         levelAnimCommands(array, names, objectAnims, current, triggers, sources, leftOut, target),
                 },
             );
-            ({ converted, kills, scripts: brought, text: extraText, hasSetup, proxims } = result);
+            ({ converted, kills, scripts: brought, text: extraText, hasSetup } = result);
             freeSkateContexts = result.translator.contexts;
             // (round FREEANIMS2: not the skater states free skate brought - skaterStates, D-108 / D-118: the career's
             // skater layer holds THPS4's by their own names)
@@ -1790,11 +1788,11 @@ export function cmdConvert(args: Args): void {
         // level's scripts again from the text - THPS4's hiding back in every level; the career's copies were never
         // read): the level's files, then the career's copies of its scripts - loaded after them - as the career has
         // them, by the same rule (as THPS3's converter does).
-        report.push(`  ${proximHide.noHideFolder(levelDir, name, { proxims })}`);
+        report.push(`  ${proximHide.noHideFolder(levelDir, name)}`);
         // (careerBrought: the career's .qb was written above)
         if (careerBrought !== null) {
             const overrides = [`${name}_career.qb`];
-            report.push(`  career: ${proximHide.noHideFolder(levelDir, `${name}_career`, { proxims, overrides })}`);
+            report.push(`  career: ${proximHide.noHideFolder(levelDir, `${name}_career`, { overrides })}`);
         }
         // (z-fighting: the scene's coplanar overlaps resolved, once its qb says what is drawn - zfight_resolve.ts)
         // (round SHOPCAM4: with THPS4's own script files - they show and hide the level's sectors too; round ZFSHOP:

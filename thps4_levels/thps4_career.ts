@@ -1856,6 +1856,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         for (let round = 0; round < 20; round++) {
             translator = new scriptPort.Translator(sources, thug2, translatable, nodeNames, allNames, names, {
                 scopeGlobals: "thps4", // (round CAREERGLOBALS: a global of THUG2's name is THPS4's own copy)
+                proximInside: true, // (round PROXIMFIRE: THPS4's `if Inside` is the engine's Inside command - its ProximNodes are THUG2's)
                 provided,
                 auditPart: "career",
                 // (round PUSHPED, D-108: THPS4's skater states - Ped_FallDownState's SkaterPushPed - are the career's
@@ -2303,6 +2304,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
                 if (t.t === 0x16 && thug2.scripts.has(t.name()!)) called.add(t.name()!);
         const trickTranslator = new scriptPort.Translator([copy], thug2, () => true, [], [], names, {
             scopeGlobals: "thps4", // (round CAREERGLOBALS)
+            proximInside: true, // (round PROXIMFIRE: THPS4's `if Inside` is the engine's Inside command - its ProximNodes are THUG2's)
             objects: new Map([[checksum("Skater"), [scriptPort.SKATER, true]]]),
             full: true,
             railTriggers: true, // (round T4GOALS: THPS4 rail nodes' TRIGGER_LAND_ON / _SKATE_ONTO / _SKATE_OFF - core RAIL_TRIGGER_ARRAYS)

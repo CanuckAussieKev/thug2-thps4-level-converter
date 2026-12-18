@@ -8,7 +8,7 @@ import * as path from "node:path";
 import { test } from "node:test";
 import type { Thug2Assets } from "thug2-level-converter-core/level_port/peds_cars.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
-import { BOUNCY, OBJECT, Tok, VEHICLE } from "thug2-level-converter-core/level_port/script_port.ts";
+import { BOUNCY, OBJECT, SKATER, Tok, VEHICLE } from "thug2-level-converter-core/level_port/script_port.ts";
 import { zfightGates } from "thug2-level-converter-core/level_port/zfight_gate.ts";
 import { pack } from "thug2-level-converter-core/lib/struct.ts";
 import { hex8 } from "thug2-level-converter-core/lib/text.ts";
@@ -280,6 +280,42 @@ test("a THPS4 bouncy LevelObject stays a bouncy object, with its Type (round FIX
     assert.equal(other.hasFlag("Bouncy"), false);
     assert.equal(other.hasFlag("CollideScriptAtRestOnly"), false);
     assert.deepEqual(other.get("Type"), k("Normal"));
+});
+
+test("a THPS4 ProximNode stays a THUG2 ProximNode: Type, radius, its script on the skater (round PROXIMFIRE)", () => {
+    // London's TRG_Lon_Proxim01 as THPS4's Lon.qb has it: Class=ProximNode Type=Camera CreatedAtStart radius=4500
+    // TriggerScript=TRG_Lon_Proxim01Script (which calls Lon_Proxim_SB, where `IF Inside` is asked).
+    const names = new Map<number, string>();
+    const k = (n: string) => {
+        names.set(qb.checksum(n), n);
+        return new qb.Name(qb.checksum(n));
+    };
+    const proxim = new qb.Struct([
+        [k("Position"), new qb.Vector("vector", [3712.071, -7.0275, 2361.5933])],
+        [k("Angles"), new qb.Vector("vector", [0, 0.349066, 0])],
+        [k("Name"), k("TRG_Lon_Proxim01")],
+        [k("Class"), k("ProximNode")],
+        [k("Type"), k("Camera")],
+        [null, k("CreatedAtStart")],
+        [k("radius"), 4500],
+        [k("TriggerScript"), k("TRG_Lon_Proxim01Script")],
+    ]);
+    const scriptless = new qb.Struct([
+        [k("Position"), new qb.Vector("vector", [0, 0, 0])],
+        [k("Name"), k("TRG_NoScript")],
+        [k("Class"), k("ProximNode")],
+        [k("radius"), 100],
+    ]);
+    const made = new Nodes([proxim, scriptless], names, new Set(), new Set(), new Set(), {} as Thug2Assets, new Map());
+    const out = made.convert(proxim)!;
+    assert.deepEqual(out.get("Class"), k("ProximNode"));
+    assert.deepEqual(out.get("Type"), k("Camera"));
+    assert.equal(out.get("radius"), 4500); // (the level's units, as THUG2's sphere reads it - proximity.cpp)
+    assert.equal(out.hasFlag("CreatedAtStart"), true);
+    assert.equal(out.get("model"), undefined); // (no ghost object)
+    // the script is the node's own once it's brought (convert()'s triggers), run on the skater - by the engine only
+    assert.deepEqual(made.triggers, [[qb.checksum("TRG_Lon_Proxim01"), qb.checksum("TRG_Lon_Proxim01Script"), SKATER]]);
+    assert.deepEqual(made.convert(scriptless)!.get("Class"), k("LeftOut"));
 });
 
 test("a THPS4 Vehicle stays a THUG2 Vehicle of its own model, with the car skeleton (round VEH)", () => {
