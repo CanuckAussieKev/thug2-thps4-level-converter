@@ -101,6 +101,7 @@ export interface LevelPairs {
     live: ReadonlySet<number>;
     pairs: ReadonlyMap<number, Body>; // THPS4's script -> the body the career runs
     numbers: ReadonlySet<string>; // the globals that are numbers, by name
+    objects: ReadonlySet<string>; // the level's nodes' names, as port_diff's words
 }
 
 // A level's THPS4 scripts paired with what the career runs in their place (the header's rule).
@@ -121,7 +122,9 @@ export function pairLevel(
     const text = (n: number): string => names.get(n) ?? `#${n.toString(16)}`;
     const source = new Map<number, Body>();
     for (const s of [...shared, ...own]) for (const [k, v] of s.scripts) source.set(k, v);
-    const live = portDiff.liveScripts([checksum(`${level}_Goals`)], source, portDiff.levelNodes(own, text));
+    const nodes = portDiff.levelNodes(own, text);
+    const live = portDiff.liveScripts([checksum(`${level}_Goals`)], source, nodes);
+    const objects = new Set(nodes.map((n) => n.name.replace(SAME_NAME, "")));
     const numbers = new Set<string>();
     for (const s of [...shared, ...own])
         for (const [k, v] of s.globals) if (typeof v === "number") numbers.add(text(k).toLowerCase());
@@ -143,7 +146,7 @@ export function pairLevel(
             if (body !== undefined && !body.some((t) => t.name() !== null && THUGPRO_CALL.test(text(t.name()!))))
                 pairs.set(k, body);
         }
-    return { text, source, live, pairs, numbers };
+    return { text, source, live, pairs, numbers, objects };
 }
 
 export function auditLevel(

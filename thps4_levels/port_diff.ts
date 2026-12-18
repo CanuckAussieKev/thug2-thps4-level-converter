@@ -29,13 +29,13 @@ export function diffLevel(
     free: scriptPort.Source,
     found: Map<string, portDiff.Found>,
 ): number {
-    const { text, source, live, pairs } = pairLevel(level, shared, own, career, free);
+    const { text, source, live, pairs, objects } = pairLevel(level, shared, own, career, free);
     const word = (n: number): string => text(n).toLowerCase().replace(SAME_NAME, "");
     let looked = 0;
     for (const [k, body] of [...pairs].sort((a, b) => (text(a[0]) < text(b[0]) ? -1 : 1))) {
         if (!live.has(k)) continue;
         looked += 1;
-        portDiff.record(found, `${level}:${text(k)}`, source.get(k)!, body, word);
+        portDiff.record(found, `${level}:${text(k)}`, source.get(k)!, body, word, objects);
     }
     return looked;
 }
