@@ -37,6 +37,10 @@ export const SAME_NAME = /^(?:(?:thps4|alc|cnv|hof|jnk|kon|lon|sf2|sch|zoo)_(?=t
 
 // THPS4's command or parameter -> what the port writes for it.
 export const RENAMED: Readonly<Record<string, string>> = {
+    // (the flags the script port renames for every source game - script_port FLAG_RENAMES: NoRotation -> no_rotate)
+    ...Object.fromEntries(
+        Object.entries(scriptPort.FLAG_RENAMES).map(([from, to]) => [from.toLowerCase(), to.toLowerCase()]),
+    ),
     obj_setobjectexception: "obj_setexception",
     obj_clearobjectexception: "obj_clearexception",
     obj_clearobjectexceptions: "obj_clearexceptions",
