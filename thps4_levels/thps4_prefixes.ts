@@ -8,7 +8,7 @@
 // <node array>_string_prefixes lists the texts its scripts pass that THUG2's rule misses for some node; the engine
 // finds those nodes by them too.
 
-import { checksum } from "thug2-level-converter-core/level_port/qb.ts";
+import { checksum, Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 
 const PREFIX = checksum("prefix");
@@ -69,15 +69,52 @@ export function compiledTokens(code: Uint8Array): TokenPairs {
     return scriptPort.plainTokens(code);
 }
 
-// The prefix texts scripts pass: each `<key>_prefix="X"` / `prefix="X"` as X, and a geo_prefix / proset_prefix X also as
-// TRG_X and their NOT forms (goal_start's).
-export function passedPrefixesIn(scripts: Iterable<TokenPairs>, names?: ReadonlyMap<number, string>): Set<string> {
+// (round LONGROUND) The same keys in structures - the goals' parameter globals: THPS4's competitions take their
+// geometry from thps4_Goal_Comp_GenericParams' geo_prefix="G_COMP_" (goal_start's `create prefix=<geo_prefix>`), a
+// structure no script spells out, so "G_COMP_" was never listed and the Zoo competition's bowls, ground and pool walls
+// (G_COMP_* / g_COMP_*) were never created while their G_COMPNOT_ stand-ins were killed - holes in the floor, no
+// collision under them.
+export function prefixValuesIn(
+    values: Iterable<QbValue>,
+    names?: ReadonlyMap<number, string>,
+): Map<string, Set<string>> {
+    const out = new Map<string, Set<string>>();
+    const visit = (value: QbValue): void => {
+        if (Array.isArray(value)) {
+            for (const v of value) visit(v);
+            return;
+        }
+        if (!(value instanceof Struct)) return;
+        for (const [key, v] of value.entries) {
+            if (key instanceof Name && typeof v === "string" && v !== "") {
+                const keyText = names?.get(key.value) ?? KNOWN.get(key.value) ?? "";
+                if (/(^|_)prefix$/i.test(keyText)) {
+                    const keys = out.get(v) ?? new Set<string>();
+                    keys.add(keyText.toLowerCase());
+                    out.set(v, keys);
+                }
+            }
+            visit(v);
+        }
+    };
+    for (const v of values) visit(v);
+    return out;
+}
+
+// A prefix use table's texts: each X, and a geo_prefix / proset_prefix X also as TRG_X and their NOT forms
+// (goal_start's).
+export function prefixTexts(uses: ReadonlyMap<string, ReadonlySet<string>>): Set<string> {
     const out = new Set<string>();
-    for (const [text, keys] of prefixUses(scripts, names)) {
+    for (const [text, keys] of uses) {
         out.add(text);
         if (keys.has("geo_prefix") || keys.has("proset_prefix")) addGeometryPrefixes(out, text);
     }
     return out;
+}
+
+// The prefix texts scripts pass: each `<key>_prefix="X"` / `prefix="X"` (prefixTexts).
+export function passedPrefixesIn(scripts: Iterable<TokenPairs>, names?: ReadonlyMap<number, string>): Set<string> {
+    return prefixTexts(prefixUses(scripts, names));
 }
 
 // (round GOALSWEEP) The prefixes whose nodes a goal makes when it starts: the goal parameters ending _prefix

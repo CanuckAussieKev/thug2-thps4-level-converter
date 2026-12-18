@@ -503,6 +503,16 @@ function namesIn(code: Uint8Array): number[] {
     for (const [t, p] of scriptPort.plainTokens(code)) if (t === 0x16) out.push(scriptPort.u32(p));
     return out;
 }
+// Two prefix use tables as one (each text's keys together).
+function mergeUses(
+    a: ReadonlyMap<string, ReadonlySet<string>>,
+    b: ReadonlyMap<string, ReadonlySet<string>>,
+): Map<string, Set<string>> {
+    const out = new Map<string, Set<string>>();
+    for (const m of [a, b]) for (const [t, k] of m) out.set(t, new Set([...(out.get(t) ?? []), ...k]));
+    return out;
+}
+
 function valueNames(value: qb.QbValue, out: number[] = []): number[] {
     if (value instanceof Name) out.push(value.value);
     else if (Array.isArray(value)) for (const v of value) valueNames(v, out);
@@ -2454,9 +2464,18 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         const body = bodies.get(n);
         return body === undefined ? [] : [body.map((t): [number, Uint8Array] => [t.t, t.p])];
     });
+    // (round LONGROUND: and the globals the career writes - the goals' parameter structures' geo_prefix ...)
+    const globalUses = thps4Prefixes.prefixValuesIn(
+        [...globals].flatMap((g) => {
+            const value = translator!.globals.get(g);
+            return value === undefined ? [] : [value];
+        }),
+        names,
+    );
     const usedPrefixes = new Set([
         ...thps4Prefixes.passedPrefixes(out.values(), names),
         ...thps4Prefixes.passedPrefixesIn(levelBodies, names),
+        ...thps4Prefixes.prefixTexts(globalUses),
     ]);
     const listed = new Set(
         thps4Prefixes.stringPrefixes(
@@ -2465,7 +2484,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         ),
     );
     const prefixAudit = thps4Prefixes.auditPrefixes(
-        thps4Prefixes.prefixUses([...out.values()].map(thps4Prefixes.compiledTokens), names),
+        mergeUses(thps4Prefixes.prefixUses([...out.values()].map(thps4Prefixes.compiledTokens), names), globalUses),
         thps4Prefixes.prefixUses(levelBodies, names),
         usedPrefixes,
         array.flatMap((n) => {
