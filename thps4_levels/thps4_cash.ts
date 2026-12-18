@@ -106,7 +106,7 @@ export const ICON_SCRIPT = "ported_career_cash_icon";
 const INIT_ICON = checksum("Init_Cash_Icon");
 
 // THPS4's icon set-up call as the framework's, in a script's body (each statement that starts with it): the whole
-// statement `Init_Cash_Icon <its params>` -> `ported_career_cash_icon <...>` - the framework's script reads the icon's
+// statement `Init_Cash_Icon <its params>` -> `ported_career_cash_icon <its params> <...>` - the framework's script reads the icon's
 // flag, flags and amount from the node's params, which the trigger script was given. The number of calls changed.
 export function iconInitCalls(body: scriptPort.Tok[]): number {
     let changed = 0;
@@ -115,12 +115,9 @@ export function iconInitCalls(body: scriptPort.Tok[]): number {
         if (tok.t !== 0x16 || tok.name() !== INIT_ICON || (k > 0 && !scriptPort.EOL.includes(body[k - 1]!.t))) continue;
         let end = k + 1;
         while (end < body.length && !scriptPort.EOL.includes(body[end]!.t)) end++;
-        body.splice(
-            k,
-            end - k,
-            scriptPort.nameTok(checksum(ICON_SCRIPT), tok.i),
-            new scriptPort.Tok(0x2c, Buffer.alloc(0), tok.i),
-        );
+        // (THPS4's own parameters kept - its Name= is the icon itself - and the node's handed on after them)
+        body.splice(end, 0, new scriptPort.Tok(0x2c, Buffer.alloc(0), tok.i));
+        body.splice(k, 1, scriptPort.nameTok(checksum(ICON_SCRIPT), tok.i));
         changed += 1;
     }
     return changed;
