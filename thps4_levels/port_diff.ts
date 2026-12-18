@@ -21,31 +21,13 @@ import { pairLevel, qbFiles, SAME_NAME } from "./goal_audit.ts";
 import { installPath } from "./install_path.ts";
 
 const EXPECTED = "thps4_levels/port_diff_expected.json";
-const EXAMPLES = 4;
-
-export interface Found {
-    count: number;
-    scripts: Set<string>; // <level>:<script>
-    examples: { where: string; before: string[]; after: string[] }[];
-}
-
-type Expected = Record<string, string>;
-
-// The reason the expected file gives a pattern: its own, else the first `re:` key's that matches it.
-export function reason(expected: Expected, p: string): string | undefined {
-    if (expected[p] !== undefined) return expected[p];
-    for (const [key, why] of Object.entries(expected))
-        if (key.startsWith("re:") && new RegExp(key.slice(3)).test(p)) return why;
-    return undefined;
-}
-
 export function diffLevel(
     level: string,
     shared: readonly scriptPort.Source[],
     own: readonly scriptPort.Source[],
     career: scriptPort.Source,
     free: scriptPort.Source,
-    found: Map<string, Found>,
+    found: Map<string, portDiff.Found>,
 ): number {
     const { text, source, live, pairs } = pairLevel(level, shared, own, career, free);
     const word = (n: number): string => text(n).toLowerCase().replace(SAME_NAME, "");
@@ -53,45 +35,9 @@ export function diffLevel(
     for (const [k, body] of [...pairs].sort((a, b) => (text(a[0]) < text(b[0]) ? -1 : 1))) {
         if (!live.has(k)) continue;
         looked += 1;
-        const where = `${level}:${text(k)}`;
-        for (const hunk of portDiff.diff(portDiff.statements(source.get(k)!, word), portDiff.statements(body, word)))
-            for (const p of new Set(hunk.patterns)) {
-                const f = found.get(p) ?? { count: 0, scripts: new Set(), examples: [] };
-                f.count += 1;
-                f.scripts.add(where);
-                if (f.examples.length < EXAMPLES && !f.examples.some((e) => e.where === where))
-                    f.examples.push({ where, before: hunk.before, after: hunk.after });
-                found.set(p, f);
-            }
+        portDiff.record(found, `${level}:${text(k)}`, source.get(k)!, body, word);
     }
     return looked;
-}
-
-function report(rows: readonly [string, Found][], expected: Expected): string {
-    const out = [
-        "# THPS4's career scripts against THPS4's, by kind of change",
-        "",
-        `${rows.length} patterns; ${rows.filter(([p]) => reason(expected, p) === undefined).length} not reviewed (marked NEW).`,
-        "",
-    ];
-    for (const [p, f] of rows) {
-        const why = reason(expected, p);
-        out.push(`## ${why === undefined ? "NEW " : ""}\`${p}\` - ${f.count} in ${f.scripts.size} scripts`);
-        if (why) out.push("", why);
-        out.push("");
-        for (const e of f.examples) {
-            out.push(`${e.where}:`, "```");
-            for (const l of e.before) out.push(`- ${l}`);
-            for (const l of e.after) out.push(`+ ${l}`);
-            out.push("```");
-        }
-        if (f.scripts.size > f.examples.length) {
-            const rest = [...f.scripts].filter((s) => !f.examples.some((e) => e.where === s));
-            out.push(`also: ${rest.slice(0, 30).join(", ")}${rest.length > 30 ? ", ..." : ""}`);
-        }
-        out.push("");
-    }
-    return out.join("\n");
 }
 
 function main(argv: readonly string[]): number {
@@ -112,7 +58,7 @@ function main(argv: readonly string[]): number {
     const load = (f: string, ours: boolean): scriptPort.Source =>
         new scriptPort.Source(fs.readFileSync(f), path.basename(f), ours);
     const shared = qbFiles(installPath(source, "scripts")).map((f) => load(f, false));
-    const found = new Map<string, Found>();
+    const found = new Map<string, portDiff.Found>();
     let levels = 0;
     let scripts = 0;
     for (const folder of fs.readdirSync(installPath(source, "levels")).sort()) {
@@ -130,23 +76,17 @@ function main(argv: readonly string[]): number {
             found,
         );
     }
-    const file = value("--expected") ?? EXPECTED;
-    const expected = fs.existsSync(file) ? (JSON.parse(fs.readFileSync(file, "utf8")) as Expected) : {};
-    const rows = [...found].sort((a, b) => b[1].count - a[1].count || (a[0] < b[0] ? -1 : 1));
-    const write = value("--write");
-    if (write !== undefined) {
-        const made: Expected = {};
-        for (const [key, why] of Object.entries(expected)) if (key.startsWith("re:")) made[key] = why;
-        for (const [p] of [...rows].sort((a, b) => (a[0] < b[0] ? -1 : 1)))
-            if (expected[p] !== undefined || reason(expected, p) === undefined) made[p] = expected[p] ?? "";
-        fs.writeFileSync(write, `${JSON.stringify(made, null, 4)}\n`);
-    }
-    const md = value("--report");
-    if (md !== undefined) fs.writeFileSync(md, `${report(rows, expected)}\n`);
-    const fresh = rows.filter(([p]) => reason(expected, p) === undefined);
-    for (const [p, f] of fresh.slice(0, 40))
-        print(`${p}: ${f.count} in ${f.scripts.size} scripts - ${[...f.scripts].slice(0, 4).join(", ")}`);
-    print(`${levels} levels, ${scripts} scripts: ${rows.length} kinds of change, ${fresh.length} not reviewed`);
+    const fresh = portDiff.review(
+        found,
+        {
+            expected: value("--expected") ?? EXPECTED,
+            write: value("--write"),
+            report: value("--report"),
+            title: "THPS4's career scripts against THPS4's, by kind of change",
+        },
+        print,
+    );
+    print(`${levels} levels, ${scripts} scripts: ${found.size} kinds of change, ${fresh.length} not reviewed`);
     return fresh.length > 0 || levels === 0 ? 1 : 0;
 }
 

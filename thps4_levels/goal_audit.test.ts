@@ -25,7 +25,7 @@ test("port_diff's reviewed list: every key a reason, `re:` keys valid expression
     const expected = JSON.parse(
         fs.readFileSync(new URL("./port_diff_expected.json", import.meta.url), "utf8"),
     ) as Record<string, string>;
-    const { reason } = await import("./port_diff.ts");
+    const { reason } = await import("thug2-level-converter-core/level_port/port_diff.ts");
     for (const [key, why] of Object.entries(expected)) {
         assert.ok(why.length > 0, key);
         if (key.startsWith("re:")) assert.doesNotThrow(() => new RegExp(key.slice(3)), key);
