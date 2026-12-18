@@ -149,3 +149,30 @@ test("loadsNs: THPS4's own file under thps4\\, its parameters kept, the file rec
     );
     assert.deepEqual([...found.paths.values()].sort(), ["Shared\\Goals\\GapSound", "Skater\\bail04"]);
 });
+
+test("a sound of a name THUG2 loads at start-up loads under a name of its own (round GLOBALSFX2)", () => {
+    const found = new SoundSet();
+    found.reset(new Set([checksum("bail04")]));
+    // the path: only the last part is prefixed; a THPS4-only name keeps its own
+    assert.equal(found.target("Skater\\bail04"), "Skater\\thps4_bail04");
+    assert.equal(found.target("Shared\\Goals\\GapSound"), "Shared\\Goals\\GapSound");
+    assert.deepEqual([...found.renamed], [[checksum("bail04"), "thps4_bail04"]]);
+    // the loads the converter brings and the ones it adds
+    const rewrite = soundRewrites(found).get(checksum("LoadSound"))!;
+    const out = rewrite([name("LoadSound"), text("Skater\\bail04")])!;
+    assert.equal(out[1]!.p.toString("latin1"), "thps4\\Skater\\thps4_bail04\0");
+    assert.equal(
+        loadsNs(permSounds(startup()), new Map([[checksum("vol"), "vol"]]), found).includes(
+            '"thps4\\\\Skater\\\\thps4_bail04"',
+        ),
+        true,
+    );
+    // a level that loads (or names) the sound under its own name needs no second load
+    const plays = [name("Obj_PlaySound"), name("thps4_bail04")];
+    assert.deepEqual(
+        soundsNeeded(permSounds(startup()), [plays]).map((s) => s.path),
+        ["Skater\\bail04"],
+    );
+    const loads = [name("LoadSound"), text("thps4\\Skater\\thps4_bail04")];
+    assert.equal(soundsNeeded(permSounds(startup()), [plays, loads]).length, 0);
+});

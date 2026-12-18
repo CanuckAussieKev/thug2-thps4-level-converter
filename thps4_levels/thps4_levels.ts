@@ -51,6 +51,7 @@ import * as thugproGoals from "thug2-thugpro-compat/thugpro_goals.ts";
 import * as thugproKills from "thug2-thugpro-compat/thugpro_kills.ts";
 import { nodeArray } from "thug2-thugpro-compat/thugpro_nodes.ts";
 import { installPath } from "./install_path.ts";
+import * as soundClash from "./sound_clash.ts";
 import * as thps4 from "./thps4.ts";
 import { Thps4Animals } from "./thps4_animals.ts";
 import * as thps4Cameras from "./thps4_cameras.ts";
@@ -992,11 +993,14 @@ const NEW_FILES = new Map<string, Buffer | string>();
 export function cmdConvert(args: Args): void {
     const levelsDir = installPath(resolveInstall(args.thps4, "thps4"), "data", "levels");
     const out = args.out || path.join(args.thug2, STAGING);
-    thps4Sounds.brought.paths.clear(); // (round T3GLASS: the sounds this convert's scripts load)
+    thps4Sounds.brought.reset(new Set()); // (round T3GLASS: the sounds this convert's scripts load)
     args.ns = requireNs(args.ns); // (--ns, NEVERSCRIPT, ... or `npx thug2-neverscript fetch` - lib/neverscript.ts)
     const structs = levelStructs(args.thps4);
     const thug2 = new pedsCars.Thug2Assets(args.thug2);
     const port = args.noScripts ? null : new thps4Scripts.Port(args.thps4, args.thug2);
+    // (round GLOBALSFX2: the sounds THUG2 loads at start-up - a sound of THPS4's with such a name is loaded under its own)
+    if (port !== null)
+        thps4Sounds.brought.reset(soundClash.startupNames((n) => port.thug2.scriptBody(n), thps4Sounds.THUG2_ENTRY));
     // (round NODROP: every script THPS4 defines, in any of its files - a script it defines nowhere is no drop)
     if (port !== null) scriptPort.knowGameScriptsIn(installPath(resolveInstall(args.thps4, "thps4"), "data"), "thps4");
     // THPS4's own people (thps4_peds.ts: its ped and pro models, skeleton and animations), where THPS4's skeleton is
@@ -1832,6 +1836,20 @@ export function cmdConvert(args: Args): void {
         report.push(writeStreams(args.thps4, args.thug2, out, careerStreams, voiceStreams));
     // (round T3GLASS) THPS4's sounds the scripts load: .snd files under sounds\thps4 (thps4_sounds.ts)
     if (thps4Sounds.brought.size) thps4Sounds.writeSounds(args.thps4, out, thps4Sounds.brought, report);
+    // (round GLOBALSFX2) the scripts' names of a sound that was loaded under a name of its own: the new name
+    if (port !== null && thps4Sounds.brought.renamed.size) {
+        const done = soundClash.renameOutput(
+            manifest.levels.map((l) => path.join(out, "levels", String(l.level))),
+            thps4Sounds.brought.renamed,
+            [...port.thug2.bodies.keys()].map((k): [number, readonly soundClash.Word[]] => [
+                k,
+                port.thug2.scriptBody(k) ?? [],
+            ]),
+        );
+        report.push(
+            `sounds of THUG2's names (${thps4Sounds.brought.renamed.size}) loaded under their own: ${done.refs} names in ${done.files} files rewritten`,
+        );
+    }
     // THPS4's career (thps4_career.ts): careers/thps4.json, for make_menu_level - written for a full convert (every
     // level of the career converted)
     if (careerLevels.length && !args.levels.length) {

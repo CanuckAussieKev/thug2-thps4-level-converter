@@ -30,8 +30,26 @@ type Rewrite = (toks: Tok[]) => Tok[] | null;
 // first spelling kept).
 export class SoundSet {
     readonly paths = new Map<string, string>();
+    // (round GLOBALSFX2) the names THUG2 loads at start-up: a sound of THPS4's with one of them is loaded under a name
+    // of its own (sound_clash.ts) - `renamed`: the checksum of the old name -> the new
+    startup: ReadonlySet<number> = new Set();
+    readonly renamed = new Map<number, string>();
     get size(): number {
         return this.paths.size;
+    }
+    reset(startup: ReadonlySet<number>): void {
+        this.paths.clear();
+        this.renamed.clear();
+        this.startup = startup;
+    }
+    // The path a sound is loaded and written under (below sounds\thps4): THPS4's own, or - when THUG2 has a sound of
+    // the name already - with the last part prefixed.
+    target(original: string): string {
+        const parts = original.split(/[\\/]/).filter(Boolean);
+        const base = parts.pop() ?? original;
+        if (!this.startup.has(checksum(base))) return original;
+        this.renamed.set(checksum(base), `${SOUND_FOLDER}_${base}`);
+        return [...parts, `${SOUND_FOLDER}_${base}`].join("\\");
     }
 }
 
@@ -54,7 +72,7 @@ export function soundRewrites(found: SoundSet): ReadonlyMap<number, Rewrite> {
                 if (!found.paths.has(original.toLowerCase())) found.paths.set(original.toLowerCase(), original);
                 return [
                     toks[0]!,
-                    new Tok(0x1b, Buffer.from(`${SOUND_FOLDER}\\${original}\0`, "latin1"), file.i),
+                    new Tok(0x1b, Buffer.from(`${SOUND_FOLDER}\\${found.target(original)}\0`, "latin1"), file.i),
                     ...toks.slice(2),
                 ];
             },
@@ -74,6 +92,7 @@ export function soundRewrites(found: SoundSet): ReadonlyMap<number, Rewrite> {
 // its own skater / menu sounds have the same names - the sounds a script names are the ones THPS4's version is meant
 // for. (THUG2 ignores FLAG_PERM: a sound is loaded for the level whatever its flags.)
 
+export const THUG2_ENTRY = "LoadPermSounds"; // (THUG2's start-up script, the same name)
 export const PERM_ENTRY = "LoadPermSounds"; // the script THPS4's start-up runs (the exe's start-up, skater_sfx.qb)
 const FLAG_PERM = checksum("FLAG_PERM");
 
@@ -124,14 +143,21 @@ export interface Word {
 export const compiledWords = (code: Uint8Array): Word[] => [...plainTokens(code)].map(([t, p]) => ({ t, p }));
 
 // What scripts name and load: every name token, and the names of the files their LoadSound statements load.
-function namedAndLoaded(scripts: Iterable<readonly Word[]>): { named: Set<number>; loaded: Set<number> } {
+// (a sound of THUG2's name is loaded and named under its own name, `thps4_<name>` - sound_clash.ts: counted as the
+// name: `alias`)
+function namedAndLoaded(
+    scripts: Iterable<readonly Word[]>,
+    alias: ReadonlyMap<number, number>,
+): { named: Set<number>; loaded: Set<number> } {
     const named = new Set<number>();
     const loaded = new Set<number>();
+    const plain = (n: number): number => alias.get(n) ?? n;
     for (const words of scripts) {
         let previous: number | null = null;
         for (const { t, p } of words) {
-            if (t === 0x16) named.add(p.readUInt32LE(0));
-            else if (t === 0x1b && previous === LOAD_SOUND) loaded.add(checksum(baseName(text(new Tok(t, p, 0)))));
+            if (t === 0x16) named.add(plain(p.readUInt32LE(0)));
+            else if (t === 0x1b && previous === LOAD_SOUND)
+                loaded.add(plain(checksum(baseName(text(new Tok(t, p, 0))))));
             previous = t === 0x16 ? p.readUInt32LE(0) : null;
         }
     }
@@ -140,7 +166,8 @@ function namedAndLoaded(scripts: Iterable<readonly Word[]>): { named: Set<number
 
 // The global sounds `scripts` name and don't load themselves (each name once).
 export function soundsNeeded(perm: readonly PermSound[], scripts: Iterable<readonly Word[]>): PermSound[] {
-    const { named, loaded } = namedAndLoaded(scripts);
+    const alias = new Map(perm.map((s) => [checksum(`${SOUND_FOLDER}_${baseName(s.path)}`), s.name]));
+    const { named, loaded } = namedAndLoaded(scripts, alias);
     const seen = new Set<number>();
     return perm.filter((s) => {
         if (!named.has(s.name) || loaded.has(s.name) || seen.has(s.name)) return false;
@@ -174,7 +201,7 @@ export function loadsNs(sounds: readonly PermSound[], names: ReadonlyMap<number,
     let out = "";
     for (const s of sounds) {
         if (!found.paths.has(s.path.toLowerCase())) found.paths.set(s.path.toLowerCase(), s.path);
-        out += `    LoadSound "${SOUND_FOLDER}\\\\${s.path.replaceAll("\\", "\\\\")}" ${s.params.map(word).join(" ")}\n`;
+        out += `    LoadSound "${SOUND_FOLDER}\\\\${found.target(s.path).replaceAll("\\", "\\\\")}" ${s.params.map(word).join(" ")}\n`;
     }
     return out;
 }
@@ -209,7 +236,7 @@ export function writeSounds(thps4Dir: string, out: string, found: SoundSet, repo
             unreadable.push((e as Error).message);
             continue;
         }
-        const target = path.join(out, "sounds", SOUND_FOLDER, ...original.split(/[\\/]/).filter(Boolean));
+        const target = path.join(out, "sounds", SOUND_FOLDER, ...found.target(original).split(/[\\/]/).filter(Boolean));
         fs.mkdirSync(path.dirname(target), { recursive: true });
         const snd = writeSnd(wav.samples, wav.rate, wav.looping);
         fs.writeFileSync(`${target}.snd`, snd);
