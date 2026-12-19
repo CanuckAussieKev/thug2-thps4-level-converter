@@ -1084,6 +1084,9 @@ export interface ConvertOptions {
     // (round T4PEDS) the names THPS4's people take (thps4_levels allPeopleNames): THPS4's generic ped's renames keep off
     // them as the career's do (Port.pedScripts)
     taken?: ReadonlySet<number> | undefined;
+    // (round WINCAM) the scripts THPS4's engine starts by name in the level, none of its scripts calling them - the
+    // level's cameras' script keys (thps4_cameras.ts cameraScripts): brought as roots, with no object's commands
+    engineRoots?: readonly number[];
 }
 
 type Rewrite = (toks: scriptPort.Tok[]) => scriptPort.Tok[] | null;
@@ -1310,6 +1313,7 @@ export function convert(
             if (value instanceof Name && translator.canBring(value.value)) starts.push(value.value);
         }
         for (const s of starts) roots.push([s, scriptPort.NONE]);
+        for (const s of options.engineRoots ?? []) if (translator.canBring(s)) roots.push([s, scriptPort.NONE]);
         out = translator.run(roots);
         if (never.size || !options.neverCreated) break;
         const waypoints = new Set<number>();

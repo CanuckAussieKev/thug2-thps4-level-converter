@@ -40,11 +40,48 @@ export function thug2Camera(data: Buffer, what = "camera"): Buffer {
     return Buffer.concat([header, counts, data.subarray(end)]);
 }
 
+// (round WINCAM) The scripts a camera's script keys start. After the keys come the custom keys (the header's count):
+// each an i32 frame, a u32 kind, the key's u32 size in bytes (its header's 12 included), then its data. Kind 4 holds a
+// script's name: when the camera reaches the key's frame, THPS4's engine starts that script on the camera object
+// (THPS4.exe 0x0045D9A0 runs each key its frame passed, the movie's camera - 0x0049E170's +0x14 - its object), as
+// THUG2's does (the decomp's custom_anim_key.cpp ScriptKey). Nothing else names these scripts: London's
+// G_COLLECT_CameraSuccess runs G_COLLECT_CameraSuccessFrame0 (Lon.qb: `Lon_CopperHat_Success`), G_GAP2_CameraSuccess
+// G_GAP2_CameraSuccessFrame0 (`Lon_Stompy_Win`) - what the goal's success camera looks at is made by them. Keys
+// THPS4's engine reads that way are float-key cameras' (every one of its level cameras); a file not of float keys has
+// none read here.
+export const SCRIPT_KEY = 4;
+const KEY_BYTES = 16; // a float key: time, then x, y, z
+
+export function scriptKeys(data: Buffer, what = "camera"): number[] {
+    if (data.length < HEADER) throw new FormatError(`${what}: cut short`);
+    const flags = data.readUInt32LE(4);
+    if (!(flags & FLOAT_KEYS)) return [];
+    const bones = data.readUInt32LE(12);
+    const keys = data.readUInt32LE(16) + data.readUInt32LE(20);
+    let at = HEADER + bones * (flags & WIDE_COUNTS ? 4 : 2) + keys * KEY_BYTES;
+    const out: number[] = [];
+    for (let i = data.readUInt32LE(24); i > 0; i--) {
+        if (at + 12 > data.length) throw new FormatError(`${what}: custom keys past the end`);
+        const size = data.readUInt32LE(at + 8);
+        if (size < 12 || at + size > data.length) throw new FormatError(`${what}: a custom key of ${size} bytes`);
+        if (data.readUInt32LE(at + 4) === SCRIPT_KEY && size >= 16) out.push(data.readUInt32LE(at + 12));
+        at += size;
+    }
+    return out;
+}
+
 export interface LevelCamera {
     asset: string; // the asset's name (the scripts' PlaySkaterCamAnim name=)
     stem: string; // its name in LoadCameras' path ("levels\\sch\\CAM_INTRO.ska": CAM_INTRO), the file's we write
     file: string; // its file in THPS4's level folder (CAM_INTROska.dat, or <name>.ska - cameraFile; some cut short)
     data: Buffer; // THUG2's
+    scripts: number[]; // (round WINCAM) the scripts its script keys start - scriptKeys
+}
+
+// (round WINCAM) The scripts the cameras' script keys start, each once: the engine starts them by name, so the level's
+// translation brings them as roots (thps4_scripts.ts convert, options.engineRoots).
+export function cameraScripts(cameras: readonly LevelCamera[]): number[] {
+    return [...new Set(cameras.flatMap((c) => c.scripts))];
 }
 
 // A camera's file in THPS4's level folder. THPS4's install names its level files <name><ext>.dat (CAM_INTROska.dat),
@@ -76,7 +113,14 @@ export function levelCameras(file: qb.QbFile, levelFolder: string): LevelCamera[
         const found = cameraFile(levelFolder, stem);
         if (found === null) continue;
         const asset = file.names.get(nameTok[1].readUInt32LE(0)) ?? stem;
-        out.push({ asset, stem, file: path.basename(found), data: thug2Camera(fs.readFileSync(found), found) });
+        const bytes = fs.readFileSync(found);
+        out.push({
+            asset,
+            stem,
+            file: path.basename(found),
+            data: thug2Camera(bytes, found),
+            scripts: scriptKeys(bytes, found),
+        });
     }
     return out;
 }

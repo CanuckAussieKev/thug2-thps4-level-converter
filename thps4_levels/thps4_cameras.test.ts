@@ -6,7 +6,15 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
-import { cameraFile, FLOAT_KEYS, thug2Camera, WIDE_COUNTS } from "./thps4_cameras.ts";
+import {
+    cameraFile,
+    cameraScripts,
+    FLOAT_KEYS,
+    SCRIPT_KEY,
+    scriptKeys,
+    thug2Camera,
+    WIDE_COUNTS,
+} from "./thps4_cameras.ts";
 
 // A float-key camera of `bones` bones with byte counts: one rotation key on bone 0, then a custom key.
 function thps4Camera(bones: number): Buffer {
@@ -68,4 +76,45 @@ test("cameraFile: <name>ska.dat, or <name>.ska cut to 30 characters", () => {
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
     }
+});
+
+// A float-key camera of one bone with one rotation and one translation key, then `custom`'s keys ([kind, value]).
+function keyedCamera(custom: readonly [number, number][], wide = false): Buffer {
+    const header = Buffer.alloc(28);
+    header.writeUInt32LE(1, 0);
+    header.writeUInt32LE(wide ? 0x1e400000 : 0x1e000000, 4);
+    header.writeUInt32LE(1, 12);
+    header.writeUInt32LE(1, 16);
+    header.writeUInt32LE(1, 20);
+    header.writeUInt32LE(custom.length, 24);
+    const counts = wide ? Buffer.from([1, 0, 1, 0]) : Buffer.from([1, 1]);
+    const keys = Buffer.alloc(32);
+    const customs = custom.map(([kind, value]) => {
+        const k = Buffer.alloc(16);
+        k.writeUInt32LE(kind, 4);
+        k.writeUInt32LE(16, 8);
+        k.writeUInt32LE(value, 12);
+        return k;
+    });
+    return Buffer.concat([header, counts, keys, ...customs]);
+}
+
+test("scriptKeys: the scripts of the kind-4 custom keys, after the keys (round WINCAM)", () => {
+    // (London's G_COLLECT_CameraSuccess: a field of view key, then G_COLLECT_CameraSuccessFrame0's)
+    const camera = keyedCamera([
+        [1, 0x3fa0d97c],
+        [SCRIPT_KEY, 0x2542ea95],
+    ]);
+    assert.deepEqual(scriptKeys(camera), [0x2542ea95]);
+    assert.deepEqual(scriptKeys(thug2Camera(camera)), [0x2542ea95]); // (the counts widened: the same keys)
+    assert.deepEqual(scriptKeys(keyedCamera([[1, 0]], true)), []);
+    const compressed = keyedCamera([[SCRIPT_KEY, 1]]);
+    compressed.writeUInt32LE(0x0e000000, 4);
+    assert.deepEqual(scriptKeys(compressed), []);
+    assert.throws(() => scriptKeys(camera.subarray(0, camera.length - 4)));
+});
+
+test("cameraScripts: every camera's script keys, each once", () => {
+    const c = (scripts: number[]) => ({ asset: "", stem: "", file: "", data: Buffer.alloc(0), scripts });
+    assert.deepEqual(cameraScripts([c([1, 2]), c([]), c([2, 3])]), [1, 2, 3]);
 });

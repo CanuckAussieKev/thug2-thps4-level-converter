@@ -1137,6 +1137,9 @@ export function cmdConvert(args: Args): void {
             return bodies === undefined ? null : { bodies, names: modelScriptNames };
         };
         const modelScriptNames = new Map<number, string>();
+        // (THPS4's cameras of the level, read before its scripts are: round WINCAM - their script keys start scripts
+        // nothing else names, the level's translation brings them)
+        const levelCameras = port !== null ? thps4Cameras.levelCameras(q, folder) : [];
         if (port !== null) {
             // The level's scripts, game objects, waypoints, peds and vehicles (thps4_scripts.ts); the vehicles moved
             // by its scripts THUG2 Vehicles of their THPS4 models (vehicle_models.ts, written below for the kept ones).
@@ -1182,6 +1185,8 @@ export function cmdConvert(args: Args): void {
                     killKey: load, // (TP-76)
                     modelScripts, // (round FLOATGOAL)
                     taken: peopleNames, // (round T4PEDS: THPS4's generic ped's renames - Port.pedScripts)
+                    // (round WINCAM: the scripts the level's cameras' script keys start - thps4_cameras.ts scriptKeys)
+                    engineRoots: thps4Cameras.cameraScripts(levelCameras),
                     animals, // (round C4ANIMALS)
                     // (rounds C4ANIMALS, C4RULES2: the animals' and the peds' animation commands, by the career's rule -
                     // thps4_career.ts animRewrites; the peds run their own scripts in free skate too)
@@ -1493,9 +1498,17 @@ export function cmdConvert(args: Args): void {
         // THUG2's, beside the level's files, and loaded by the level's LoadCameras as THPS4's own level loads them in
         // every mode: free skate's scripts play them too - round LEFTOUT34B; the career's .qb loaded them before)
         if (port !== null) {
-            const cameras = thps4Cameras.levelCameras(q, folder);
-            text += thps4Cameras.writeCameras(cameras, levelDir, name);
-            if (cameras.length) report.push(`  cameras: ${cameras.length}`);
+            text += thps4Cameras.writeCameras(levelCameras, levelDir, name);
+            if (levelCameras.length) report.push(`  cameras: ${levelCameras.length}`);
+            // (round WINCAM: their script keys' scripts - brought, or not THPS4's level / goal scripts to bring)
+            const keyed = thps4Cameras.cameraScripts(levelCameras);
+            if (keyed.length) {
+                const text_ = (k: number): string => names.get(k) ?? `#${k.toString(16).padStart(8, "0")}`;
+                const [inQb, missing] = [keyed.filter((k) => brought.has(k)), keyed.filter((k) => !brought.has(k))];
+                report.push(
+                    `  camera script keys: ${keyed.length}, brought ${inQb.map(text_).join(", ") || "none"}${missing.length ? `; not brought: ${missing.map(text_).join(", ")}` : ""}`,
+                );
+            }
         }
         writeQb(text);
         convertGeometry(folder, base, levelDir, name, report, (checksum) => triggers.has(checksum), geometryRead);
