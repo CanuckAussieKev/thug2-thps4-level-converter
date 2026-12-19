@@ -2,24 +2,21 @@
 // Inline Skater" luge run, London's copper race, Kona's slalom, Alcatraz's cart race.
 //
 // THPS4 put the skater on a ride with `MakeSkaterGoto ShoppingCart_Start params={racemode=<luge | slalom |
-// shoppingcart> ...}` - scripts\skater_shoppingcart.qb, a skater state of its own. THUG2 has the same rides as its
-// vehicle machinery (scripts\game\skater\skater_vehicle.qb: Vehicle_Start with luge_params / slalom_params /
-// shoppingcart_params - THPS4's defaults, the same animation names), so:
-//   - `MakeSkaterGoto ShoppingCart_Start params={racemode=X <overrides>}` -> `Vehicle_Start params={X_params
-//     <overrides>}` (THPS4's own overrides - College's startspeed=20 turn_friction=0 - win over the defaults: a
-//     structure's last value of a name wins, script/param_struct get_hunt; racemode is X_params' own, THPS4's bare
-//     CarMode no script reads). The animations are THPS4's, retargeted to THUG2's skater by the content pipeline
-//     (thps4_skater/convert.ts, loaded by animload_thps4_skater_vehicles): the level's load_level_anims runs it
-//     (rideAnims) - as THPS4's levels load animload_skater_luge through their race checker's Extra_Anims;
-//   - THPS4's other ride states a goal sends the skater to (College's outro: LugeBrake, the luge's full stop) are
-//     THPS4's own scripts of skater_shoppingcart.qb, translated for the skater under thps4_<name> (rideScripts);
-//   - THPS4's SkaterInit ended a ride (the ride's state lived in the skater's script and tags); THUG2's ride is a
-//     vehicle flag THUG2's SkaterInit leaves on (its skater_vehicle kill_all_vehicles turns it off), and THUG2's goals
-//     refuse to start on a vehicle - so while a ported career runs, the skater's reset its skater layer installs over
-//     SkaterInit ends a vehicle ride first (the content pipeline's career_tricks.ts layerRideEnd, round PUSHPED2):
-//     every way there - a goal's deactivate, a retry's goal_start, the brake states' `Goto SkaterInit` (London's
-//     BigBrake, Kona's SlalomBrake, College's LugeBrake). (Before, only a plain `MakeSkaterGoto SkaterInit` of the
-//     career's scripts went through a script of the career's, thps4_end_ride.)
+// shoppingcart> ...}` - scripts\skater_shoppingcart.qb, a skater state of its own: the skater on its board
+// (SwitchOnBoard), FLAG_SKATER_CARMODE set, the speed its CarMode_OnGround_Loop's (accelerate_to / acceleration while no
+// Left / Right / Down is held), overridelimits max=10000 lifting the speed limits, its own exceptions (Cart_Airborne /
+// Cart_Land / Cart_Bail...). Its SkaterInit (tricks.qb, the career's skater layer) ends a ride: it replaces the skater's
+// script, ClearSkaterFlags, `SetTags racemode=none`, RestoreAutoKick, overridelimits time=0.
+// (round LUGE) The career runs THPS4's own ride scripts: every MakeSkaterGoto to a script of that file (ShoppingCart_Start,
+// LugeBrake) goes to THPS4's, and the whole file is translated for the skater under thps4_<name> - its scripts name each
+// other (Goto, an exception's Scr=), and two of its names are THUG2's skater_vehicle.qb scripts of another shape
+// (CarMode_OnGround_Loop, ShoppingCart_OnGround_Loop). Before, a ride was THUG2's vehicle (skater_vehicle.qb Vehicle_Start
+// with luge_params...): its Vehicle_Start2 turned the skater's rolling / grind sound off (SkaterLoopingSound_TurnOff),
+// nothing on the career's ways out turned it on again, and it had no overridelimits (London's accelerate_to=1200 was
+// above THUG2's speed limits).
+// The animations are THPS4's, retargeted to THUG2's skater by the content pipeline (thps4_skater/convert.ts, loaded by
+// animload_thps4_skater_vehicles): the level's load_level_anims runs it (rideAnims) - as THPS4's levels load
+// animload_skater_luge through their race checker's Extra_Anims.
 // The races' gates are THPS4's goal geometry (`geo_prefix`: goal_utilities' goal_start runs `create prefix=<geo_prefix>`
 // and `create prefix=TRG_<geo_prefix>`): College's checkpoint sectors G_RACE3_CHECKPOINT_01..15 (LevelGeometry with
 // TriggerScripts - sch_race_checkpoint: the flag, GoalManager_NextRaceWaypoint, "Missed a Checkpoint" and the loss),
@@ -37,13 +34,6 @@ export type Rewrite = (toks: scriptPort.Tok[]) => scriptPort.Tok[] | null;
 
 export const SHOPPING_CART_FILE = "skater_shoppingcart.qb"; // (THPS4's scripts folder)
 export const RIDE_START = checksum("ShoppingCart_Start");
-export const VEHICLE_START = "Vehicle_Start";
-// THPS4's racemode -> THUG2's vehicle parameters (skater_vehicle.qb)
-export const RIDE_PARAMS: Readonly<Record<string, string>> = {
-    luge: "luge_params",
-    slalom: "slalom_params",
-    shoppingcart: "shoppingcart_params",
-};
 export const RIDE_PREFIX = "thps4_";
 // the pipeline's load script of the retargeted animations (thug2-content-pipeline thps4_skater/convert.ts LOAD_SCRIPT)
 export const LOAD_SCRIPT = "animload_thps4_skater_vehicles";
@@ -53,75 +43,17 @@ export const RIDE_ANIMS = "thps4_ride_anims";
 export const RIDE_KEPT_IN = ["PlayAnim", "SetRollingFriction"];
 
 const MAKE_SKATER_GOTO = checksum("MakeSkaterGoto");
-const PARAMS = checksum("params");
-const RACEMODE = checksum("racemode");
-const CAR_MODE = checksum("CarMode");
 const GEO_PREFIX = checksum("geo_prefix");
 const TRIGGER_PREFIX = checksum("trigger_prefix");
 const CREATE = checksum("Create");
 const PREFIX_KEY = checksum("prefix");
 
 const nameTok = (value: number, i: number): scriptPort.Tok => scriptPort.nameTok(value, i);
-const tok = (t: number, i: number): scriptPort.Tok => new scriptPort.Tok(t, Buffer.alloc(0), i);
 
-// The `params={...}` structure's tokens of a statement (inside the braces), or null.
-function paramsStruct(toks: readonly scriptPort.Tok[]): [number, number] | null {
-    for (let k = 0; k + 2 < toks.length; k++) {
-        if (toks[k]!.name() !== PARAMS || toks[k + 1]!.t !== 0x07 || toks[k + 2]!.t !== 0x03) continue;
-        let depth = 0;
-        for (let j = k + 2; j < toks.length; j++) {
-            const t = toks[j]!.t;
-            if (t === 0x03 || t === 0x05) depth++;
-            else if (t === 0x04 || t === 0x06) depth--;
-            if (depth === 0) return [k + 3, j];
-        }
-        return null;
-    }
-    return null;
-}
-
-// `MakeSkaterGoto ShoppingCart_Start params={racemode=X ...}` as THUG2's `Vehicle_Start params={X_params ...}`; null
-// when the statement isn't a ride start of a known racemode. `text` names a checksum (for the racemode's value).
-export function rideStart(toks: readonly scriptPort.Tok[], text: (n: number) => string): scriptPort.Tok[] | null {
-    if (toks[0]?.name() !== MAKE_SKATER_GOTO || toks[1]?.name() !== RIDE_START) return null;
-    const span = paramsStruct(toks);
-    if (span === null) return null;
-    const [from, to] = span;
-    const inner = toks.slice(from, to);
-    let mode: string | null = null;
-    const kept: scriptPort.Tok[] = [];
-    for (let k = 0; k < inner.length; k++) {
-        const t = inner[k]!;
-        if (t.name() === RACEMODE && inner[k + 1]?.t === 0x07 && inner[k + 2]?.t === 0x16) {
-            mode = text(inner[k + 2]!.name()!).toLowerCase();
-            k += 2;
-            continue;
-        }
-        if (t.name() === CAR_MODE && inner[k + 1]?.t !== 0x07) continue;
-        kept.push(t);
-    }
-    const params = mode === null ? undefined : RIDE_PARAMS[mode];
-    if (params === undefined) return null;
-    const i = toks[0]!.i;
-    let end = toks.length;
-    while (end > 0 && scriptPort.EOL.includes(toks[end - 1]!.t)) end--;
-    return [
-        nameTok(checksum(VEHICLE_START), i),
-        nameTok(PARAMS, i),
-        tok(0x07, i),
-        tok(0x03, i),
-        nameTok(checksum(params), i),
-        ...kept,
-        tok(0x04, i),
-        ...toks.slice(to + 1, end).filter((t) => t.t === 0x09),
-        ...toks.slice(end),
-    ];
-}
-
-// What the career's sources ask of the rides: whether a translatable script starts one, and THPS4's other ride states
-// they send the skater to (LugeBrake).
+// What the career's sources ask of the rides: whether a translatable script starts one, and THPS4's ride states they
+// send the skater to (ShoppingCart_Start, LugeBrake).
 export class Rides {
-    any = false;
+    any = false; // (a ride started: the level loads the ride animations)
     readonly states = new Set<number>(); // THPS4's skater_shoppingcart.qb scripts named by MakeSkaterGoto
     private readonly cart: scriptPort.Source | undefined;
 
@@ -134,24 +66,23 @@ export class Rides {
                     const at = st.findIndex((t) => !scriptPort.EOL.includes(t.t));
                     if (at < 0 || st[at]!.name() !== MAKE_SKATER_GOTO) continue;
                     const target = st[at + 1]?.name();
+                    if (target === undefined || target === null || !this.cart?.scripts.has(target)) continue;
+                    this.states.add(target);
                     if (target === RIDE_START) this.any = true;
-                    else if (target !== undefined && target !== null && this.cart?.scripts.has(target))
-                        this.states.add(target);
                 }
             }
         }
     }
 
-    // THPS4's ride state `name` under the career's name.
+    // THPS4's ride script `name` under the career's name.
     stateName(name: number, text: (n: number) => string): string {
         return RIDE_PREFIX + text(name);
     }
 
-    // The career's MakeSkaterGoto rewrite around `base` (thps4_career's: THUG2's own skater scripts kept).
+    // The career's MakeSkaterGoto rewrite around `base` (thps4_career's: THUG2's own skater scripts kept): a ride state
+    // goes to THPS4's, under its career name, with the statement's own params.
     gotoRewrite(base: Rewrite, text: (n: number) => string): Rewrite {
         return (toks) => {
-            const start = rideStart(toks, text);
-            if (start !== null) return start;
             const target = toks[1]?.name();
             if (target !== undefined && target !== null && this.states.has(target))
                 return [toks[0]!, nameTok(checksum(this.stateName(target, text)), toks[1]!.i), ...toks.slice(2)];
@@ -159,8 +90,8 @@ export class Rides {
         };
     }
 
-    // The career's ride scripts: THPS4's ride states translated for the skater (bytes, under their career names).
-    // `names` gets the new names.
+    // The career's ride scripts: THPS4's ride file translated for the skater (bytes, under their career names), from the
+    // states the career sends the skater to. `names` gets the new names.
     scripts(
         thug2: scriptPort.Thug2,
         names: Map<number, string>,
@@ -171,35 +102,56 @@ export class Rides {
         globals: ReadonlyMap<number, qb.QbValue>; // (the translator's: the globals the ride scripts may name - round BATCH6)
         translator: scriptPort.Translator | null; // (its usedGlobals: THPS4's own copies of THUG2's names - round CAREERGLOBALS)
     } {
-        if (this.any) {
-            for (const n of [VEHICLE_START, ...Object.values(RIDE_PARAMS)]) names.set(checksum(n), n);
-        }
         const scripts = new Map<number, Buffer>();
         let leftOut = new Map<string, number>();
         let globals: ReadonlyMap<number, qb.QbValue> = new Map();
         let used: scriptPort.Translator | null = null;
         if (this.cart !== undefined && this.states.size) {
             const text = (n: number): string => names.get(n) ?? this.cart!.names.get(n) ?? `#${n.toString(16)}`;
+            // (every script of the file under its career name: they name each other)
             const map = new Map<number, number>();
-            for (const s of this.states) {
+            for (const s of this.cart.scripts.keys()) {
                 const to = this.stateName(s, text);
                 map.set(s, checksum(to));
                 names.set(checksum(to), to);
             }
             for (const [k, v] of this.cart.names) if (!names.has(k)) names.set(k, v);
             const source = renamed(this.cart, map);
-            const translator = new scriptPort.Translator([source], thug2, () => true, [], [], names, {
-                scopeGlobals: "thps4", // (round CAREERGLOBALS)
-                proximInside: true, // (round PROXIMFIRE: THPS4's `if Inside` is the engine's Inside command - its ProximNodes are THUG2's)
-                objects: new Map([[checksum("Skater"), [scriptPort.SKATER, true]]]),
-                full: true,
-                railTriggers: true, // (round T4GOALS: THPS4 rail nodes' TRIGGER_LAND_ON / _SKATE_ONTO / _SKATE_OFF - core RAIL_TRIGGER_ARRAYS)
-                objectExceptions: true, // (round T4GOALS3: core OBJECT_EXCEPTION_RENAMES)
-                keptIn,
-                auditPart: "rides",
-            });
-            for (const [k, v] of translator.run([...map.values()].map((n) => [n, scriptPort.SKATER] as const)))
-                scripts.set(k, v);
+            const translate = (kept: readonly string[]): [scriptPort.Translator, Map<number, Buffer>] => {
+                const tr = new scriptPort.Translator([source], thug2, () => true, [], [], names, {
+                    scopeGlobals: "thps4", // (round CAREERGLOBALS)
+                    proximInside: true, // (round PROXIMFIRE: THPS4's `if Inside` is the engine's Inside command - its ProximNodes are THUG2's)
+                    objects: new Map([[checksum("Skater"), [scriptPort.SKATER, true]]]),
+                    full: true,
+                    // (round LUGE: THPS4's skater states the ride scripts go to - Cart_Bail's ManualBail - are the
+                    // career's skater layer's, by name)
+                    skaterLayer: true,
+                    railTriggers: true, // (round T4GOALS: THPS4 rail nodes' TRIGGER_LAND_ON / _SKATE_ONTO / _SKATE_OFF - core RAIL_TRIGGER_ARRAYS)
+                    objectExceptions: true, // (round T4GOALS3: core OBJECT_EXCEPTION_RENAMES)
+                    keptIn: kept,
+                    auditPart: "rides",
+                });
+                const roots = [...this.states].map((s): [number, scriptPort.Context] => [
+                    map.get(s)!,
+                    scriptPort.SKATER,
+                ]);
+                return [tr, tr.run(roots)];
+            };
+            // (round LUGE: the ride file is the skater's own state, as the skater layer's files are: every skater
+            // command it runs that THUG2 has is kept - Jump, SetTrickName, Display, BashOff... -, as the content
+            // pipeline's career_tricks.ts keeps its trick set's: a first pass finds those the level's rule left out)
+            const [first] = translate(keptIn);
+            const more = [...first.leftOut.keys()]
+                .filter((r) => r.startsWith("left out: "))
+                .map((r) => r.slice("left out: ".length))
+                .filter(
+                    (c) =>
+                        thug2.cfuncs.has(checksum(c)) ||
+                        thug2.members.has(checksum(c)) ||
+                        thug2.scripts.has(checksum(c)),
+                );
+            const [translator, translated] = translate([...keptIn, ...more]);
+            for (const [k, v] of translated) scripts.set(k, v);
             leftOut = translator.leftOut;
             globals = translator.globals;
             used = translator;
@@ -208,8 +160,8 @@ export class Rides {
     }
 }
 
-// The level's own scripts the career translates again for its rides: those starting a ride or sending the skater to a
-// ride state (the free-skate level leaves those statements out - Kona's MakeSkater_StartSlalom, London's
+// The level's own scripts the career translates again for its rides: those sending the skater to a ride state (the
+// free-skate level leaves those statements out - Kona's MakeSkater_StartSlalom, London's
 // Lon_CopperBikeRace_Startskater), and the level scripts calling them (statement starts), up to the nodes' trigger
 // scripts (London's: its restart's TRG_G_TS3_RestartNodeScript).
 export function rideLevelScripts(
@@ -226,8 +178,7 @@ export function rideLevelScripts(
             const lineStart = k === 0 || scriptPort.EOL.includes(body[k - 1]!.t);
             if (!lineStart || t.t !== 0x16) return;
             const target = body[k + 1]?.name();
-            if (t.name() === MAKE_SKATER_GOTO && (target === RIDE_START || (target != null && states.has(target))))
-                out.add(name);
+            if (t.name() === MAKE_SKATER_GOTO && target != null && states.has(target)) out.add(name);
             const callee = t.name()!;
             if (levelScripts.has(callee)) {
                 if (!calls.has(callee)) calls.set(callee, new Set());

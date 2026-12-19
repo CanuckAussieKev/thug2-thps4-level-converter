@@ -1453,8 +1453,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     const [winStream, winRewrite] = thps4Voice.winStreamRewrite(level);
     rewrites.set(winStream, winRewrite);
     names.set(checksum(thps4Voice.winStreamScriptName(level)), thps4Voice.winStreamScriptName(level));
-    // (round C4LUGE: THPS4's luge / slalom / shopping-cart starts as THUG2's vehicles, its ride states brought -
-    // thps4_rides.ts)
+    // (round C4LUGE / LUGE: THPS4's luge / slalom / shopping-cart rides - its own ride scripts - thps4_rides.ts)
     const rides = new thps4Rides.Rides(sources, translatable);
     const gotoKey = checksum("MakeSkaterGoto");
     rewrites.set(
@@ -2442,7 +2441,9 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
             separateGlobals.length ? ` (${separateGlobals.map(nameText).join(", ")})` : ""
         }`,
     );
-    const rideStarted = [...out.values()].some((code) => namesIn(code).includes(checksum(thps4Rides.VEHICLE_START)));
+    // (round LUGE: a ride starts with THPS4's own ShoppingCart_Start, under its career name)
+    const rideStart = checksum(thps4Rides.RIDE_PREFIX + "ShoppingCart_Start");
+    const rideStarted = [...out.values()].some((code) => namesIn(code).includes(rideStart));
     if (rides.any || rides.states.size)
         report.push(
             `rides: ${rideStarted ? "started" : "none started"}, states ${[...rides.states].map(nameText).join(", ") || "none"}${
