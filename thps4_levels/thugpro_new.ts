@@ -102,6 +102,9 @@ export const HELPERS: Readonly<Record<string, string>> = {
     THUGPRO_SafeKill: "THUGPRO_SafeKill",
     THUGPRO_ForceCreate: "THUGPRO_ForceCreate",
     THUGPRO_Televator: "THUGPRO_Televator",
+    // (round SRCDEFS2) THUGPRO's jump boost, which its London garage televator calls itself after the teleport
+    // (TRG_ParkingGarrage_ElevatorScript: `jumpboost Boost=4 ForWardPush=500`) - ours, as the televator's own boost
+    jumpboost: "jumpboost",
 };
 
 // Ours: THUG2's own commands doing what THUGPRO's helpers and its level-changes scripts do (the ideas from
@@ -143,10 +146,12 @@ export const HELPER_SCRIPTS: Readonly<Record<string, string>> = {
         SK3_TeleportToNode nodename=<node>
     }
     if GotParam jumpboost {
-        thps4_tp_jump_boost <...>
+        jumpboost <...>
     }
 }
-script thps4_tp_jump_boost {
+`,
+    // (the jump boost: a skater put at a node launched off it - Boost the jump's multiplier, ForWardPush its speed)
+    jumpboost: `script jumpboost {
     if Walking {
         CleanUp_WalkingtoSkating
     }
@@ -204,6 +209,7 @@ script thps4_tp_proxim {
 // (which helpers a helper needs)
 const NEEDS: Readonly<Record<string, readonly string[]>> = {
     thps4_tp_level_object: ["THUGPRO_SafeKill"],
+    THUGPRO_Televator: ["jumpboost"],
 };
 
 export const startName = (level: string): string => `${level}_thugpro_new`;
