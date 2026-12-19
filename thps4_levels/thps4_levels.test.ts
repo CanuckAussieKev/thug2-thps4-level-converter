@@ -313,6 +313,8 @@ test("a THPS4 ProximNode stays a THUG2 ProximNode: Type, radius, its script on t
     assert.equal(out.get("radius"), 4500); // (the level's units, as THUG2's sphere reads it - proximity.cpp)
     assert.equal(out.hasFlag("CreatedAtStart"), true);
     assert.equal(out.get("model"), undefined); // (no ghost object)
+    // THPS4's lifecycle (round SCHCRASH): no run as it's made, Kill / Create leave it - the engine's always_live
+    assert.equal(out.hasFlag("ProximAlwaysLive"), true);
     // the script is the node's own once it's brought (convert()'s triggers), run on the skater - by the engine only
     assert.deepEqual(made.triggers, [[qb.checksum("TRG_Lon_Proxim01"), qb.checksum("TRG_Lon_Proxim01Script"), SKATER]]);
     assert.deepEqual(made.convert(scriptless)!.get("Class"), k("LeftOut"));

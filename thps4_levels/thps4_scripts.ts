@@ -24,7 +24,8 @@
 //                      themselves with their own trigger script (thps4_animals.ts - the `animals` hook), else left out.
 //   Waypoint           kept (the objects' paths), ped paths as peds_cars.ts makes them.
 //   ProximNode         THUG2's own ProximNode (Type, radius, TriggerScript - the same node and engine path; round
-//                      PROXIMFIRE): the engine runs the script on the way in and out, and on the way out as it's made.
+//                      PROXIMFIRE) with THPS4's lifecycle (ProximAlwaysLive - round SCHCRASH): the engine runs the
+//                      script on the way in and out, Kill / Create leave it, and nothing runs as it's made.
 //   ParticleEmitter    left out (THPS4's script-driven emitters: no THUG2 counterpart).
 // The scripts brought along: the nodes' trigger scripts (sectors' and rails' run by the skater, objects' by the
 // object) and THPS4's level structure's setup_script / startup_script, run from the level's own setup script.
@@ -938,7 +939,14 @@ export class Nodes {
             const known = typeof radius === "number" || radius instanceof Float;
             if (!(script instanceof Name) || !known) return this.leftOut("proximity nodes");
             this.count("proximity nodes");
-            return this.made(node, this.base(node, "ProximNode", ["Type", "radius", "Shape"]), scriptPort.SKATER);
+            // (round SCHCRASH) with THPS4's lifecycle - ProximAlwaysLive (the engine's proximity.h always_live): THPS4's
+            // nodes start with the camera counted inside and run no script as they are made, and Kill / Create don't
+            // switch them (THPS4.exe 0x004AF550 / 0x004AF630 / 0x004AF660). THPS4's scripts rely on it: College's
+            // TRG_Clock_SoundsKillerScript kills `prefix=TRG_Clock_Sounds`, its own node among them - under THUG2's
+            // lifecycle (switched off, its way-out script run at once) an endless recursion as the level loaded.
+            const entries = this.base(node, "ProximNode", ["Type", "radius", "Shape"]);
+            entries.push([null, key(this.names, "ProximAlwaysLive")]);
+            return this.made(node, entries, scriptPort.SKATER);
         }
         return this.leftOut(`${cls || "unknown"} nodes`);
     }
