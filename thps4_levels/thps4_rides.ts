@@ -25,6 +25,7 @@
 // (their goal statements kept - the free-skate level leaves them out) and defines after the level's (a later
 // definition replaces: the engine's script load).
 
+import * as path from "node:path";
 import * as nodes from "thug2-level-converter-core/level_port/nodes.ts";
 import type * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { checksum, Name, Struct } from "thug2-level-converter-core/level_port/qb.ts";
@@ -56,9 +57,15 @@ export class Rides {
     any = false; // (a ride started: the level loads the ride animations)
     readonly states = new Set<number>(); // THPS4's skater_shoppingcart.qb scripts named by MakeSkaterGoto
     private readonly cart: scriptPort.Source | undefined;
+    // (round SRCDEFS) THPS4's skater files' scripts: the content pipeline's career skater layer installs every one by its
+    // own name while the career runs (career_tricks.ts skaterLayerScripts) - a ride script's call to one is kept
+    private readonly skaterScripts: number[];
 
     constructor(sources: readonly scriptPort.Source[], translatable: (label: string) => boolean) {
         this.cart = sources.find((s) => s.label === SHOPPING_CART_FILE);
+        this.skaterScripts = sources
+            .filter((s) => scriptPort.SKATER_FILES.test(path.basename(s.label)))
+            .flatMap((s) => [...s.scripts.keys()]);
         for (const s of sources) {
             if (!translatable(s.label)) continue;
             for (const body of s.scripts.values()) {
@@ -129,6 +136,8 @@ export class Rides {
                     railTriggers: true, // (round T4GOALS: THPS4 rail nodes' TRIGGER_LAND_ON / _SKATE_ONTO / _SKATE_OFF - core RAIL_TRIGGER_ARRAYS)
                     objectExceptions: true, // (round T4GOALS3: core OBJECT_EXCEPTION_RENAMES)
                     keptIn: kept,
+                    // (round SRCDEFS: Cart_Bail's `Rolling` - THPS4's bail state bails.qb Rolling, run as a call - kept)
+                    provided: this.skaterScripts,
                     auditPart: "rides",
                 });
                 const roots = [...this.states].map((s): [number, scriptPort.Context] => [
