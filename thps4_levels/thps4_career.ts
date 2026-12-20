@@ -1798,6 +1798,12 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     const objectNodes = new Map<number, string>();
     for (const [node, cls] of nodeClass)
         if (thps4GoalCast.OBJECT_CLASSES.has(cls) && names.has(node)) objectNodes.set(node, names.get(node)!);
+    const nodeScripts = new Map<number, number>();
+    for (const n of array) {
+        const v = n instanceof Struct ? n.get("Name") : undefined;
+        const trigger = n instanceof Struct ? n.get("TriggerScript") : undefined;
+        if (v instanceof Name && trigger instanceof Name) nodeScripts.set(v.value, trigger.value);
+    }
     const cast = thps4GoalCast.addGoalCasts(
         {
             root: checksum(goalsScript),
@@ -1805,6 +1811,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
             globals: runnerGlobals,
             wrappers: new Set(wrapperTypes.keys()),
             objectNodes,
+            nodeScripts,
         },
         names,
     );

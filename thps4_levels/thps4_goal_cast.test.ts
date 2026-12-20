@@ -96,3 +96,71 @@ test("goal casts: the objects a goal's scripts, globals and prefixes name, added
     assert.ok(!cast.includes("TRG_Other_Ped")); // (named only by the wrapper)
     assert.ok(!cast.includes("TRG_Waypoint")); // (not an object node)
 });
+
+test("goal casts: a cast node's own trigger script brings the objects it names (round LIONS2)", () => {
+    const text = [
+        "zoo_career_goals",
+        "Zoo_AddGoal_Trickspot3",
+        "thps4_AddGoal_Trickspot3",
+        "TRG_Elephant_Turd_Dummy",
+        "TRG_Elephant_Turd_DummyScript",
+        "Zoo_Elephant_Turd_Creator_Wait",
+        "Elephant_Turd01",
+        "Elephant_Turd01Script",
+        "TRG_Not_In_Goal",
+        "turd",
+    ];
+    const names = new Map(text.map((t): [number, string] => [checksum(t), t]));
+    const bodies = new Map<number, Tok[]>([
+        [checksum("zoo_career_goals"), [nm("Zoo_AddGoal_Trickspot3"), eol()]],
+        [
+            checksum("Zoo_AddGoal_Trickspot3"),
+            [
+                nm("thps4_AddGoal_Trickspot3"),
+                op(0x03),
+                nm("goal_cast_objects"),
+                op(0x07),
+                nm("TRG_Elephant_Turd_Dummy"),
+                op(0x04),
+                eol(),
+            ],
+        ],
+        [
+            checksum("TRG_Elephant_Turd_DummyScript"),
+            [nm("Zoo_Elephant_Turd_Creator_Wait"), nm("turd"), op(0x07), nm("Elephant_Turd01"), eol()],
+        ],
+        [checksum("Elephant_Turd01Script"), [nm("Obj_PlayStream"), nm("ElephantPoo1"), eol()]],
+    ]);
+    const objectNodes = new Map(
+        ["TRG_Elephant_Turd_Dummy", "Elephant_Turd01", "TRG_Not_In_Goal"].map((t): [number, string] => [
+            checksum(t),
+            t,
+        ]),
+    );
+    const nodeScripts = new Map([
+        [checksum("TRG_Elephant_Turd_Dummy"), checksum("TRG_Elephant_Turd_DummyScript")],
+        [checksum("Elephant_Turd01"), checksum("Elephant_Turd01Script")],
+        [checksum("TRG_Not_In_Goal"), checksum("TRG_Elephant_Turd_DummyScript")],
+    ]);
+    const result = addGoalCasts(
+        {
+            root: checksum("zoo_career_goals"),
+            bodies,
+            globals: new Map(),
+            wrappers: new Set([checksum("thps4_AddGoal_Trickspot3")]),
+            objectNodes,
+            nodeScripts,
+        },
+        names,
+    );
+    assert.deepEqual(result, { goals: 1, names: 2 });
+    const call = bodies.get(checksum("Zoo_AddGoal_Trickspot3"))!;
+    const at = call.findIndex((t) => t.name() === checksum(GOAL_CAST));
+    const cast = call
+        .slice(
+            at + 3,
+            call.findIndex((t, k) => k > at && t.t === 0x06),
+        )
+        .map((t) => names.get(t.name()!) ?? "");
+    assert.deepEqual(cast, ["Elephant_Turd01", "TRG_Elephant_Turd_Dummy"]);
+});

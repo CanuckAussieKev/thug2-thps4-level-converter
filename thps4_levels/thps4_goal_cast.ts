@@ -11,6 +11,10 @@
 // geometry and people by name prefix). Kept: the names of the level's object nodes (the classes that play streams - a
 // level object, game object, vehicle or ped). The goal wrappers and the goals script itself aren't followed (they
 // name every goal).
+// (round LIONS2) A node in the cast brings its own TriggerScript into the walk: the objects that script creates or
+// names are the goal's too. Zoo's Skitch the Elephant names its three turd droppers (TRG_Elephant_Turd_Dummy*), whose
+// trigger scripts make the turds (Zoo_Elephant_Turd_Creator_Wait turd=Elephant_Turd01) - the turds' ElephantPoo
+// streams were refused while the goal ran.
 import { checksum, Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 
@@ -24,6 +28,7 @@ export interface CastInput {
     globals: ReadonlyMap<number, QbValue>;
     wrappers: ReadonlySet<number>; // the goal wrappers
     objectNodes: ReadonlyMap<number, string>; // the level's object nodes: name -> its text
+    nodeScripts?: ReadonlyMap<number, number>; // a node's TriggerScript (round LIONS2): node -> script
 }
 
 // The names a script body, a call's arguments or a global value name, and the `...prefix` strings in them.
@@ -85,9 +90,15 @@ export function goalCasts(input: CastInput, names: (n: number) => string): Map<s
         const todo: Named[] = [start];
         while (todo.length) {
             const named = todo.pop()!;
-            for (const prefix of named.prefixes) for (const n of byPrefix(prefix)) cast.add(n);
+            const join = (n: number): void => {
+                if (cast.has(n)) return;
+                cast.add(n);
+                const script = input.nodeScripts?.get(n);
+                if (script !== undefined) todo.push({ names: [script], prefixes: [] });
+            };
+            for (const prefix of named.prefixes) for (const n of byPrefix(prefix)) join(n);
             for (const n of named.names) {
-                if (input.objectNodes.has(n)) cast.add(n);
+                if (input.objectNodes.has(n)) join(n);
                 if (seen.has(n)) continue;
                 seen.add(n);
                 const body = input.bodies.get(n);
