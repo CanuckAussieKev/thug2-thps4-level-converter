@@ -329,6 +329,10 @@ export interface ModelNodes {
     scriptsLeftOut: number; // TriggerScripts of nodes left out, or whose script wasn't brought (`scripts`)
     scriptsKept: number; // TriggerScripts kept (runsTrigger, their scripts brought)
     leftOut: Map<string, number>; // node classes left out (level geometry entries, the trains' sub-objects...)
+    // The collision objects whose node keeps a TriggerScript (their names): the trigger component runs a node's script
+    // when the skater passes through a trigger face (bit 0x40) of the collision object of its name, so those objects'
+    // faces keep the bit (round ROCKET900: Carnival's Rock'n Rock'itz ride starts its 900 gap that way).
+    triggerObjects: Set<number>;
 }
 
 // The model's node array for THUG2: its rails and object hooks (Links renumbered among them), and the nodes of its
@@ -341,7 +345,15 @@ export function modelNodes(model: Model, stem: string, scripts: ReadonlySet<numb
     const arrayName = `${stem}_NodeArray`;
     const got = modelArray(model, stem);
     const names = got === null ? new Map(model.nodeArray?.names ?? []) : got[1];
-    const out: ModelNodes = { arrayName, kept: [], names, scriptsLeftOut: 0, scriptsKept: 0, leftOut: new Map() };
+    const out: ModelNodes = {
+        arrayName,
+        kept: [],
+        names,
+        scriptsLeftOut: 0,
+        scriptsKept: 0,
+        leftOut: new Map(),
+        triggerObjects: new Set(),
+    };
     if (got === null) return out;
     const array = got[0];
     const collision = collisionNames(model);
@@ -372,6 +384,8 @@ export function modelNodes(model: Model, stem: string, scripts: ReadonlySet<numb
             );
             entries.push([new Name(TRIGGER_KEY), new Name(own)]);
             out.scriptsKept += 1;
+            const objectName = node.get(NAME_KEY);
+            if (objectName instanceof Name) out.triggerObjects.add(objectName.value);
             out.kept.push(new Struct(entries));
             return;
         }
@@ -438,14 +452,21 @@ export function writeModel(
     tex.readTex(data, stem);
     fs.writeFileSync(path.join(dir, `${stem}.tex.xbx`), data);
     let faces = 0;
+    const m = modelNodes(model, stem, new Set(scripts?.bodies.keys() ?? []));
     if (model.col !== null) {
-        const col = geometry.convertCol(model.col, () => false, warnings, options.faceFlags, options.colFormat);
+        // (the objects whose node runs a script keep their trigger faces - what runs it - as the levels' sectors do)
+        const col = geometry.convertCol(
+            model.col,
+            (checksum) => m.triggerObjects.has(checksum),
+            warnings,
+            options.faceFlags,
+            options.colFormat,
+        );
         faces = col.objects.reduce((a, o) => a + o.faces.length, 0);
         data = thug2Col.writeCol(col);
         thug2Col.readCol(data, stem);
         fs.writeFileSync(path.join(dir, `${stem}.col.xbx`), data);
     }
-    const m = modelNodes(model, stem, new Set(scripts?.bodies.keys() ?? []));
     nodes.fixTerrains(m.kept, m.names);
     const text = `${m.arrayName} = [\n${m.kept.map((r) => `    ${qb.toNs(r, m.names, 1)}`).join("\n")}\n]\n`;
     const qbPath = path.join(dir, `${stem}.qb`);

@@ -108,6 +108,9 @@ test("modelNodes: a rail's and a collision object's TriggerScript kept under the
     // (the collision object's node keeps the collision object's name: the trigger component looks it up)
     assert.equal((objectNode!.get("Name") as Name).value, checksum("Veh_Float"));
     assert.equal((objectNode!.get("TriggerScript") as Name).value, object);
+    // (round ROCKET900: and that collision object keeps its trigger faces - the only thing that runs the script)
+    assert.deepEqual([...both.triggerObjects], [checksum("Veh_Float")]);
+    assert.equal(none.triggerObjects.size, 0);
 });
 
 test("takeModelScripts: the models' scripts leave the level's and go to their model's file", () => {
