@@ -158,7 +158,10 @@ export function thps4Stream(thps4Dir: string, stream: number): string | null {
     return folder === null ? null : findCaseless(folder, `Snd${hex}.dee`);
 }
 
-// The stream pack written (the career's streams THUG2 hasn't, with the pack's earlier ones); its report line.
+// The stream pack written (the career's streams, with the pack's earlier ones); its report line. (round T1VOICE, the
+// user's decision) A name THUG2's pcm.dat has too is packed as well and only counted: while THPS4's career runs the
+// engine looks its own pack up first (its career entry's stream_packs - make_menu_level; src/engine/audio/stream.h
+// prefer_stream_packs), so it plays THPS4's recording there - THUG2's own outside it, as before.
 // (`renamed`: entries stored under another name than THPS4's stream's - the goals' voice-overs, thps4_voice.ts)
 function writeStreams(
     thps4Dir: string,
@@ -184,13 +187,12 @@ function writeStreams(
     let shared = 0;
     const entries: [number, number][] = [...[...wanted].map((c): [number, number] => [c, c]), ...renamed];
     for (const [c, source] of entries) {
-        if (have.has(c)) {
-            shared += 1;
-            continue;
-        }
         const file = thps4Stream(thps4Dir, source);
         if (file === null) missing.push(source.toString(16).padStart(8, "0"));
-        else streams.set(c, fs.readFileSync(file));
+        else {
+            streams.set(c, fs.readFileSync(file));
+            if (have.has(c)) shared += 1;
+        }
     }
     streamPack.writeStreamPack(
         out,
@@ -198,7 +200,7 @@ function writeStreams(
         [...streams].map(([checksum, data]) => ({ checksum, data })),
     );
     return (
-        `career streams: ${streams.size} in streams${path.sep}thps4 (THUG2 has ${shared})` +
+        `career streams: ${streams.size} in streams${path.sep}thps4 (${shared} of their names THUG2's too - THPS4's play in its career)` +
         (missing.length ? `; not in THPS4's files: ${missing.join(", ")}` : "")
     );
 }
