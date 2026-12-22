@@ -33,6 +33,18 @@ the converted levels into the overlay and adds them to `Levels.qb` and the level
 `convert`. Delete `thug2-decomp-thps4` and run it again to take the levels out.
 
 
+    node thps4_levels/thps4_reach.ts --staging <thug2>\thug2-decomp-thps4 [--thug2 <THUG2>] [--source <THPS4>]
+        [--engine <the decomp's tools\pipeline\menu_level\engine_started_scripts.json>] [--tsv <f>] [--leftovers <f>]
+        [--gate] [--write-allow] [level ...]
+
+is the reachability audit (core `level_port/reach.ts`): each converted level walked from THPS4's entry points (its
+Levels.qb structure's scripts, THPS4's engine's own, the TriggerScripts list, nodes created at start, restarts and
+rails, prefixes by THPS4's rule - a name's start) against the convert's output (free skate and career, THUG2's rule with
+the level's string prefixes): what THPS4 reaches and the port doesn't, by mechanism, and the original's leftovers apart.
+`--gate` holds the counts to `thps4_reach_allow.json` (each entry's reason "GAP: ..."; fewer than an entry's count is
+stale - lower it); `thps4_reach.test.ts` runs the gate when THPS4_REACH_STAGING, _THUG2, _THPS4 (and _ENGINE, with
+which the counts were taken) are set.
+
     node thps4_levels/thps4_levels.ts selfcheck
 
 reads THUG2's LA and TestLevel scene / collision / textures (and any `--extra Data\pre` archives) and writes them

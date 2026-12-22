@@ -29,6 +29,7 @@
   },
   "commands": [
     "thps4_levels/goal_audit.ts",
+    "thps4_levels/thps4_reach.ts",
     "thps4_levels/sound_audit.ts",
     "thps4_levels/clash_audit.ts",
     "thps4_levels/port_diff.ts",

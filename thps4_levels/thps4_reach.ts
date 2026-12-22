@@ -1,0 +1,149 @@
+// NOT ORIGINAL - the reachability audit of the converted THPS4 levels (round REACH2; core level_port/reach.ts): each level
+// as THPS4 has it - its <level>.qb / <level>_scripts.qb and the game's script files, from its Levels.qb structure's names
+// (load_script, setup_script, startup_script, goals_script, temp_script, extranetanimsscript...), the nodes created at
+// start, the engine's (restarts, rails), the level's TriggerScripts list, with THPS4's prefix rule (a name's start) -
+// against the convert's output (free skate and career, THUG2's rule with the level's string prefixes). A finding is a
+// thing THPS4 reaches that the port doesn't; each is listed with its mechanism (the converter step or engine gap that
+// loses it), and the gate holds the counts to thps4_reach_allow.json.
+//
+//     node thps4_levels/thps4_reach.ts --staging <convert output> [--thug2 <THUG2>] [--source <THPS4>]
+//         [--engine <engine_started_scripts.json>] [--tsv <file>] [--leftovers <file>] [--gate] [--write-allow] [level ...]
+
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { KEEP_CLASSES } from "thug2-level-converter-core/level_port/nodes.ts";
+import { startsWithRule } from "thug2-level-converter-core/level_port/prefix_rule.ts";
+import * as qb from "thug2-level-converter-core/level_port/qb.ts";
+import {
+    defaultAliases,
+    defaultReason,
+    type Finding,
+    type FindingKind,
+    type Root,
+} from "thug2-level-converter-core/level_port/reach.ts";
+import {
+    type AuditLevel,
+    auditLevels,
+    parseReachArgs,
+    portSides,
+    reportAudit,
+    type SourceFile,
+    sourceSide,
+    stagingLevels,
+    structRoots,
+} from "thug2-level-converter-core/level_port/reach_load.ts";
+import { isMain, runMain } from "thug2-level-converter-core/lib/cli.ts";
+import { resolveInstall } from "thug2-level-converter-core/lib/install.ts";
+import { installPath } from "./install_path.ts";
+
+import * as thps4Minigames from "./thps4_minigames.ts";
+
+export const ALLOW_FILE = path.join(import.meta.dirname, "thps4_reach_allow.json");
+export const CAREER_ID = "thps4";
+
+const read = (file: string): Buffer => fs.readFileSync(file);
+const qbFiles = (dir: string): string[] =>
+    fs
+        .readdirSync(dir)
+        .filter((f) => f.toLowerCase().endsWith(".qb"))
+        .sort()
+        .map((f) => path.join(dir, f));
+
+// THPS4's level structures (Levels.qb) by their level= text, lower case.
+function levelStructures(scriptsDir: string): Map<string, qb.QbValue> {
+    const q = new qb.QbFile(read(installPath(scriptsDir, "Levels.qb")), "levels.qb");
+    const out = new Map<string, qb.QbValue>();
+    for (const [, v] of q.globals) {
+        if (!(v instanceof qb.Struct)) continue;
+        const level = v.get("level");
+        if (typeof level === "string") out.set(level.toLowerCase(), v);
+    }
+    return out;
+}
+
+// The levels of a staging to audit: its levels.json entries with a THPS4 folder.
+export function auditInputs(
+    staging: string,
+    thps4: string,
+    thug2: string,
+    engine: Root[],
+    only: readonly string[] = [],
+): AuditLevel[] {
+    const root = resolveInstall(thps4, "thps4");
+    const scriptsDir = installPath(root, "data", "scripts");
+    const levelsDir = installPath(root, "data", "levels");
+    const structs = levelStructures(scriptsDir);
+    const game: SourceFile[] = qbFiles(scriptsDir).map((f) => ({
+        data: read(f),
+        label: path.basename(f).toLowerCase(),
+    }));
+    const out: AuditLevel[] = [];
+    for (const [level, entry] of stagingLevels(staging)) {
+        if (only.length && !only.includes(level)) continue;
+        const folderName = typeof entry.folder === "string" ? entry.folder : null;
+        if (folderName === null) continue;
+        const folder = fs.readdirSync(levelsDir).find((f) => f.toLowerCase() === folderName.toLowerCase());
+        if (folder === undefined) continue;
+        const own = qbFiles(path.join(levelsDir, folder)).map((f) => ({
+            data: read(f),
+            label: path.basename(f).toLowerCase(),
+        }));
+        const ownLabels = new Set(own.map((f) => f.label));
+        const main = own.find((f) => f.label === `${folderName.toLowerCase()}.qb`);
+        if (main === undefined) continue;
+        const q = new qb.QbFile(main.data, main.label);
+        const array = q.get("NodeArray");
+        const struct = structs.get(folderName.toLowerCase());
+        // (the level's TriggerScripts list names every trigger script of the array - THPS4's engine keeps them -, used or
+        // not: its OLD_ ones too)
+        const entries: Root[] = [
+            ...(struct !== undefined ? structRoots(struct, "Levels.qb level structure") : []),
+            { key: qb.checksum("TriggerScripts"), why: "the level's TriggerScripts list" },
+            ...thps4Minigames
+                .engineScripts("", { has: () => true })
+                .map((key) => ({ key, why: "THPS4's engine starts it" })),
+        ];
+        out.push({
+            source: sourceSide({
+                game: "thps4",
+                level,
+                files: [...own, ...game],
+                weights: false,
+                nodeArray: Array.isArray(array) ? array : [],
+                entries,
+                rule: startsWithRule,
+                thug2,
+                own: (label) => ownLabels.has(label),
+            }),
+            ports: portSides({ staging, level, thug2, career: CAREER_ID, engine }),
+            levelFile: (label) => ownLabels.has(label),
+        });
+    }
+    return out;
+}
+
+// The mechanism of a finding (the converter step that loses it), where the default's (by class / file) isn't one.
+export function mechanism(f: Finding): string | null {
+    const cls = f.what.split("/")[0] ?? "";
+    if (f.kind === "lost node" && KEEP_CLASSES.has(cls)) return `${cls}: a kept class, this node not brought`;
+    if (f.kind === "lost node" && cls === "waypoint")
+        return "waypoint: path_spawns keeps only those a kept path or script uses";
+    return null;
+}
+
+export const reasonOf = (kind: FindingKind, mech: string): string => defaultReason(kind, mech, "thps4");
+
+export function main(argv: readonly string[] = process.argv.slice(2)): number {
+    const a = parseReachArgs("thps4_levels/thps4_reach.ts", argv);
+    const inputs = auditInputs(a.staging, a.source ?? "C:\\Games\\THPS4", a.thug2, a.engine, a.levels);
+    const result = auditLevels(inputs, { aliases: defaultAliases("thps4"), mechanism: (f) => mechanism(f) });
+    return reportAudit(
+        a,
+        result,
+        inputs.map((l) => l.source.level),
+        ALLOW_FILE,
+        reasonOf,
+    );
+}
+
+if (isMain(import.meta.url)) await runMain(() => main());
