@@ -27,29 +27,6 @@
       "reason": "GAP: port every node THPS4 reaches (levelobject: a kept class, this node not brought)"
     },
     {
-      "kind": "lost node",
-      "mechanism": "particleemitter nodes not brought",
-      "max": {
-        "hof": 5,
-        "lon": 18
-      },
-      "reason": "GAP: port every node THPS4 reaches (particleemitter nodes not brought)"
-    },
-    {
-      "kind": "lost node",
-      "mechanism": "waypoint: path_spawns keeps only those a kept path or script uses",
-      "max": {
-        "alc": 1,
-        "cnv": 1,
-        "jnk": 73,
-        "kon": 1,
-        "lon": 4,
-        "sch": 35,
-        "sf2": 12
-      },
-      "reason": "GAP: port every node THPS4 reaches (waypoint: path_spawns keeps only those a kept path or script uses)"
-    },
-    {
       "kind": "lost script",
       "mechanism": "level script not brought",
       "max": {
@@ -58,7 +35,7 @@
         "hof": 1,
         "jnk": 15,
         "kon": 1,
-        "lon": 28,
+        "lon": 10,
         "motox": 2,
         "sch": 1,
         "sf2": 1,
@@ -73,37 +50,18 @@
       "max": {
         "alc": 2,
         "cnv": 9,
-        "jnk": 4,
+        "jnk": 1,
         "lon": 3,
-        "sch": 11,
+        "sch": 10,
         "thps4_skateshop": 2,
         "zoo": 2
       },
       "reason": "GAP: bring the trigger scripts THPS4's TriggerScripts list keeps (or show their nodes are reached by nothing in THPS4 either)"
     },
     {
-      "kind": "lost script",
-      "mechanism": "level: script of a particleemitter node the port lacks",
-      "max": {
-        "hof": 5,
-        "lon": 18
-      },
-      "reason": "GAP: port the particleemitter nodes THPS4 reaches, with their scripts"
-    },
-    {
-      "kind": "lost script",
-      "mechanism": "level: script of a waypoint node the port lacks",
-      "max": {
-        "jnk": 3
-      },
-      "reason": "GAP: port the waypoint nodes THPS4 reaches, with their scripts"
-    },
-    {
       "kind": "prefix finds fewer",
       "mechanism": "prefix finds fewer nodes",
       "max": {
-        "hof": 1,
-        "lon": 2,
         "sf2": 1
       },
       "reason": "GAP: bring the nodes the prefix finds in THPS4, or list the prefix in the level's string prefixes"
@@ -112,7 +70,6 @@
       "kind": "prefix not passed",
       "mechanism": "prefix user not reached",
       "max": {
-        "jnk": 1,
         "lon": 1,
         "sch": 7
       },
@@ -380,9 +337,9 @@
       "mechanism": "level: in the TriggerScripts list only (no reached node runs it)",
       "max": {
         "cnv": 2,
-        "jnk": 3,
+        "jnk": 6,
         "lon": 4,
-        "sch": 11,
+        "sch": 12,
         "zoo": 2
       },
       "reason": "GAP: bring the trigger scripts THPS4's TriggerScripts list keeps (or show their nodes are reached by nothing in THPS4 either)"
@@ -448,17 +405,9 @@
       "kind": "unreached script",
       "mechanism": "sk4_pedskaterai: in the career's source scripts, nothing in the port reaches it",
       "max": {
-        "sch": 7
+        "sch": 1
       },
       "reason": "GAP: the port's entry point that runs it (a call, a node field, an engine hook) as THPS4's"
-    },
-    {
-      "kind": "unreached script",
-      "mechanism": "sk4_pedskaterai: script of a waypoint node the port lacks",
-      "max": {
-        "sch": 6
-      },
-      "reason": "GAP: port the waypoint nodes THPS4 reaches, with their scripts"
     },
     {
       "kind": "unreached script",

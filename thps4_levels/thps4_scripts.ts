@@ -26,7 +26,9 @@
 //   ProximNode         THUG2's own ProximNode (Type, radius, TriggerScript - the same node and engine path; round
 //                      PROXIMFIRE) with THPS4's lifecycle (ProximAlwaysLive - round SCHCRASH): the engine runs the
 //                      script on the way in and out, Kill / Create leave it, and nothing runs as it's made.
-//   ParticleEmitter    left out (THPS4's script-driven emitters: no THUG2 counterpart).
+//   ParticleEmitter    kept as THPS4 has it (round REACH-T4NODES): the engine's own class makes it as THPS4 did - its
+//                      TriggerScript run at once, the particle system it makes named as the node
+//                      (career_particles::create_from_emitter_node); its textures: thps4_particle_textures.ts.
 // The scripts brought along: the nodes' trigger scripts (sectors' and rails' run by the skater, objects' by the
 // object) and THPS4's level structure's setup_script / startup_script, run from the level's own setup script.
 
@@ -522,6 +524,9 @@ export class Nodes {
     readonly collideScripts: [number, number][] = [];
     readonly objects = new Map<number, [scriptPort.Context, boolean]>(); // node name -> (context, created at start)
     readonly gameModeObjects = new Set<number>(); // the game-mode flags (created by THUG2's game modes, not at start)
+    // (round REACH-T4NODES) THPS4's particle emitter nodes (emitter): kept whether or not a script creates them, as THPS4
+    // has them in its node array
+    readonly emitters = new Set<number>();
     // TP-73: the goal pick-ups THUGPRO's goal scripts name (its goals make them by name: S-K-A-T-E, C-O-M-B-O letters)
     goalObjects: ReadonlySet<number> = new Set();
     // the career's nodes (thps4_career.ts)
@@ -948,7 +953,28 @@ export class Nodes {
             entries.push([null, key(this.names, "ProximAlwaysLive")]);
             return this.made(node, entries, scriptPort.SKATER);
         }
+        if (cls === "particleemitter") return this.emitter(node);
         return this.leftOut(`${cls || "unknown"} nodes`);
+    }
+
+    // (round REACH-T4NODES) THPS4's particle emitter node - Hollywood's hydrant spews TRG_Spew_01..05, London's fountains
+    // TRG_Lon_Fountain* / TRG_Lon_PS2_Fountain*: made as THPS4 makes it, by the engine's own class (the decomp's
+    // career_particles::create_from_emitter_node). THPS4.exe's create of a ParticleEmitter node (0x0050A990 ->
+    // 0x0049B5D0) runs its TriggerScript at once with no object and the node's Params - the script is a
+    // CreateParticleSystem name=Particle_UnNamed with the system's emit script (EmitScript<node>, its setpos / setcolor...)
+    // - then gives the system it made the node's name; Kill / Visible / Invisible / IsAlive of the name reach that
+    // system (0x0050ACD0 / 0x0050CAB0 / 0x0050CC50). The node as THPS4 has it: every field kept (ForceY, Type... which
+    // THPS4's engine doesn't read either), its TriggerScript brought, run with no object.
+    private emitter(node: Struct): Struct {
+        this.count("particle emitters (THPS4's, made by their trigger script)");
+        this.emitters.add((node.get("Name") as Name).value);
+        const entries = this.base(node, "ParticleEmitter");
+        const written = new Set(entries.map(([k, v]) => k?.value ?? (v instanceof Name ? v.value : -1)));
+        for (const [k, v] of node.entries) {
+            if (k === null ? v instanceof Name && written.has(v.value) : written.has(k.value)) continue;
+            entries.push([k, v]);
+        }
+        return this.made(node, entries, scriptPort.NONE);
     }
 
     // A ped as THPS4 has him: his own trigger script run on him (PED context - the path, animation and stream members),
@@ -1072,7 +1098,8 @@ export class DropRecordingTranslator extends scriptPort.Translator {
 // This project's own choices in convert() (port changes - thug2-thugpro-compat/thugpro/thps4_levels.json port_changes, README
 // "Our own changes"; thps4_levels.ts passes them, all off with --no-port-changes):
 //   leftOut              (PC-THPS4-8) THPS4 commands left out of the brought scripts besides script_port's
-//   neverCreated         (PC-THPS4-6) the made objects no script creates and the waypoints nothing uses left out
+//   neverCreated         (PC-THPS4-6) the made objects no script creates left out (the waypoints nothing uses no
+//                        longer: round REACH-T4NODES)
 //   emptyRestartScripts  (PC-THPS4-9) a restart's trigger script with nothing left in it dropped
 export interface ConvertOptions {
     leftOut?: readonly string[];
@@ -1345,6 +1372,7 @@ export function convert(
                 !handed.has(k) &&
                 !isGameCreated(gameCreated, k, names.get(k) ?? "") && // (round CAREERSHOP / CAREERSHOP2: a THPS4 script of any file creates it)
                 !made.gameModeObjects.has(k) &&
+                !made.emitters.has(k) && // (round REACH-T4NODES)
                 !made.goalObjects.has(k) && // (TP-73: THUGPRO's goals create them - its pros, letters)
                 !translator.created.has(k) &&
                 !translator.referenced.has(k) &&
@@ -1355,38 +1383,12 @@ export function convert(
             }
         }
         made.counts.set("not created (left out)", never.size);
-        // The waypoints no kept object's path and no brought script reaches, left out too (THUG2's script pools
-        // are fixed: College's node array with every node didn't fit - it came out null, a crash loading).
-        const named = new Set<number>();
-        for (const code of out.values()) {
-            for (const [t, p] of scriptPort.plainTokens(code)) if (t === 0x16) named.add(scriptPort.u32(p));
-        }
-        const index = new Map<number, number>();
-        madeKept.forEach((n, i) => {
-            const name = nameOf(n);
-            if (name !== null) index.set(name, i);
-        });
-        const todo: number[] = [];
-        for (const k of named) if (waypoints.has(k) && index.has(k)) todo.push(index.get(k)!);
-        for (const n of madeKept) {
-            const name = nameOf(n);
-            if (nodes.classOf(n, names) !== "waypoint" && name !== null && !never.has(name)) {
-                todo.push(...linksOf(n).filter(isInt));
-            }
-        }
-        const reached = new Set<number>();
-        while (todo.length) {
-            const i = todo.pop()!;
-            if (reached.has(i) || !(0 <= i && i < madeKept.length)) continue;
-            reached.add(i);
-            todo.push(...linksOf(madeKept[i]!).filter(isInt));
-        }
-        const unused = [...waypoints].filter((k) => {
-            const i = index.get(k);
-            return i === undefined || !reached.has(i);
-        });
-        made.counts.set("waypoints no path or script uses (left out)", unused.length);
-        for (const k of unused) never.add(k);
+        // (round REACH-T4NODES) No waypoint is left out: THPS4's node array holds every one, and its objects and scripts
+        // reach them through Links and names THPS4's engine follows at run time (a goal's or minigame's node handed on as a
+        // parameter, a path a script starts an object on). Left out were the ones no kept object's path and no brought
+        // script named (PC-THPS4-6's second half, a guard for College's node array, which had come out null with every
+        // made object in it - the objects nothing creates stay out): 127 waypoints of 7 levels THPS4 creates at the start -
+        // the Junkyard's forklift path, College's ped skater's and elevator doors' nodes, the minigames' navigation nodes.
         if (!never.size) break;
     }
     const translator = tr!;
@@ -1456,7 +1458,6 @@ export function convert(
         new Map([
             ...made.dropped,
             ["objects nothing creates", made.counts.get("not created (left out)") ?? 0],
-            ["waypoints nothing uses", made.counts.get("waypoints no path or script uses (left out)") ?? 0],
             ["trigger scripts not brought", dropped],
             ["ped animation commands", [...animLeftOut.values()].reduce((n, v) => n + v.size, 0)],
         ]),

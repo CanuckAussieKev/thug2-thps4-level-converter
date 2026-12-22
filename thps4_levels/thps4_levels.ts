@@ -60,6 +60,7 @@ import * as thps4Cameras from "./thps4_cameras.ts";
 import * as thps4Career from "./thps4_career.ts";
 import { fixGlyphs } from "./thps4_glyphs.ts";
 import * as thps4Music from "./thps4_music.ts";
+import * as thps4ParticleTextures from "./thps4_particle_textures.ts";
 import * as thps4Peds from "./thps4_peds.ts";
 import * as thps4Prefixes from "./thps4_prefixes.ts";
 import * as thps4Rides from "./thps4_rides.ts";
@@ -1507,6 +1508,14 @@ export function cmdConvert(args: Args): void {
         if (port !== null) {
             text += thps4Cameras.writeCameras(levelCameras, levelDir, name);
             if (levelCameras.length) report.push(`  cameras: ${levelCameras.length}`);
+            // (round REACH-T4NODES: THPS4's start-up particle textures, which its particle systems draw with - London's
+            // fountains, Hollywood's hydrant spews: thps4_particle_textures.ts)
+            const unknown: string[] = [];
+            const particleTextures = thps4ParticleTextures.startupTextures(port.sources, unknown);
+            text += thps4ParticleTextures.loadScript(particleTextures);
+            report.push(
+                `  particle textures (THPS4's start-up): ${particleTextures.join(", ") || "none"}${unknown.length ? `; platform tests not answered: ${unknown.join(", ")}` : ""}`,
+            );
             // (round WINCAM: their script keys' scripts - brought, or not THPS4's level / goal scripts to bring)
             const keyed = thps4Cameras.cameraScripts(levelCameras);
             if (keyed.length) {
