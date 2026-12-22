@@ -1,0 +1,508 @@
+{
+  "entries": [
+    {
+      "kind": "lost global",
+      "mechanism": "level global not brought",
+      "max": {
+        "alc": 1,
+        "cnv": 1,
+        "hof": 1,
+        "jnk": 1,
+        "kon": 1,
+        "lon": 1,
+        "motox": 1,
+        "sch": 1,
+        "sf2": 1,
+        "thps4_skateshop": 1,
+        "zoo": 1
+      },
+      "reason": "GAP: bring the definitions THPS4 runs in the level (level global not brought)"
+    },
+    {
+      "kind": "lost global",
+      "mechanism": "physics: a number constant the port names nowhere (its value written in, or lost)",
+      "max": {
+        "lon": 1
+      },
+      "reason": "GAP: the translation writes the constant's value in (check), or brings THPS4's global"
+    },
+    {
+      "kind": "lost global",
+      "mechanism": "profile_ped global not brought",
+      "max": {
+        "cnv": 3,
+        "hof": 2,
+        "jnk": 4,
+        "lon": 5,
+        "sch": 7,
+        "sf2": 2,
+        "thps4_skateshop": 1,
+        "zoo": 3
+      },
+      "reason": "GAP: bring the definitions THPS4 runs in the level (profile_ped global not brought)"
+    },
+    {
+      "kind": "lost global",
+      "mechanism": "scaling global not brought",
+      "max": {
+        "cnv": 1,
+        "lon": 1,
+        "sch": 1,
+        "zoo": 2
+      },
+      "reason": "GAP: bring the definitions THPS4 runs in the level (scaling global not brought)"
+    },
+    {
+      "kind": "lost global",
+      "mechanism": "skutils: a number constant the port names nowhere (its value written in, or lost)",
+      "max": {
+        "alc": 4,
+        "cnv": 1,
+        "hof": 3,
+        "jnk": 1,
+        "lon": 2,
+        "sch": 3,
+        "sf2": 4,
+        "zoo": 3
+      },
+      "reason": "GAP: the translation writes the constant's value in (check), or brings THPS4's global"
+    },
+    {
+      "kind": "lost node",
+      "mechanism": "levelobject: a kept class, this node not brought",
+      "max": {
+        "sf2": 3
+      },
+      "reason": "GAP: port every node THPS4 reaches (levelobject: a kept class, this node not brought)"
+    },
+    {
+      "kind": "lost node",
+      "mechanism": "particleemitter nodes not brought",
+      "max": {
+        "hof": 5,
+        "lon": 18
+      },
+      "reason": "GAP: port every node THPS4 reaches (particleemitter nodes not brought)"
+    },
+    {
+      "kind": "lost node",
+      "mechanism": "waypoint: path_spawns keeps only those a kept path or script uses",
+      "max": {
+        "alc": 1,
+        "cnv": 1,
+        "jnk": 73,
+        "kon": 1,
+        "lon": 4,
+        "sch": 35,
+        "sf2": 12
+      },
+      "reason": "GAP: port every node THPS4 reaches (waypoint: path_spawns keeps only those a kept path or script uses)"
+    },
+    {
+      "kind": "lost script",
+      "mechanism": "allanims script not brought",
+      "max": {
+        "alc": 5,
+        "cnv": 13,
+        "hof": 4,
+        "jnk": 3,
+        "kon": 3,
+        "lon": 7,
+        "sch": 5,
+        "sf2": 11,
+        "thps4_skateshop": 1,
+        "zoo": 12
+      },
+      "reason": "GAP: bring the definitions THPS4 runs in the level (allanims script not brought)"
+    },
+    {
+      "kind": "lost script",
+      "mechanism": "cash_icons script not brought",
+      "max": {
+        "alc": 2,
+        "cnv": 2,
+        "hof": 2,
+        "jnk": 2,
+        "kon": 2,
+        "lon": 2,
+        "sch": 2,
+        "sf2": 2,
+        "thps4_skateshop": 2,
+        "zoo": 2
+      },
+      "reason": "GAP: bring the definitions THPS4 runs in the level (cash_icons script not brought)"
+    },
+    {
+      "kind": "lost script",
+      "mechanism": "cpf_scripts script not brought",
+      "max": {
+        "cnv": 3,
+        "sch": 3
+      },
+      "reason": "GAP: bring the definitions THPS4 runs in the level (cpf_scripts script not brought)"
+    },
+    {
+      "kind": "lost script",
+      "mechanism": "goal_utilities script not brought",
+      "max": {
+        "alc": 2,
+        "cnv": 2,
+        "hof": 2,
+        "jnk": 2,
+        "kon": 2,
+        "lon": 2,
+        "sch": 2,
+        "sf2": 2,
+        "thps4_skateshop": 2,
+        "zoo": 2
+      },
+      "reason": "GAP: bring the definitions THPS4 runs in the level (goal_utilities script not brought)"
+    },
+    {
+      "kind": "lost script",
+      "mechanism": "level script not brought",
+      "max": {
+        "alc": 3,
+        "cnv": 3,
+        "hof": 1,
+        "jnk": 15,
+        "kon": 1,
+        "lon": 28,
+        "motox": 2,
+        "sch": 1,
+        "sf2": 1,
+        "thps4_skateshop": 1,
+        "zoo": 2
+      },
+      "reason": "GAP: bring the definitions THPS4 runs in the level (level script not brought)"
+    },
+    {
+      "kind": "lost script",
+      "mechanism": "level: in the TriggerScripts list only (no reached node runs it)",
+      "max": {
+        "alc": 2,
+        "cnv": 9,
+        "jnk": 4,
+        "lon": 3,
+        "sch": 11,
+        "thps4_skateshop": 2,
+        "zoo": 2
+      },
+      "reason": "GAP: bring the trigger scripts THPS4's TriggerScripts list keeps (or show their nodes are reached by nothing in THPS4 either)"
+    },
+    {
+      "kind": "lost script",
+      "mechanism": "level: script of a particleemitter node the port lacks",
+      "max": {
+        "hof": 5,
+        "lon": 18
+      },
+      "reason": "GAP: port the particleemitter nodes THPS4 reaches, with their scripts"
+    },
+    {
+      "kind": "lost script",
+      "mechanism": "level: script of a waypoint node the port lacks",
+      "max": {
+        "jnk": 3
+      },
+      "reason": "GAP: port the waypoint nodes THPS4 reaches, with their scripts"
+    },
+    {
+      "kind": "lost script",
+      "mechanism": "minigame_basketball script not brought",
+      "max": {
+        "sch": 11
+      },
+      "reason": "GAP: bring the definitions THPS4 runs in the level (minigame_basketball script not brought)"
+    },
+    {
+      "kind": "lost script",
+      "mechanism": "sk4_pedskaterai script not brought",
+      "max": {
+        "sch": 7
+      },
+      "reason": "GAP: bring the definitions THPS4 runs in the level (sk4_pedskaterai script not brought)"
+    },
+    {
+      "kind": "lost script",
+      "mechanism": "sk4_pedskaterai: script of a waypoint node the port lacks",
+      "max": {
+        "sch": 6
+      },
+      "reason": "GAP: port the waypoint nodes THPS4 reaches, with their scripts"
+    },
+    {
+      "kind": "lost script",
+      "mechanism": "terrain script not brought",
+      "max": {
+        "alc": 3,
+        "cnv": 5,
+        "hof": 3,
+        "jnk": 6,
+        "kon": 4,
+        "lon": 3,
+        "sch": 3,
+        "sf2": 3,
+        "thps4_skateshop": 1,
+        "zoo": 1
+      },
+      "reason": "GAP: bring the definitions THPS4 runs in the level (terrain script not brought)"
+    },
+    {
+      "kind": "prefix finds fewer",
+      "mechanism": "prefix finds fewer nodes",
+      "max": {
+        "hof": 1,
+        "lon": 2,
+        "sf2": 1
+      },
+      "reason": "GAP: bring the nodes the prefix finds in THPS4, or list the prefix in the level's string prefixes"
+    },
+    {
+      "kind": "prefix not passed",
+      "mechanism": "prefix user not reached",
+      "max": {
+        "jnk": 1,
+        "lon": 1,
+        "sch": 7
+      },
+      "reason": "GAP: bring the code that passes the prefix in THPS4"
+    },
+    {
+      "kind": "thug2 stands in",
+      "mechanism": "terrain: THUG2's definition runs instead",
+      "max": {
+        "kon": 1,
+        "sf2": 1
+      },
+      "reason": "GAP: run THPS4's definition where it differs from THUG2's (the career's source layer, free skate)"
+    },
+    {
+      "kind": "thug2 stands in",
+      "mechanism": "tricks: THUG2's definition runs instead",
+      "max": {
+        "thps4_skateshop": 1
+      },
+      "reason": "GAP: run THPS4's definition where it differs from THUG2's (the career's source layer, free skate)"
+    },
+    {
+      "kind": "unreached global",
+      "mechanism": "global_flags: defined in the port, nothing reaches it",
+      "max": {
+        "sch": 1
+      },
+      "reason": "GAP: the port's entry point that runs it (a call, a node field, an engine hook) as THPS4's"
+    },
+    {
+      "kind": "unreached global",
+      "mechanism": "level: defined in the port, nothing reaches it",
+      "max": {
+        "lon": 4
+      },
+      "reason": "GAP: the port's entry point that runs it (a call, a node field, an engine hook) as THPS4's"
+    },
+    {
+      "kind": "unreached global",
+      "mechanism": "minigame_basketball: defined in the port, nothing reaches it",
+      "max": {
+        "sch": 8
+      },
+      "reason": "GAP: the port's entry point that runs it (a call, a node field, an engine hook) as THPS4's"
+    },
+    {
+      "kind": "unreached global",
+      "mechanism": "object: defined in the port, nothing reaches it",
+      "max": {
+        "lon": 1
+      },
+      "reason": "GAP: the port's entry point that runs it (a call, a node field, an engine hook) as THPS4's"
+    },
+    {
+      "kind": "unreached global",
+      "mechanism": "profile_ped: defined in the port, nothing reaches it",
+      "max": {
+        "alc": 1,
+        "cnv": 1,
+        "hof": 1,
+        "kon": 1,
+        "lon": 1,
+        "sch": 1,
+        "sf2": 2
+      },
+      "reason": "GAP: the port's entry point that runs it (a call, a node field, an engine hook) as THPS4's"
+    },
+    {
+      "kind": "unreached global",
+      "mechanism": "profile_ped: script of a pedestrian node the port never reaches",
+      "max": {
+        "sch": 1
+      },
+      "reason": "GAP: the port's entry point for the pedestrian node (what creates it in THPS4)"
+    },
+    {
+      "kind": "unreached global",
+      "mechanism": "skutils: defined in the port, nothing reaches it",
+      "max": {
+        "alc": 4,
+        "cnv": 2,
+        "hof": 3,
+        "jnk": 2,
+        "kon": 4,
+        "lon": 3,
+        "sch": 2,
+        "sf2": 1,
+        "zoo": 1
+      },
+      "reason": "GAP: the port's entry point that runs it (a call, a node field, an engine hook) as THPS4's"
+    },
+    {
+      "kind": "unreached global",
+      "mechanism": "terrain: defined in the port, nothing reaches it",
+      "max": {
+        "alc": 1,
+        "hof": 1,
+        "jnk": 2,
+        "kon": 1,
+        "lon": 1
+      },
+      "reason": "GAP: the port's entry point that runs it (a call, a node field, an engine hook) as THPS4's"
+    },
+    {
+      "kind": "unreached node",
+      "mechanism": "gameobject node brought, nothing in the port reaches it",
+      "max": {
+        "sch": 1
+      },
+      "reason": "GAP: the port's entry point for it - the script, prefix or field that creates it in THPS4"
+    },
+    {
+      "kind": "unreached node",
+      "mechanism": "levelgeometry node brought, nothing in the port reaches it",
+      "max": {
+        "sch": 1
+      },
+      "reason": "GAP: the port's entry point for it - the script, prefix or field that creates it in THPS4"
+    },
+    {
+      "kind": "unreached node",
+      "mechanism": "levelobject node brought, nothing in the port reaches it",
+      "max": {
+        "cnv": 1
+      },
+      "reason": "GAP: the port's entry point for it - the script, prefix or field that creates it in THPS4"
+    },
+    {
+      "kind": "unreached node",
+      "mechanism": "pedestrian node brought, nothing in the port reaches it",
+      "max": {
+        "lon": 3,
+        "sch": 2
+      },
+      "reason": "GAP: the port's entry point for it - the script, prefix or field that creates it in THPS4"
+    },
+    {
+      "kind": "unreached node",
+      "mechanism": "vehicle node brought, nothing in the port reaches it",
+      "max": {
+        "lon": 1
+      },
+      "reason": "GAP: the port's entry point for it - the script, prefix or field that creates it in THPS4"
+    },
+    {
+      "kind": "unreached script",
+      "mechanism": "allanims: defined in the port, nothing reaches it",
+      "max": {
+        "alc": 2,
+        "cnv": 1,
+        "hof": 1,
+        "jnk": 1,
+        "lon": 1,
+        "sch": 1,
+        "sf2": 1,
+        "zoo": 1
+      },
+      "reason": "GAP: the port's entry point that runs it (a call, a node field, an engine hook) as THPS4's"
+    },
+    {
+      "kind": "unreached script",
+      "mechanism": "cpf_scripts: defined in the port, nothing reaches it",
+      "max": {
+        "cnv": 1,
+        "sch": 6
+      },
+      "reason": "GAP: the port's entry point that runs it (a call, a node field, an engine hook) as THPS4's"
+    },
+    {
+      "kind": "unreached script",
+      "mechanism": "level: defined in the port, nothing reaches it",
+      "max": {
+        "cnv": 1,
+        "jnk": 2,
+        "lon": 9,
+        "thps4_skateshop": 1
+      },
+      "reason": "GAP: the port's entry point that runs it (a call, a node field, an engine hook) as THPS4's"
+    },
+    {
+      "kind": "unreached script",
+      "mechanism": "level: in the TriggerScripts list only (no reached node runs it)",
+      "max": {
+        "cnv": 2,
+        "jnk": 3,
+        "lon": 4,
+        "sch": 11,
+        "zoo": 2
+      },
+      "reason": "GAP: bring the trigger scripts THPS4's TriggerScripts list keeps (or show their nodes are reached by nothing in THPS4 either)"
+    },
+    {
+      "kind": "unreached script",
+      "mechanism": "level: script of a gameobject node the port never reaches",
+      "max": {
+        "sch": 1
+      },
+      "reason": "GAP: the port's entry point for the gameobject node (what creates it in THPS4)"
+    },
+    {
+      "kind": "unreached script",
+      "mechanism": "level: script of a levelobject node the port never reaches",
+      "max": {
+        "cnv": 1
+      },
+      "reason": "GAP: the port's entry point for the levelobject node (what creates it in THPS4)"
+    },
+    {
+      "kind": "unreached script",
+      "mechanism": "level: script of a pedestrian node the port never reaches",
+      "max": {
+        "lon": 3,
+        "sch": 2
+      },
+      "reason": "GAP: the port's entry point for the pedestrian node (what creates it in THPS4)"
+    },
+    {
+      "kind": "unreached script",
+      "mechanism": "level: script of a vehicle node the port never reaches",
+      "max": {
+        "lon": 1
+      },
+      "reason": "GAP: the port's entry point for the vehicle node (what creates it in THPS4)"
+    },
+    {
+      "kind": "unreached script",
+      "mechanism": "memcard: defined in the port, nothing reaches it",
+      "max": {
+        "thps4_skateshop": 1
+      },
+      "reason": "GAP: the port's entry point that runs it (a call, a node field, an engine hook) as THPS4's"
+    },
+    {
+      "kind": "unreached script",
+      "mechanism": "minigame_basketball: defined in the port, nothing reaches it",
+      "max": {
+        "sch": 1
+      },
+      "reason": "GAP: the port's entry point that runs it (a call, a node field, an engine hook) as THPS4's"
+    }
+  ]
+}
