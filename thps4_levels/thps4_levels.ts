@@ -1034,6 +1034,11 @@ export function cmdConvert(args: Args): void {
     thugproKills.useThug2(port?.thug2 ?? null); // (the scripts THUGPRO's kill-free trigger scripts call that THUG2 has)
     thugproKills.useInstall(COMPAT.killZones ? (tpScripts ?? thugproGoals.openThugpro(args.thugpro)) : null);
     const wanted = args.levels.length ? args.levels : LEVELS;
+    // (round STARTNAMES) the names the overlay's start-up Levels.qb defines for THPS4's levels - each one's entry in
+    // the level list, Load_<load> / Level_<load> (core Thug2.startUpLevel): a level never brings THPS4's own
+    // definition of one
+    for (const base of LEVELS)
+        port?.thug2.startUpLevel({ level: levelName(base, args.legacyNames), load: loadName(base, args.legacyNames) });
     staging.prepareStaging(out, !args.levels.length);
     fs.mkdirSync(out, { recursive: true });
     const manifest: { levels: Record<string, unknown>[] } = { levels: [] };

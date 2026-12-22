@@ -1903,7 +1903,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
                 const value = translator!.globals.get(name);
                 // (round CAREERGLOBALS: a global of THUG2's name the translation scoped - THPS4's own copy, a name it read - is brought)
                 const scoped = scopedUse && value !== undefined && translator!.scopeOf(name) !== null;
-                if (!scoped && (value === undefined || thug2.globals.has(name) || translator!.where.has(name))) {
+                if (!scoped && (value === undefined || thug2.startUpDefines(name) || translator!.where.has(name))) {
                     if (translator!.canBring(name) && !rootSet.has(name)) {
                         rootSet.add(name);
                         roots.push([name, runners.get(name) ?? scriptPort.NONE]);
@@ -1937,7 +1937,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         const visit = (name: number): void => {
             if (globals.has(name)) return;
             const value = tr.globals.get(name) ?? own.get(name);
-            if (value === undefined || thug2.globals.has(name) || tr.where.has(name) || thug2.scripts.has(name)) return;
+            if (value === undefined || thug2.startUpDefines(name) || tr.where.has(name)) return;
             if (!tr.globals.has(name)) tr.globals.set(name, value);
             globals.add(name);
             separateGlobals.push(name);
