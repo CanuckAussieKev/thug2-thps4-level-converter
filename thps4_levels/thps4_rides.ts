@@ -30,6 +30,7 @@ import * as nodes from "thug2-level-converter-core/level_port/nodes.ts";
 import type * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { checksum, Name, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
+import * as thps4ParticleTextures from "./thps4_particle_textures.ts";
 
 export type Rewrite = (toks: scriptPort.Tok[]) => scriptPort.Tok[] | null;
 
@@ -61,7 +62,10 @@ export class Rides {
     // own name while the career runs (career_tricks.ts skaterLayerScripts) - a ride script's call to one is kept
     private readonly skaterScripts: number[];
 
+    // (round REACH-T4NODES2, D-151: THPS4's own particle textures by their own names - thps4_particle_textures.ts)
+    readonly textureRenames: Record<string, string>;
     constructor(sources: readonly scriptPort.Source[], translatable: (label: string) => boolean) {
+        this.textureRenames = thps4ParticleTextures.ownTextureRenames(sources);
         this.cart = sources.find((s) => s.label === SHOPPING_CART_FILE);
         this.skaterScripts = sources
             .filter((s) => scriptPort.SKATER_FILES.test(path.basename(s.label)))
@@ -128,6 +132,7 @@ export class Rides {
                 const tr = new scriptPort.Translator([source], thug2, () => true, [], [], names, {
                     scopeGlobals: "thps4", // (round CAREERGLOBALS)
                     proximInside: true, // (round PROXIMFIRE: THPS4's `if Inside` is the engine's Inside command - its ProximNodes are THUG2's)
+                    renames: this.textureRenames, // (round REACH-T4NODES2, D-151)
                     objects: new Map([[checksum("Skater"), [scriptPort.SKATER, true]]]),
                     full: true,
                     // (round LUGE: THPS4's skater states the ride scripts go to - Cart_Bail's ManualBail - are the

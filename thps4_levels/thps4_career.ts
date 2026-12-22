@@ -41,6 +41,7 @@ import * as goalTricks from "./thps4_goal_tricks.ts";
 import * as thps4Handoff from "./thps4_handoff.ts";
 import * as thps4Jumps from "./thps4_jumps.ts";
 import * as thps4Minigames from "./thps4_minigames.ts";
+import * as thps4ParticleTextures from "./thps4_particle_textures.ts";
 import * as thps4Pause from "./thps4_pause.ts";
 import * as pedScripts from "./thps4_ped_scripts.ts";
 import * as thps4Pictures from "./thps4_pictures.ts";
@@ -1316,6 +1317,8 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         ...modelSources,
     ]);
     for (const s of sources) for (const [k, v] of s.names) if (!names.has(k)) names.set(k, v);
+    // (round REACH-T4NODES2, D-151: THPS4's own particle textures by their own names, in every translation of its scripts)
+    const textureRenames = thps4ParticleTextures.ownTextureRenames(port.sources);
     const pedFiles = pedScripts.pedFiles(sources); // (round T4PEDS)
     const map = renames(sources, names, goalsValue.value, goalsScript, input.taken, pedFiles);
     // (round SPECIALTRICK: THPS4's trick structures. Round CAREERMOVES: none renamed - the career's trick set, THPS4's
@@ -1870,6 +1873,8 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
             translator = new scriptPort.Translator(sources, thug2, translatable, nodeNames, allNames, names, {
                 scopeGlobals: "thps4", // (round CAREERGLOBALS: a global of THUG2's name is THPS4's own copy)
                 proximInside: true, // (round PROXIMFIRE: THPS4's `if Inside` is the engine's Inside command - its ProximNodes are THUG2's)
+                // (round REACH-T4NODES2, D-151: THPS4's own particle textures by their own names - thps4_particle_textures.ts)
+                renames: textureRenames,
                 provided,
                 auditPart: "career",
                 // (round PUSHPED, D-108: THPS4's skater states - Ped_FallDownState's SkaterPushPed - are the career's
@@ -2319,6 +2324,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         const trickTranslator = new scriptPort.Translator([copy], thug2, () => true, [], [], names, {
             scopeGlobals: "thps4", // (round CAREERGLOBALS)
             proximInside: true, // (round PROXIMFIRE: THPS4's `if Inside` is the engine's Inside command - its ProximNodes are THUG2's)
+            renames: textureRenames, // (round REACH-T4NODES2, D-151)
             objects: new Map([[checksum("Skater"), [scriptPort.SKATER, true]]]),
             full: true,
             railTriggers: true, // (round T4GOALS: THPS4 rail nodes' TRIGGER_LAND_ON / _SKATE_ONTO / _SKATE_OFF - core RAIL_TRIGGER_ARRAYS)

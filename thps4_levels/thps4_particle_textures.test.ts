@@ -4,7 +4,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checksum } from "thug2-level-converter-core/level_port/qb.ts";
 import { Source } from "thug2-level-converter-core/level_port/script_port.ts";
-import { LOAD_SCRIPT, loadScript, startupTextures } from "./thps4_particle_textures.ts";
+import {
+    LOAD_SCRIPT,
+    loadScript,
+    nativePicture,
+    ownTextureRenames,
+    startupLoads,
+    startupTextures,
+} from "./thps4_particle_textures.ts";
 
 const name = (s: string): Buffer => {
     const b = Buffer.alloc(5);
@@ -64,10 +71,34 @@ test("startupTextures: nothing without THPS4's startup.qb", () => {
     assert.deepEqual(startupTextures([]), []);
 });
 
-test("loadScript: the level's load_level_particle_textures loads each from the overlay's THPS4 pictures", () => {
-    assert.equal(loadScript([]), "");
+test("loadScript: the level's load_level_particle_textures loads each from the level's folder under THPS4's own name", () => {
+    assert.equal(loadScript("lon", []), "");
     assert.equal(
-        loadScript(["water_spray"]),
-        `script ${LOAD_SCRIPT} {\n    LoadParticleTexture "thps4\\\\water_spray"\n}\n`,
+        loadScript("lon", ["water_spray"]),
+        `script ${LOAD_SCRIPT} {\n    LoadParticleTexture "../levels/lon/thps4_water_spray"\n}\n`,
     );
+});
+
+test("startupLoads: the paths under data\\images, as THPS4 gives them", () => {
+    assert.deepEqual(startupLoads([startup()]), ["bits\\wheel_01", "bits\\skidtrail", "bits\\water_spray"]);
+});
+
+test("ownTextureRenames: every start-up texture referenced by THPS4's own name (D-151)", () => {
+    assert.deepEqual(ownTextureRenames([startup()]), {
+        wheel_01: "thps4_wheel_01",
+        skidtrail: "thps4_skidtrail",
+        water_spray: "thps4_water_spray",
+    });
+});
+
+test("nativePicture: THPS4's power-of-two sizes as THUG2's sizes, version 8", () => {
+    const dat = Buffer.alloc(32);
+    dat.writeUInt32LE(6, 8);
+    dat.writeUInt32LE(5, 12);
+    dat.writeUInt32LE(7, 20);
+    const out = nativePicture(dat);
+    assert.equal(out.readUInt32LE(4), 8);
+    assert.equal(out.readUInt32LE(8), 64);
+    assert.equal(out.readUInt32LE(12), 32);
+    assert.equal(out.readUInt32LE(20), 0);
 });

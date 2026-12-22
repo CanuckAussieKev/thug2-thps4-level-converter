@@ -1509,12 +1509,18 @@ export function cmdConvert(args: Args): void {
             text += thps4Cameras.writeCameras(levelCameras, levelDir, name);
             if (levelCameras.length) report.push(`  cameras: ${levelCameras.length}`);
             // (round REACH-T4NODES: THPS4's start-up particle textures, which its particle systems draw with - London's
-            // fountains, Hollywood's hydrant spews: thps4_particle_textures.ts)
+            // fountains, Hollywood's hydrant spews; round REACH-T4NODES2, D-151: beside the level under THPS4's own
+            // names, thps4_<name> - thps4_particle_textures.ts)
             const unknown: string[] = [];
-            const particleTextures = thps4ParticleTextures.startupTextures(port.sources, unknown);
-            text += thps4ParticleTextures.loadScript(particleTextures);
+            thps4ParticleTextures.startupTextures(port.sources, unknown);
+            const particleTextures = thps4ParticleTextures.writeTextures(
+                port.sources,
+                installPath(resolveInstall(args.thps4, "thps4"), "data"),
+                levelDir,
+            );
+            text += thps4ParticleTextures.loadScript(name, particleTextures.written);
             report.push(
-                `  particle textures (THPS4's start-up): ${particleTextures.join(", ") || "none"}${unknown.length ? `; platform tests not answered: ${unknown.join(", ")}` : ""}`,
+                `  particle textures (THPS4's start-up, as thps4_<name>): ${particleTextures.written.join(", ") || "none"}${particleTextures.missing.length ? `; not in THPS4's images: ${particleTextures.missing.join(", ")}` : ""}${unknown.length ? `; platform tests not answered: ${unknown.join(", ")}` : ""}`,
             );
             // (round WINCAM: their script keys' scripts - brought, or not THPS4's level / goal scripts to bring)
             const keyed = thps4Cameras.cameraScripts(levelCameras);

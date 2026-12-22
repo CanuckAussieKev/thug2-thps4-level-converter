@@ -52,6 +52,7 @@ import type { Animal, Thps4Animals } from "./thps4_animals.ts";
 import * as thps4CareerModels from "./thps4_career_models.ts";
 import { fixGlyphs } from "./thps4_glyphs.ts";
 import * as thps4Jumps from "./thps4_jumps.ts";
+import * as thps4ParticleTextures from "./thps4_particle_textures.ts";
 import * as pedScripts from "./thps4_ped_scripts.ts";
 import { spawnOnObjects } from "./thps4_run_on_object.ts";
 import { startRunsWhereReset } from "./thps4_run_state.ts";
@@ -1307,6 +1308,8 @@ export function convert(
             {
                 scopeGlobals: "thps4", // (round CAREERGLOBALS: a global of THUG2's name is THPS4's own copy)
                 proximInside: true, // (round PROXIMFIRE: THPS4's `if Inside` is the engine's Inside command - its ProximNodes are THUG2's)
+                // (round REACH-T4NODES2, D-151: THPS4's own particle textures by their own names - thps4_particle_textures.ts)
+                renames: thps4ParticleTextures.ownTextureRenames(port.sources),
                 // (round FREEANIMS2, D-118: a model's scripts are written once, into its .qb, for free skate and the
                 // career - the states they send the skater to stay by name, as the career's skater layer has them)
                 sharedLabels: [MODEL_SCRIPTS],
