@@ -25,6 +25,7 @@
 //                          user's earlier request (the door open: port_changes PC-THPS4-1 / PC-THPS4-2)
 
 import * as fs from "node:fs";
+import { findArchive } from "thug2-level-converter-core/level_port/archive_files.ts";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { Name, type QbValue, Struct, Vector } from "thug2-level-converter-core/level_port/qb.ts";
@@ -172,7 +173,7 @@ const LIGHT_KEYS = new Set(["pos", "position", "angles", "name", "class", "brigh
 
 export function extractEdits(base: string, key: string, thugpro: string, thps4Dir: string): LevelEdits {
     const out = emptyEdits();
-    const scripts = findPath(thugpro, "data", "pre", `${key}_scripts.prx`);
+    const scripts = findArchive(thugpro, "data", "pre", `${key}_scripts.prx`);
     const data = scripts === null ? null : prx.find(scripts, `levels\\${key}\\${key}.qb`);
     if (data === null) throw new TypeError(`THUGPRO has no levels\\${key}\\${key}.qb`);
     const [tpArray, tpNames] = nodeArray(data, `${key}.qb`);
@@ -356,7 +357,7 @@ export function extractEdits(base: string, key: string, thugpro: string, thps4Di
 
     // collision: objects whose faces THUGPRO's has fewer of, exactly by the duplicates (same corners) of THPS4's
     const colFile = findPath(folder, `${base}col.dat`);
-    const tpCol = findPath(thugpro, "data", "pre", `${key}col.prx`);
+    const tpCol = findArchive(thugpro, "data", "pre", `${key}col.prx`);
     if (colFile !== null && tpCol !== null) {
         const theirs = new Map<number, thug2Col.ColObject>();
         try {

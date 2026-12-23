@@ -30,6 +30,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { findArchive } from "thug2-level-converter-core/level_port/archive_files.ts";
 import { FormatError } from "thug2-level-converter-core/level_port/binio.ts";
 import * as pedModels from "thug2-level-converter-core/level_port/ped_models.ts";
 import * as pedRigs from "thug2-level-converter-core/level_port/ped_rigs.ts";
@@ -298,7 +299,7 @@ export class Thps4Peds {
         const loose = findCaseless(this.options.thug2, "Data", "skeletons", `${SKELETON}.ske.xbx`);
         if (loose !== null) ours = fs.readFileSync(loose);
         else {
-            const pre = findCaseless(this.options.thug2, "Data", "pre", "skeletons.prx");
+            const pre = findArchive(this.options.thug2, "Data", "pre", "skeletons.prx");
             if (pre !== null) ours = prx.find(pre, `skeletons\\${SKELETON}.ske.xbx`);
         }
         if (ours === null) return `THUG2's Data\\skeletons\\${SKELETON}.ske.xbx not found`;

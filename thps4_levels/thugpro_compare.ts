@@ -20,6 +20,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
+import { findArchive } from "thug2-level-converter-core/level_port/archive_files.ts";
 import * as colCheck from "thug2-level-converter-core/level_port/col_check.ts";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
@@ -52,7 +53,7 @@ const DEFAULT_THUGPRO = path.join(process.env.LOCALAPPDATA ?? "", "THUG Pro");
 // THUGPRO's file names for a THPS4 level: its load script's name without Load_ (THUGPRO names its files after it).
 const thugproName = (base: string): string => loadName(base).toLowerCase();
 
-const prxFile = (folder: string, wanted: string): string | null => findPath(folder, "data", "pre", wanted);
+const prxFile = (folder: string, wanted: string): string | null => findArchive(folder, "data", "pre", wanted);
 
 function textOf(v: QbValue | undefined, names: ReadonlyMap<number, string>): string {
     return v instanceof Name ? (names.get(v.value) ?? hex8(v.value)) : "";

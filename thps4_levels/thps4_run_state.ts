@@ -394,11 +394,9 @@ export function main(argv: readonly string[] = process.argv.slice(2)): number {
     };
     walk(installPath(thps4Data, "scripts"));
     walk(installPath(thps4Data, "levels"));
-    // (THUG2's scripts: a game unpacked to loose files - tools/qbjs/unpack_game.ts - keeps its archives in
-    // thug2-decomp-backup)
-    const packed = path.join(thug2, "thug2-decomp-backup");
-    const thug2Data = fs.existsSync(installPath(thug2, "Data", "pre", "qb_scripts.prx")) ? thug2 : packed;
-    const resets = resetCommands(thps4Bodies, new scriptPort.Thug2(thug2Data).scripts);
+    // (THUG2's scripts, packed or unpacked: prx.entries reads a soft-deleted archive's files by its list - core
+    // archive_files)
+    const resets = resetCommands(thps4Bodies, new scriptPort.Thug2(thug2).scripts);
     const staging = path.join(v.staging ?? path.join(thug2, "thug2-decomp-thps4"), "levels");
     const rows: TimedGoalRow[] = [];
     const unreset: string[] = [];
@@ -406,9 +404,8 @@ export function main(argv: readonly string[] = process.argv.slice(2)): number {
     for (const level of fs.readdirSync(staging).sort()) {
         if (wanted.size && !wanted.has(level.toLowerCase())) continue;
         const files = [`${level}_career.qb`, `${level}.qb`]
-            .map((f) => [path.join(staging, level, f), path.join(packed, "thug2-decomp-thps4", "levels", level, f)])
-            .map((at) => at.find((f) => fs.existsSync(f)))
-            .filter((f) => f !== undefined);
+            .map((f) => path.join(staging, level, f))
+            .filter((f) => fs.existsSync(f));
         if (files.length === 0) continue;
         const sources = files.map((f) => new scriptPort.Source(fs.readFileSync(f), path.basename(f), true));
         const names = new Map<number, string>();

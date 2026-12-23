@@ -22,6 +22,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
+import { findArchive } from "thug2-level-converter-core/level_port/archive_files.ts";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { Name, type QbValue, Struct, Vector } from "thug2-level-converter-core/level_port/qb.ts";
@@ -154,7 +155,7 @@ export function inventory(base: string, thps4Dir: string, thugpro: string, thug2
         collision: {},
         thugpro_files: [],
     };
-    const scriptsPrx = findPath(thugpro, "data", "pre", `${key}_scripts.prx`);
+    const scriptsPrx = findArchive(thugpro, "data", "pre", `${key}_scripts.prx`);
     const folder = findPath(resolveInstall(thps4Dir, "thps4"), "data", "levels", base);
     if (scriptsPrx === null || folder === null) {
         out.error = scriptsPrx === null ? `THUGPRO has no ${key}_scripts.prx` : `no THPS4 ${base}`;
@@ -387,7 +388,7 @@ export function inventory(base: string, thps4Dir: string, thugpro: string, thug2
     // --- collision: THUGPRO's against ours (THPS4's, converted)
     const mine = levelName(base);
     const ourCol = path.join(thug2, STAGING, "levels", mine, `${mine}.col.xbx`);
-    const tpColPrx = findPath(thugpro, "data", "pre", `${key}col.prx`);
+    const tpColPrx = findArchive(thugpro, "data", "pre", `${key}col.prx`);
     if (fs.existsSync(ourCol) && tpColPrx) {
         try {
             const theirs = [...prx.entries(tpColPrx, (n) => n.toLowerCase().endsWith(".col.xbx"))].map(([n, d]) =>
@@ -450,7 +451,7 @@ export function applied(base: string, thugpro: string, thug2: string): Check[] |
     const [array] = nodeArray(fs.readFileSync(ourQb), ourQb);
     const checks = checkEdits(edits, array);
     const ourCol = path.join(thug2, STAGING, "levels", mine, `${mine}.col.xbx`);
-    const tpColPrx = findPath(thugpro, "data", "pre", `${loadName(base).toLowerCase()}col.prx`);
+    const tpColPrx = findArchive(thugpro, "data", "pre", `${loadName(base).toLowerCase()}col.prx`);
     if (edits.duplicates.length && fs.existsSync(ourCol) && tpColPrx) {
         const theirs = [...prx.entries(tpColPrx, (n) => n.toLowerCase().endsWith(".col.xbx"))].map(([n, d]) =>
             thug2Col.readCol(d, n),

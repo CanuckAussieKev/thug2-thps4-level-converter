@@ -16,7 +16,7 @@
 // outlived the level. In THPS4 every such call is the last thing its script does (the level is changed after it), so
 // nothing runs in a different order.
 
-import * as fs from "node:fs";
+import { archiveExists } from "thug2-level-converter-core/level_port/archive_files.ts";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import { checksum, tokens } from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
@@ -83,7 +83,7 @@ export function thug2LevelUnloaders(thug2Root: string): Set<number> {
     const known = memo.get(thug2Root);
     if (known !== undefined) return known;
     const archive = installPath(thug2Root, "Data", "pre", "qb_scripts.prx");
-    const files = fs.existsSync(archive)
+    const files = archiveExists(archive)
         ? [...prx.entries(archive, (n) => n.toLowerCase().endsWith(".qb"))].map(([, data]) => data)
         : [];
     const out = levelUnloaders(statementCalls(files));

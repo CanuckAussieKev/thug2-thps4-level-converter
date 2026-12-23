@@ -2034,7 +2034,7 @@ export function cmdConvert(args: Args): void {
         careerSource.careerFromSource(fileURLToPath(import.meta.url), args.argv, out, report);
     print(report.join("\n"));
     print(`wrote ${out} (${manifest.levels.length} levels)`);
-    print(staging.installHint(out));
+    for (const line of staging.finish(out)) print(line);
 }
 
 // Every staged level's .qb files (<out>\levels\<level>\*.qb), the levels and their files in name order.

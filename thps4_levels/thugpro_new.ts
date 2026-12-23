@@ -34,6 +34,7 @@
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { findArchive } from "thug2-level-converter-core/level_port/archive_files.ts";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { checksum, Name, type QbValue, Struct, Vector } from "thug2-level-converter-core/level_port/qb.ts";
@@ -307,7 +308,7 @@ export function loadFiles(
         const key = `${ref.prx}|${ref.entry}`.toLowerCase();
         let data = cache.get(key);
         if (data === undefined) {
-            const archive = findPath(thugpro, ...ref.prx.split("\\"));
+            const archive = findArchive(thugpro, ...ref.prx.split("\\"));
             const found = archive === null ? null : prx.find(archive, ref.entry);
             data = found ?? `${ref.prx} has no ${ref.entry}`;
             if (archive === null) data = `no ${ref.prx}`;
@@ -348,7 +349,7 @@ export const LEFT_OUT: Readonly<Record<string, Readonly<Record<string, string>>>
 const LEVEL_CHANGE = /^(\w+)_LEVEL_CHANGE_0([1-8])$/i;
 
 export function extractNew(base: string, key: string, thugpro: string, thps4Dir: string, section: Section): void {
-    const archive = findPath(thugpro, "data", "pre", `${key}_scripts.prx`);
+    const archive = findArchive(thugpro, "data", "pre", `${key}_scripts.prx`);
     if (archive === null) return;
     const rel = path.relative(thugpro, archive).replaceAll("/", "\\");
     const notTaken: string[] = [];
