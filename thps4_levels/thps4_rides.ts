@@ -31,6 +31,7 @@ import type * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { checksum, Name, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 import * as thps4ParticleTextures from "./thps4_particle_textures.ts";
+import { THPS4_PLATFORM } from "./thps4_platform.ts";
 
 export type Rewrite = (toks: scriptPort.Tok[]) => scriptPort.Tok[] | null;
 
@@ -131,6 +132,7 @@ export class Rides {
             const translate = (kept: readonly string[]): [scriptPort.Translator, Map<number, Buffer>] => {
                 const tr = new scriptPort.Translator([source], thug2, () => true, [], [], names, {
                     scopeGlobals: "thps4", // (round CAREERGLOBALS)
+                    platform: THPS4_PLATFORM, // (round PLATFORMTESTS: THPS4 PC's platform answers, D-157)
                     proximInside: true, // (round PROXIMFIRE: THPS4's `if Inside` is the engine's Inside command - its ProximNodes are THUG2's)
                     renames: this.textureRenames, // (round REACH-T4NODES2, D-151)
                     objects: new Map([[checksum("Skater"), [scriptPort.SKATER, true]]]),

@@ -45,6 +45,7 @@ import * as thps4ParticleTextures from "./thps4_particle_textures.ts";
 import * as thps4Pause from "./thps4_pause.ts";
 import * as pedScripts from "./thps4_ped_scripts.ts";
 import * as thps4Pictures from "./thps4_pictures.ts";
+import { THPS4_PLATFORM } from "./thps4_platform.ts";
 import * as thps4Points from "./thps4_points.ts";
 import * as thps4Prefixes from "./thps4_prefixes.ts";
 import * as thps4ProTricks from "./thps4_pro_tricks.ts";
@@ -1872,6 +1873,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         for (let round = 0; round < 20; round++) {
             translator = new scriptPort.Translator(sources, thug2, translatable, nodeNames, allNames, names, {
                 scopeGlobals: "thps4", // (round CAREERGLOBALS: a global of THUG2's name is THPS4's own copy)
+                platform: THPS4_PLATFORM, // (round PLATFORMTESTS: THPS4 PC's platform answers, D-157)
                 proximInside: true, // (round PROXIMFIRE: THPS4's `if Inside` is the engine's Inside command - its ProximNodes are THUG2's)
                 // (round REACH-T4NODES2, D-151: THPS4's own particle textures by their own names - thps4_particle_textures.ts)
                 renames: textureRenames,
@@ -2323,6 +2325,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
                 if (t.t === 0x16 && thug2.scripts.has(t.name()!)) called.add(t.name()!);
         const trickTranslator = new scriptPort.Translator([copy], thug2, () => true, [], [], names, {
             scopeGlobals: "thps4", // (round CAREERGLOBALS)
+            platform: THPS4_PLATFORM, // (round PLATFORMTESTS: THPS4 PC's platform answers, D-157)
             proximInside: true, // (round PROXIMFIRE: THPS4's `if Inside` is the engine's Inside command - its ProximNodes are THUG2's)
             renames: textureRenames, // (round REACH-T4NODES2, D-151)
             objects: new Map([[checksum("Skater"), [scriptPort.SKATER, true]]]),

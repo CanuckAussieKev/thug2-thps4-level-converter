@@ -13,6 +13,10 @@
     "node": ">=24"
   },
   "exports": {
+    "./thps4_levels/thps4_platform.ts": {
+      "types": "./thps4_levels/thps4_platform.ts",
+      "default": "./thps4_levels/thps4_platform.js"
+    },
     "./thps4_levels/thps4_animals.ts": {
       "types": "./thps4_levels/thps4_animals.ts",
       "default": "./thps4_levels/thps4_animals.js"

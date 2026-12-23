@@ -25,9 +25,11 @@ import {
     ownParticleTexture,
     ownParticleTextureRenames,
 } from "thug2-level-converter-core/level_port/particle_textures.ts";
+import { platformConstants } from "thug2-level-converter-core/level_port/platform_tests.ts";
 import { checksum } from "thug2-level-converter-core/level_port/qb.ts";
 import type * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 import { findCaseless } from "thug2-level-converter-core/lib/install.ts";
+import { THPS4_PLATFORM } from "./thps4_platform.ts";
 
 // The source game's id core's rule names its textures by.
 export const GAME = "thps4";
@@ -37,13 +39,8 @@ export const LOAD_SCRIPT = "load_level_particle_textures";
 
 const STARTUP = "startup.qb";
 const PERMANENT_ASSETS = "load_permanent_assets";
-// THPS4's PC answers to the platform tests its start-up asks (THPS4.exe: IsXBOX 0x00543FD0 returns 1; IsPS2 / IsNGC
-// compare the platform with others, false on PC).
-const PLATFORM: ReadonlyMap<number, boolean> = new Map([
-    [checksum("isXbox"), true],
-    [checksum("IsPS2"), false],
-    [checksum("IsNGC"), false],
-]);
+// THPS4's PC answers to the platform tests its start-up asks (round PLATFORMTESTS: THPS4's fact table, thps4_platform.ts)
+const PLATFORM: ReadonlyMap<number, boolean> = platformConstants(THPS4_PLATFORM);
 
 const NAME = 0x16;
 const STRING = 0x1b;
