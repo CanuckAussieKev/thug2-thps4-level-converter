@@ -1132,6 +1132,9 @@ export function cmdConvert(args: Args): void {
         // (rounds TETRIS, THPS4GOALS3: the free-skate translation's script contexts and the scripts it left a statement
         // out of, for the career's copies of them: thps4_career.ts droppedLevelScripts)
         let freeSkateContexts: ReadonlyMap<number, ReadonlySet<scriptPort.Context>> = new Map();
+        // (round TRIGGERONLY: the scripts free skate brought only for the TriggerScripts list - core keptOnly: nothing
+        // runs them, the career's world reads the level as if they weren't there and brings its own copy where it runs one)
+        let freeSkateKeptOnly: ReadonlySet<number> = new Set();
         let freeSkateDropped: ReadonlySet<number> = new Set();
         // (the Vehicles whose THPS4 model THUG2 can have: the level's and its career's - vehicle_models.ts)
         let vehiclePlan = new Map<number, string>();
@@ -1195,6 +1198,7 @@ export function cmdConvert(args: Args): void {
                     taken: peopleNames, // (round T4PEDS: THPS4's generic ped's renames - Port.pedScripts)
                     // (round WINCAM: the scripts the level's cameras' script keys start - thps4_cameras.ts scriptKeys)
                     engineRoots: thps4Cameras.cameraScripts(levelCameras),
+                    writtenElsewhere: new Set([...movingScripts.keys()].map((s) => qb.checksum(s))), // (round TRIGGERONLY)
                     animals, // (round C4ANIMALS)
                     // (rounds C4ANIMALS, C4RULES2: the animals' and the peds' animation commands, by the career's rule -
                     // thps4_career.ts animRewrites; the peds run their own scripts in free skate too)
@@ -1203,7 +1207,9 @@ export function cmdConvert(args: Args): void {
                 },
             );
             ({ converted, kills, scripts: brought, text: extraText, hasSetup } = result);
-            freeSkateContexts = result.translator.contexts;
+            // (round TRIGGERONLY: who runs the scripts - not the TriggerScripts list's scripts nothing runs, core runContexts)
+            freeSkateContexts = result.translator.runContexts();
+            freeSkateKeptOnly = new Set(result.translator.keptOnly);
             // (round FREEANIMS2: not the skater states free skate brought - skaterStates, D-108 / D-118: the career's
             // skater layer holds THPS4's by their own names)
             const skaterStates = result.translator.skaterStates;
@@ -1446,16 +1452,19 @@ export function cmdConvert(args: Args): void {
         const levelDir = staging.freshLevelFolder(out, name);
         fs.mkdirSync(levelDir, { recursive: true });
         const qbPath = path.join(levelDir, `${name}.qb`);
+        // (round TRIGGERONLY: what the nodes need is what the scripts that run do - not the TriggerScripts list's scripts
+        // nothing runs, freeSkateKeptOnly)
+        const ran = new Map([...brought].filter(([s]) => !freeSkateKeptOnly.has(s)));
         // (network games: path followers, peds and cars kept out - no path manager or ped animations there -, restarts for the players)
         // (PC-THPS4-11)
-        const [netText, marked] = portChange("net_game_nodes", base) ? nodes.netGameNodes(text, brought) : [text, 0];
+        const [netText, marked] = portChange("net_game_nodes", base) ? nodes.netGameNodes(text, ran) : [text, 0];
         text = netText;
         if (marked) report.push(`  ${marked} node(s) changed for network games`);
         // (objects whose scripts set their model's lights - Carnival's rides: Mdl_NoDynLighting - made with them, or
         // the first such command reads through the missing lights: nodes.useModelLights) (PC-THPS4-12)
         const thug2Scripts = port?.thug2.bodies ?? null;
         const [lightText, lit] = portChange("model_lights", base)
-            ? nodes.useModelLights(text, brought, thug2Scripts)
+            ? nodes.useModelLights(text, ran, thug2Scripts)
             : [text, 0];
         text = lightText;
         if (lit) report.push(`  ${lit} object(s) given model lights (UseModelLights: their scripts set them)`);
@@ -1464,7 +1473,7 @@ export function cmdConvert(args: Args): void {
         // (and a stream component where their scripts play streams - the trams' Car_Generic01: nodes.supportStreams)
         // (PC-THPS4-13)
         const [streamText, streams] = portChange("support_streams", base)
-            ? nodes.supportStreams(text, brought, thug2Scripts)
+            ? nodes.supportStreams(text, ran, thug2Scripts)
             : [text, 0];
         text = streamText;
         if (streams)
@@ -1590,12 +1599,14 @@ export function cmdConvert(args: Args): void {
                 vehicleModels, // (round C4COMBO: the goals' cars - College's Viper - made as the level's are)
                 // (round FLOATGOAL: their models' scripts - a Source of the career's own)
                 modelScripts: careerModelScripts,
-                levelScripts: new Set(levelDefined.scripts.keys()),
+                levelScripts: new Set([...levelDefined.scripts.keys()].filter((s) => !freeSkateKeptOnly.has(s))),
                 // (round T4MINI2: the level's scripts that are THUGPRO's - TP-73's goal scripts, written over ours or
                 // beside them; the career runs THPS4's of those names - thps4_career.ts careerProvided)
                 levelThugpro: new Set(goals?.scripts.keys() ?? []),
                 // (round NODROP: the objects the level's own scripts create - they run in the career's world too)
-                levelCreated: scriptPort.objectsCreated(brought.values()),
+                levelCreated: scriptPort.objectsCreated(
+                    [...brought].filter(([s]) => !freeSkateKeptOnly.has(s)).map(([, code]) => code),
+                ),
                 freeSkateContexts, // (round TETRIS)
                 freeSkateDropped, // (round THPS4GOALS3)
                 // (round WATERKILL: the kill zones' trigger scripts the level wrote - THPS4's own in the career)
@@ -1607,9 +1618,9 @@ export function cmdConvert(args: Args): void {
                 ),
                 // (round C4GOALS: the THPS4 scripts the level's scripts name that only the career brings)
                 levelNamed: new Set(
-                    [...levelDefined.scripts.values()].flatMap((body) =>
-                        body.flatMap((t) => (t.t === 0x16 ? [t.name()!] : [])),
-                    ),
+                    [...levelDefined.scripts]
+                        .filter(([s]) => !freeSkateKeptOnly.has(s)) // (round TRIGGERONLY)
+                        .flatMap(([, body]) => body.flatMap((t) => (t.t === 0x16 ? [t.name()!] : []))),
                 ),
                 struct,
                 level: name,
@@ -1694,7 +1705,7 @@ export function cmdConvert(args: Args): void {
                 // UseModelLights and Lon_GarageLighting read through the missing lights as the career loaded London.
                 // Their scripts as the career runs them: the career's own in place of the level's of the same name.)
                 let careerText = careerResult.text;
-                const careerScripts = new Map<number, Uint8Array>([...brought, ...careerResult.scripts]);
+                const careerScripts = new Map<number, Uint8Array>([...ran, ...careerResult.scripts]);
                 if (portChange("model_lights", base)) {
                     const [litText, careerLit] = nodes.useModelLights(careerText, careerScripts, thug2Scripts);
                     careerText = litText;

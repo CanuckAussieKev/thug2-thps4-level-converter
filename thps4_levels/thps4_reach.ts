@@ -1,7 +1,8 @@
 // NOT ORIGINAL - the reachability audit of the converted THPS4 levels (round REACH2; core level_port/reach.ts): each level
 // as THPS4 has it - its <level>.qb / <level>_scripts.qb and the game's script files, from its Levels.qb structure's names
 // (load_script, setup_script, startup_script, goals_script, temp_script, extranetanimsscript...), the nodes created at
-// start, the engine's (restarts, rails), the level's TriggerScripts list, with THPS4's prefix rule (a name's start) -
+// start, the engine's (restarts, rails) - the level's TriggerScripts list kept, not run: TRIGGER_SCRIPTS -, with THPS4's
+// prefix rule (a name's start) -
 // against the convert's output (free skate and career, THUG2's rule with the level's string prefixes). A finding is a
 // thing THPS4 reaches that the port doesn't; each is listed with its mechanism (the converter step or engine gap that
 // loses it), and the gate holds the counts to thps4_reach_allow.json.
@@ -94,11 +95,8 @@ export function auditInputs(
         const q = new qb.QbFile(main.data, main.label);
         const array = q.get("NodeArray");
         const struct = structs.get(folderName.toLowerCase());
-        // (the level's TriggerScripts list names every trigger script of the array - THPS4's engine keeps them -, used or
-        // not: its OLD_ ones too)
         const entries: Root[] = [
             ...(struct !== undefined ? structRoots(struct, "Levels.qb level structure") : []),
-            { key: qb.checksum("TriggerScripts"), why: "the level's TriggerScripts list" },
             ...thps4Minigames
                 .engineScripts("", { has: () => true })
                 .map((key) => ({ key, why: "THPS4's engine starts it" })),
@@ -112,15 +110,25 @@ export function auditInputs(
                 nodeArray: Array.isArray(array) ? array : [],
                 entries,
                 rule: startsWithRule,
+                keptLists: [TRIGGER_SCRIPTS],
                 thug2,
                 own: (label) => ownLabels.has(label),
             }),
-            ports: portSides({ staging, level, thug2, career: CAREER_ID, engine }),
+            ports: portSides({ staging, level, thug2, career: CAREER_ID, engine, keptLists: [TRIGGER_SCRIPTS] }),
             levelFile: (label) => ownLabels.has(label),
         });
     }
     return out;
 }
+
+// (round TRIGGERONLY) The level's TriggerScripts list (every TriggerScript its node array names, its OLD_ ones too):
+// THPS4's engine never reads it - THPS4.exe holds neither the name nor its checksum (0x40F3A3C4), in code or data
+// (THPS3's unloaded the scripts by it; THPS4 unloads a level's scripts with its file). A script only it names is THPS4's
+// leftover - brought all the same (the list too), its absence a finding.
+export const TRIGGER_SCRIPTS: Root = {
+    key: qb.checksum("TriggerScripts"),
+    why: "the level's TriggerScripts list (THPS4's engine never reads it)",
+};
 
 // The mechanism of a finding (the converter step that loses it), where the default's (by class / file) isn't one.
 export function mechanism(f: Finding): string | null {

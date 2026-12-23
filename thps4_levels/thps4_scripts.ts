@@ -1124,6 +1124,9 @@ export interface ConvertOptions {
     // (round WINCAM) the scripts THPS4's engine starts by name in the level, none of its scripts calling them - the
     // level's cameras' script keys (thps4_cameras.ts cameraScripts): brought as roots, with no object's commands
     engineRoots?: readonly number[];
+    // (round TRIGGERONLY) the scripts the level writes by other means - the cars' own (peds_cars, `moving`'s): the
+    // TriggerScripts list's scripts brought here leave them alone (core keptRoots)
+    writtenElsewhere?: ReadonlySet<number>;
 }
 
 type Rewrite = (toks: scriptPort.Tok[]) => scriptPort.Tok[] | null;
@@ -1272,6 +1275,9 @@ export function convert(
     );
     for (const [k, v] of animCommands ?? []) rewrites.set(k, v);
     const keptIn = [...KEPT_IN, ...(animCommands === undefined ? [] : ANIM_COMMANDS)];
+    // (round TRIGGERONLY: the last pass brings the TriggerScripts list's scripts too - after the objects nothing creates
+    // are found from what the nodes' and the level's own scripts reach, never from scripts THPS4 never runs)
+    let final = !options.neverCreated;
     for (let pass = 0; pass < 2; pass++) {
         const kept = madeKept.map((n) => {
             const name = nameOf(n);
@@ -1354,8 +1360,14 @@ export function convert(
         }
         for (const s of starts) roots.push([s, scriptPort.NONE]);
         for (const s of options.engineRoots ?? []) if (translator.canBring(s)) roots.push([s, scriptPort.NONE]);
-        out = translator.run(roots);
-        if (never.size || !options.neverCreated) break;
+        // (round TRIGGERONLY: every script of the level's TriggerScripts list, run or not - THPS4's engine never reads the
+        // list, the scripts no kept node runs are THPS4's leftovers, brought all the same with the list: core keptRoots)
+        const triggerContexts = new Map(made.triggers.map(([, script, context]) => [script, context] as const));
+        out = translator.run(
+            roots,
+            final ? translator.keptRoots(scriptPort.TRIGGER_SCRIPTS, triggerContexts, options.writtenElsewhere) : [],
+        );
+        if (final) break;
         const waypoints = new Set<number>();
         for (const n of madeKept) {
             const name = nameOf(n);
@@ -1394,7 +1406,7 @@ export function convert(
         // script named (PC-THPS4-6's second half, a guard for College's node array, which had come out null with every
         // made object in it - the objects nothing creates stay out): 127 waypoints of 7 levels THPS4 creates at the start -
         // the Junkyard's forklift path, College's ped skater's and elevator doors' nodes, the minigames' navigation nodes.
-        if (!never.size) break;
+        final = true;
     }
     const translator = tr!;
     made.counts.set(
