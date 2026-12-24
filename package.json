@@ -13,6 +13,10 @@
     "node": ">=24"
   },
   "exports": {
+    "./thps4_levels/thps4_pause.ts": {
+      "types": "./thps4_levels/thps4_pause.ts",
+      "default": "./thps4_levels/thps4_pause.js"
+    },
     "./thps4_levels/thps4_platform.ts": {
       "types": "./thps4_levels/thps4_platform.ts",
       "default": "./thps4_levels/thps4_platform.js"
