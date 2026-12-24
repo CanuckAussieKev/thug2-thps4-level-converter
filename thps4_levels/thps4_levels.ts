@@ -61,6 +61,7 @@ import * as thps4Career from "./thps4_career.ts";
 import { fixGlyphs } from "./thps4_glyphs.ts";
 import * as thps4Music from "./thps4_music.ts";
 import * as thps4ParticleTextures from "./thps4_particle_textures.ts";
+import * as thps4Pause from "./thps4_pause.ts";
 import * as thps4Peds from "./thps4_peds.ts";
 import * as thps4Prefixes from "./thps4_prefixes.ts";
 import * as thps4Rides from "./thps4_rides.ts";
@@ -1221,6 +1222,13 @@ export function cmdConvert(args: Args): void {
                 for (const [k, v] of s.names) modelScriptNames.set(k, v);
             for (const [k, v] of names) modelScriptNames.set(k, v);
             report.push(`  ${result.report}`);
+            // (round FSPAUSE: THPS4's own pause list in free skate - thps4_pause.ts levelPause, core level_pause.ts; the
+            // items the port has no system for named)
+            const pause = thps4Pause.levelPause(port.sources, base, (n) => qb.nameText(n, names));
+            if (pause !== null) {
+                extraText += thps4Pause.levelPauseNs(pause, (n) => qb.nameText(n, names));
+                if (pause.unmapped.length) report.push(`  pause items not made: ${pause.unmapped.join(", ")}`);
+            }
             // (the kept Vehicles' models in THUG2's files: <staging>\models\thps4\..., each once - the goals' trams,
             // cars and cranes the conversion left out bring none)
             const kept = new Set(
