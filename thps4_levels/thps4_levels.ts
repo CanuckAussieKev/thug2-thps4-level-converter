@@ -758,12 +758,16 @@ export function allPeopleNames(peds: Pick<thps4Peds.Thps4Peds, "ownNames">, leve
     return out;
 }
 
-export function levelStructs(thps4Dir: string): Map<string, Struct> {
-    // THPS4's Levels.qb: its level structures by their level= name.
-    const q = new qb.QbFile(
+// THPS4's Levels.qb.
+export function levelsQb(thps4Dir: string): qb.QbFile {
+    return new qb.QbFile(
         fs.readFileSync(installPath(resolveInstall(thps4Dir, "thps4"), "data", "scripts", "Levels.qb")),
         "Levels.qb",
     );
+}
+
+export function levelStructs(thps4Dir: string, q: qb.QbFile = levelsQb(thps4Dir)): Map<string, Struct> {
+    // THPS4's Levels.qb: its level structures by their level= name.
     const found = new Map<string, Struct>();
     for (const [, value] of q.globals) {
         if (value instanceof Struct) {
@@ -1005,7 +1009,8 @@ export function cmdConvert(args: Args): void {
     const out = args.out || path.join(args.thug2, STAGING);
     thps4Sounds.brought.reset(new Set()); // (round T3GLASS: the sounds this convert's scripts load)
     args.ns = requireNs(args.ns); // (--ns, NEVERSCRIPT, ... or `npx thug2-neverscript fetch` - lib/neverscript.ts)
-    const structs = levelStructs(args.thps4);
+    const levelsFile = levelsQb(args.thps4);
+    const structs = levelStructs(args.thps4, levelsFile);
     const thug2 = new pedsCars.Thug2Assets(args.thug2);
     const port = args.noScripts ? null : new thps4Scripts.Port(args.thps4, args.thug2);
     // (round GLOBALSFX2: the sounds THUG2 loads at start-up - a sound of THPS4's with such a name is loaded under its own)
@@ -1892,6 +1897,11 @@ export function cmdConvert(args: Args): void {
         if (hasSetup) entry.setup_script = thps4Scripts.setupName(name);
         if (hasGoals) entry.goals_script = goals?.goalsScript ?? `${name}_Goals`;
         if (netAnims !== null) entry.extranetanimsscript = netAnims; // (netAnimSets)
+        // (round T3INTRO3) THPS4's career level of the load: its load_level's `CareerStartLevel level=<level_number>` (in
+        // every mode - THPS4.exe 0x0051AAF0 -> 0x004DC760, the career module's +0x484), which its CareerLevelIs
+        // (0x0051AB20) answers by - the engine's state, set from the level structure (core ported_levels.ts)
+        const careerLevel = portedLevels.structureCareerLevel(struct, levelsFile);
+        if (careerLevel !== null) entry.source_career_level = careerLevel;
         manifest.levels.push(entry);
     });
     // (round T3CHEATS4) each level's lock in THPS4's own level select (thps4_career.ts levelSelectLocks)
