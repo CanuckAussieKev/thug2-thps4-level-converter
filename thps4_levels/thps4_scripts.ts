@@ -1241,15 +1241,8 @@ export function convert(
             skaterGotoRewrite(holdingStates(port.sources), restartScripts(array, names), () => tr?.translating ?? null),
         ],
     ]);
-    // geometry nodes the converted scene has no sector for (script_port's undrawn: Visible / Kill... of them crash)
-    const undrawn = new Set<number>();
-    for (const n of array) {
-        if (!(n instanceof Struct)) continue;
-        const name = nameOf(n);
-        if (name !== null && ["levelgeometry", "levelobject"].includes(nodes.classOf(n, names)) && !sectors.has(name)) {
-            undrawn.add(name);
-        }
-    }
+    // (round REACH6: geometry nodes without a scene sector need nothing here - the engine looks the sector up checked,
+    // so Visible / Invisible / Create / Kill / Shatter of one are kept as THPS4 wrote them)
     // Twice: the made objects not there at the start that no brought script creates (goals' peds, pick-ups, the
     // goals' level objects...) are left out the second time - THUG2's script heap didn't hold College's node
     // array with all of them (the array came out null: a crash loading).
@@ -1322,7 +1315,6 @@ export function convert(
                 // career - the states they send the skater to stay by name, as the career's skater layer has them)
                 sharedLabels: [MODEL_SCRIPTS],
                 provided,
-                undrawn,
                 leftOut: options.leftOut ?? [],
                 auditPart: "free skate",
                 objects,
