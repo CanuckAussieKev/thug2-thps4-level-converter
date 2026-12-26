@@ -107,8 +107,28 @@ export const PHYSICS_ENGINE: readonly string[] = [
     "anim_wait_keeps_other_waits", // (round PHYS25) the skater update checks its WaitAnim (+0x3217, 0x004C9402-0x004C947A) only while the script is blocked (wait type +0x3EC = 3, 0x00410BB0): a script no longer blocked has the flag cleared and is left alone; THUG2's 0x0047E030 lets the script go whatever it waits on
     "frame_end_feeler_plumb", // (round PHYS26) the end-of-frame ground feeler (0x004C7D00) from the position 0.001 along the up (0x00589844) and 8 above (0x00589850) to 4800 below (0x0058AFDC) - nearly plumb, so the 0.001 lift after a ground snap is straight up from where the snap left the skater; THUG2's 0x004F8420 starts it 0.01 along the up and ends it uber_frig_current_height x 12 below
     "friction_in_doubles", // (round PHYS27) THPS4 as played and recorded runs PartyMod's physics fixes ("Fixed broken skater friction when autokick was enabled"): its own functions replace the stance friction 0x004BB200 (called at 0x004C0131 - the exe's scales the velocity by its y over its length, the x87 value left on top at 0x004BB295 being y) and the rolling friction 0x004BB730 (0x004C0138) - THUG2's friction and rolling friction worked in SSE2 doubles, the length's square root as floats, w to 0
+    "exceptions_at_object_step", // (round TWINTH18) FlagException 0x004A9DE0 -> 0x004A9BF0 only marks the skater's exception record (+0x10); the exception step (vtable +0x50, 0x004A9B90) runs the marked ones at 0x004C9B2A in the skater update 0x004C8ED0, right after try_grind 0x004C6270 - in the order of the global `Exceptions` (0x004CCA45 -> 0x004AA080), exceptionOrder; THUG2's 0x00460470 jumps the script as the event arrives (alc K 2613: a wall bounce's FlailLeft ran its script inside the bounce)
     "turn_angle_acos_unclamped", // 0x00405730 (acos 0x00574AD0 = _CIacos, unclamped): the turn about an axis NaN when its unit vectors' dot product came out past 1 by rounding - the slope turn 0x004BA620 (0x004BA72D), the side collisions' turn along the wall 0x004BF940 (0x004BFD55, the SetExtraPush rate +0x3768) and the vert air turn 0x004B80E0 (0x004B85F1) then take the sign +1 (0x004BA749 / 0x004BFD65 / 0x004B860D) and the whole step (|angle| < step unordered: 0x004BA790 / 0x004BFDA3 / 0x004B8653)
 ];
+
+// (round TWINTH18) The skater's exception list: THPS4.exe makes the skater's exception records in the order of the global
+// `Exceptions` (tricks.qb; 0x004CCA45 -> 0x004AA080), and its exception step (0x004A9B90) runs the marked ones in that order -
+// the career's physics `exceptions`, the engine's exceptions_at_object_step order. Empty without it.
+export function exceptionOrder(files: readonly { data: Uint8Array; label: string }[]): string[] {
+    for (const file of files) {
+        const q = new qb.QbFile(file.data, file.label);
+        const list = q.globals.find(([k]) => k.value === checksum("Exceptions"))?.[1];
+        if (!Array.isArray(list)) continue;
+        return list.flatMap((v) => {
+            if (!(v instanceof Name)) return [];
+            const text = q.names.get(v.value);
+            if (text === undefined)
+                throw new FormatError(`${file.label}: Exceptions entry ${v.value.toString(16)} has no name`);
+            return [text];
+        });
+    }
+    return [];
+}
 
 // THPS4's stats screen's rows (gamemenu.qb stat_names: {name string description}, in its order).
 function statNames(files: readonly { data: Uint8Array; label: string }[]): CareerStats["names"] {

@@ -2014,10 +2014,15 @@ export function cmdConvert(args: Args): void {
         career.music = thps4Music.writeMusic(args.thps4, out, report);
         fs.mkdirSync(path.join(out, "careers"), { recursive: true });
         fs.writeFileSync(path.join(out, "careers", thps4Stats.PHYSICS_FILE), physics.data);
+        // (round TWINTH18: and its skater's exception list - exceptionOrder)
+        const exceptions = thps4Stats.exceptionOrder(
+            (careerFiles as ReturnType<typeof thps4Career.goalScriptFiles> | null) ?? [],
+        );
         career.physics = {
             qb: thps4Stats.PHYSICS_FILE,
             source: "THPS4 data\\scripts\\physics.qb",
             engine: thps4Stats.PHYSICS_ENGINE,
+            ...(exceptions.length ? { exceptions } : {}),
         };
         // (round CAREERMOVES) THPS4's scripts beside the career - the pipeline makes its trick set from them - and its
         // skaters' default key bindings, the career profile's (core skater_profile.ts)
