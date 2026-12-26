@@ -392,10 +392,13 @@ export class Thps4Peds {
         if (this.outProfiles.has(global)) return global;
         const entries: string[] = [];
         for (const part of this.parts.get(list) ?? []) {
-            const mesh = this.model(part.mesh);
-            if (mesh === null) return null;
+            // (a no_random part whose files THPS4's install hasn't - its ped_m_head Head_Rasta - is never drawn: kept in
+            // its place, its mesh THPS4's path, for the list's size and order)
+            const converted = this.model(part.mesh);
+            if (converted === null && part.random) return null;
+            const mesh = converted ?? part.mesh;
             const desc = Thps4Peds.ours(this.text(part.desc));
-            this.addPart(ours, desc, mesh);
+            if (converted !== null) this.addPart(ours, desc, converted);
             const levels = (key: string, names: Iterable<number>): string[] => {
                 const all = [...names];
                 return all.length ? [`    ${key}={${all.map((n) => this.text(n)).join(" ")}}`] : [];
