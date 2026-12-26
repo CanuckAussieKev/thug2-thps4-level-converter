@@ -510,6 +510,27 @@ export interface VehicleModel {
     boned: boolean;
 }
 
+// (round TWINTH19) THPS4's own suspension of a moving object (a Pedestrian, Vehicle, GameObject or LevelObject node):
+// `SourceSuspension = {Class SuspendDistance lod_dist1 NeverSuspend}` as THPS4's node had them (each only when it did), for
+// the THPS4 career's engine, which suspends the object's update by distance as THPS4.exe did (career_physics
+// suspend_as_source: a ped at DefaultMovingObjectSuspendDistance, a SuspendDistance of 0 at lod_dist1, other objects
+// never). The node's own SuspendDistance / lod_dist keys stay THUG2's (a net game's suspension and its drawing).
+export const SOURCE_SUSPENSION = "SourceSuspension";
+const SUSPENDED_CLASSES = new Set(["pedestrian", "vehicle", "gameobject", "levelobject"]);
+export function sourceSuspension(node: Struct, names: Map<number, string>): qb.Entry[] {
+    const cls = nodes.classOf(node, names);
+    if (!SUSPENDED_CLASSES.has(cls)) return [];
+    const entries: qb.Entry[] = [];
+    const source = node.get("Class");
+    if (source instanceof Name) entries.push([key(names, "Class"), source]);
+    for (const k of ["SuspendDistance", "lod_dist1"]) {
+        const value = node.get(k);
+        if (typeof value === "number") entries.push([key(names, k), value]);
+    }
+    if (node.hasFlag("NeverSuspend")) entries.push([null, key(names, "NeverSuspend")]);
+    return [[key(names, SOURCE_SUSPENSION), new Struct(entries)]];
+}
+
 export class Nodes {
     // The THPS4 node array's nodes made THUG2's (see the top); kept whole by nodes.convertNodes (asIs), placeholders
     // (Class=LeftOut) where left out, so the Links (indices) stay right.
@@ -601,7 +622,7 @@ export class Nodes {
     }
 
     private made(node: Struct, entries: qb.Entry[], context: scriptPort.Context | null, script = true): Struct {
-        const s = new Struct(entries);
+        const s = new Struct([...entries, ...sourceSuspension(node, this.names)]);
         this.ids.add(s);
         const name = node.get("Name");
         const trigger = node.get("TriggerScript");
