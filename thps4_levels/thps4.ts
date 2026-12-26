@@ -315,18 +315,24 @@ export function toThug2Material(m: Material): thug2Scene.Material {
 // poles, trash cans), triggers, occlusion planes and non-collidable faces; THUG2's own levels set it on such props
 // (21,034 of 460,190 faces). So it's inverted.
 export const FACE_CAMERA = 0x0080;
-// The face flags kept: wall ride, vert, non-collidable, decal, trigger, camera, shadow, no-shadow wall, invisible
-// (0x4 ... 0x1000 but 0x200 / 0x800). Left out although THUG2's own levels use them too: 0x01 / 0x02 / 0x200 / 0x800
-// (1,292 / 1,513 / 1,076 / 1,532 of THUG2's faces) - their THPS4 meanings aren't checked (THPS4 sets them on 15,806 /
-// 13,651 / 17,191 / 2,986 of its 488,023 faces). Above 0x1000: THPS4 sets 0x2000 on every face (487,923 of 488,023) -
-// THUG2's "not taggable", which would make all of a THPS4 level untaggable: dropped; 0x4000 (2,387) and 0x8000
-// (72,165) do nothing in THUG2 (below): dropped.
-// THUG2's own bits above 0x1000: 0x2000 is "not taggable" - the graffiti feelers
-// ignore 0x1000 | 0x2000 (SetIgnore(0x3000, 0) at 0x0051DF71 / 0x0051E74B); 0x4000 and 0x8000 (on 4,535 / 40,513 of
-// THUG2's own faces - the park editor's shells, most levels) have no reader in THUG2's code: no feeler's ignore masks
-// (SetIgnore's callers: 0x10, 0x810, 0x90, 0x3000, require 0x20 / 0x50) and no test of those bits in the face flags
-// anywhere in the exe (every test / and with 0x4000 / 0x8000 is of other fields: CCollObj +0x08, pads, piece flags).
-export const FACE_KEEP = 0x15fc;
+// The face flags kept: every bit but 0x2000 (round TWINTH16 - the port keeps the source's data; each bit checked against
+// THPS4.exe's readers):
+// - read by THPS4.exe as THUG2 reads them: 0x01 skatable / 0x02 not skatable / 0x04 wall / 0x08 vert (the feel
+//   0x004BCFD0: 0x004BD05E 8, 0x004BD076 1, 0x004BD07F 2, 0x004BD09B 4, else the Wall_Non_Skatable_Angle sine - THUG2's
+//   probe_touches_zone order), 0x10 not collidable (every probe's default ignore), 0x800 (the frame-end feeler 0x004C7D00
+//   ignores 0x810 at 0x004C8138, as THUG2's landing adjustment), 0x1000 (the rail step 0x004C4030 passes a 0x1000 face
+//   in the park editor, 0x004C55FE - THUG2's rails too); 0x80 read inverted (FACE_CAMERA, above);
+// - read by neither game: 0x200, 0x4000, 0x8000 (no probe mask, no flag test of them in THPS4.exe's collision users -
+//   the hit's flags 0x00506240's callers test 0x1 / 0x2 / 0x4 / 0x8 / 0x1000 - nor in THUG2's: SetIgnore's callers 0x10,
+//   0x810, 0x90, 0x3000, require 0x20 / 0x50), kept as the source's data. 0x20 / 0x40 / 0x100 / 0x400 kept as before.
+// - left out: 0x2000 - its meaning differs: THPS4 sets it on every face (487,923 of 488,023) and no THPS4 reader was
+//   found; THUG2's "not taggable" (the graffiti feelers ignore 0x1000 | 0x2000, SetIgnore(0x3000, 0) at 0x0051DF71 /
+//   0x0051E74B) would make all of a THPS4 level untaggable.
+// (Before round TWINTH16 only 0x15fc was kept: THPS4's skatable 0x2081 walls came out 0x0000 - the twin's sch K 5121.)
+// THPS4's own counts: 0x01 / 0x02 / 0x200 / 0x800 on 15,806 / 13,651 / 17,191 / 2,986, 0x4000 / 0x8000 on 2,387 /
+// 72,165 of its 488,023 faces; THUG2's own levels 0x01 / 0x02 / 0x200 / 0x800 on 1,292 / 1,513 / 1,076 / 1,532,
+// 0x4000 / 0x8000 on 4,535 / 40,513 (the park editor's shells, most levels) of 460,190.
+export const FACE_KEEP = 0xdfff;
 
 export function faceFlags(flags: number): number {
     return (flags ^ FACE_CAMERA) & FACE_KEEP;
