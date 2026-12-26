@@ -11,10 +11,14 @@
 //   them); a node's whole model becomes a ped_body part and a profile THPS4_<model> of it. THPS4's ped_board parts
 //   (skateboard, rifle, racket, balloon...) go in the accessories list. The profiles' body_shape globals (THPS4's
 //   scripts\scaling.qb: scales by THPS4's bone names - the skeleton's own) come along as THPS4_<name>.
-// - Random people (random_male_profile, randomized_desc_id): THUG2 picks random parts in its engine from every part
-//   that isn't no_random, so the port picks them: VARIANTS profiles per THPS4 profile and level
-//   (THPS4_random_male_profile_<level>_<n>), the parts of THPS4's random parts for the level (level_specific /
-//   exclude_from_levels), the node's variant from its name.
+// - Random people (random_male_profile, randomized_desc_id - round TWINTH20, replacing the port's own picks: six fixed
+//   variants per profile and level): drawn by the game from THPS4's own part lists, as THPS4 drew them. Each THPS4 list
+//   a random slot draws from is brought whole as THPS4_list_<list> (randomList: every entry in THPS4's order, its
+//   no_random / level_specific / exclude_from_levels - THPS4's load_<level> names are ours), and the profile's slot is
+//   `<THUG2 list>={randomized_desc_id from_list=THPS4_list_<list>}`: the engine draws the slot's part from that list at
+//   each ped's creation (ModelLook::resolve_random_parts), and PreselectRandomPedestrians part=<slot> preselects that
+//   list in a level whose peds draw from it (preload_cfuncs drawn_from). The list's parts are in THUG2's list too, by
+//   desc_id (no_random), for the model.
 // - Skeleton: THPS4's people, men and women, are skinned to its one human skeleton (skeletons\human.ske = Ped_F.ske:
 //   50 bones). THUG2 ships it as Data\skeletons\Ped_F.ske.xbx - the same 50 names, parents and mirror bones (checked at
 //   start: SKELETON), its rest pose THPS4's anims\Ped_F\default.ska frame 0 (within 0.04 degrees / 0.05 units) - and
@@ -51,7 +55,7 @@ import { findModelFile } from "./vehicle_models.ts";
 export const MODELS = "THPS4_Peds"; // models\THPS4_Peds\...
 export const ANIMS = "THPS4"; // anims\THPS4\...
 export const PREFIX = "THPS4_";
-export const VARIANTS = 6; // profiles made per random THPS4 profile and level
+export const LIST_PREFIX = "THPS4_list_"; // THPS4's part list brought whole (randomList)
 // THPS4's animation references (its allanims.qb SetReferenceChecksum) -> our rigs.
 export const MALE_REF = "animload_human";
 export const FEMALE_REF = "animload_Ped_F";
@@ -379,28 +383,46 @@ export class Thps4Peds {
 
     // --- profiles ---------------------------------------------------------------------------------------------------
 
-    // A random part as THPS4 picks them: not no_random, for the level (level_specific / exclude_from_levels: its load
-    // script).
-    private pick(list: string, seed: string, level: number): Part | null {
-        const all = (this.parts.get(list) ?? []).filter(
-            (p) => p.random && (p.only === null || p.only.has(level)) && !p.exclude.has(level),
-        );
-        return all.length ? all[checksum(seed) % all.length]! : null;
+    // (round TWINTH20) THPS4's part list `list` brought whole for the slots that draw from it: our global's name (its
+    // NeverScript global in outProfiles - every entry in THPS4's order, mesh converted, no_random / level_specific /
+    // exclude_from_levels as THPS4's - and its parts added to THUG2's list `ours` by desc_id), or null when a mesh
+    // can't be converted (the reason in failures).
+    private randomList(list: string, ours: string): string | null {
+        const global = LIST_PREFIX + list;
+        if (this.outProfiles.has(global)) return global;
+        const entries: string[] = [];
+        for (const part of this.parts.get(list) ?? []) {
+            const mesh = this.model(part.mesh);
+            if (mesh === null) return null;
+            const desc = Thps4Peds.ours(this.text(part.desc));
+            this.addPart(ours, desc, mesh);
+            const levels = (key: string, names: Iterable<number>): string[] => {
+                const all = [...names];
+                return all.length ? [`    ${key}={${all.map((n) => this.text(n)).join(" ")}}`] : [];
+            };
+            entries.push(
+                [
+                    "{",
+                    `    desc_id=${desc}`,
+                    `    mesh="${mesh}"`,
+                    ...(part.random ? [] : ["    no_random"]),
+                    ...(part.only === null ? [] : levels("level_specific", part.only)),
+                    ...levels("exclude_from_levels", part.exclude),
+                    "}",
+                ].join("\n"),
+            );
+        }
+        if (!entries.length) return null;
+        this.outProfiles.set(global, `${global} = [\n${entries.join("\n")}\n]`);
+        return global;
     }
 
     // A ped node's own person: its THPS4 profile (by checksum) or its whole Model, our profile and the rig - or null
     // when THPS4 hasn't it or a model can't be converted (the port gives the ped a THUG2 profile then). `female`: the
-    // node is THPS4's woman (SkeletonName=Ped_f / AnimName=animload_ped_f); `level`: the level's THPS4 code (Load_<lvl>
-    // picks its random parts).
-    resolve(
-        profileValue: number | null,
-        model: string | null,
-        nodeName: string,
-        female: boolean,
-        level: string,
-    ): OwnPed | null {
+    // node is THPS4's woman (SkeletonName=Ped_f / AnimName=animload_ped_f). (Round TWINTH20: a random profile is one
+    // profile in every level - the game draws its parts, by the level's own flags.)
+    resolve(profileValue: number | null, model: string | null, female: boolean): OwnPed | null {
         if (this.unusable !== null) return null;
-        const load = checksum(`load_${level}`);
         if (profileValue !== null && this.profiles.has(profileValue)) {
             const profile = this.profiles.get(profileValue)!;
             const profileText = this.text(profileValue);
@@ -408,12 +430,8 @@ export class Thps4Peds {
                 .filter(([k]) => k !== null)
                 .map(([k]) => (this.names.get(k!.value) ?? "").toLowerCase());
             const woman = female || keys.some((k) => k.startsWith("ped_f_"));
-            const random = profile.entries.some(
-                ([k, v]) => k !== null && v instanceof Struct && v.hasFlag("randomized_desc_id"),
-            );
-            const variant = random ? (checksum(nodeName) % VARIANTS) + 1 : 0;
-            const name = `${Thps4Peds.ours(profileText)}${variant ? `_${level.toLowerCase()}_${variant}` : ""}`;
-            const own = this.cached(`${name}|${woman}`, () => this.make(profileText, profile, name, woman, load));
+            const name = Thps4Peds.ours(profileText);
+            const own = this.cached(`${name}|${woman}`, () => this.make(profileText, profile, name, woman));
             // (round ANIMAUDIT: its animations are the node's, whatever its body)
             return own !== null && woman && !female ? { ...own, rig: pedRigs.THPS4_FEMALE_BODY } : own;
         }
@@ -445,9 +463,9 @@ export class Thps4Peds {
         this.outParts.get(list)!.set(desc, `{\n    desc_id=${desc}\n    mesh="${mesh}"\n    no_random\n}`);
     }
 
-    private make(profileText: string, profile: Struct, name: string, female: boolean, level: number): OwnPed | null {
+    private make(profileText: string, profile: Struct, name: string, female: boolean): OwnPed | null {
         const rest: string[] = []; // scale / body_shape
-        const parts: [string, Part][] = [];
+        const parts: [string, Part | null][] = []; // (null: a random slot)
         for (const [k, v] of profile.entries) {
             if (k === null) continue;
             const key = (this.names.get(k.value) ?? "").toLowerCase();
@@ -475,8 +493,8 @@ export class Thps4Peds {
                     return null;
                 }
             } else {
-                part = this.pick(key, `${name}/${key}`, level);
-                if (part === null) {
+                part = null;
+                if (!(this.parts.get(key) ?? []).some((p) => p.random)) {
                     this.failures.set(`${profileText}: ${key}`, "no random parts");
                     return null;
                 }
@@ -489,6 +507,12 @@ export class Thps4Peds {
             if (list === undefined) {
                 this.failures.set(`${profileText}: ${key}`, "a part list THUG2 hasn't");
                 return null;
+            }
+            if (part === null) {
+                const from = this.randomList(key, list);
+                if (from === null) return null;
+                lines.push(`    ${list}={randomized_desc_id from_list=${from}}`);
+                continue;
             }
             const mesh = this.model(part.mesh);
             if (mesh === null) return null;
@@ -628,7 +652,8 @@ const HUMAN_SOURCE = new Set(["human", "ped_f"].map(checksum));
 
 // THPS4's node (Class=Pedestrian on its human skeleton) as THPS4's own person: [the person, its Extra_Anims set made
 // (our name, NeverScript) or null] - or null when it isn't a person or its profile / model doesn't convert.
-function personOf(peds: Thps4Peds, source: Struct, level: string): [OwnPed, [string, string] | null] | null {
+// (`_level`: unused since round TWINTH20 - the game draws a random person's parts by the level's own flags)
+function personOf(peds: Thps4Peds, source: Struct, _level: string): [OwnPed, [string, string] | null] | null {
     const cls = source.get("Class");
     if (!(cls instanceof Name && cls.value === checksum("Pedestrian"))) return null;
     const skeleton = source.get("SkeletonName") ?? source.get("skeletonName");
@@ -638,13 +663,10 @@ function personOf(peds: Thps4Peds, source: Struct, level: string): [OwnPed, [str
         skeleton.value === checksum("ped_f") || (anims instanceof Name && anims.value === checksum("animload_ped_f"));
     const profile = source.get("profile");
     const model = source.get("model");
-    const nodeName = source.get("Name");
     const own = peds.resolve(
         profile instanceof Name ? profile.value : null,
         typeof model === "string" ? model : null,
-        nodeName instanceof Name ? peds.text(nodeName.value) : "",
         female,
-        level,
     );
     if (own === null) return null;
     const extra = source.get("Extra_Anims");

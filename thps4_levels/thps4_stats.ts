@@ -89,9 +89,7 @@ export const PHYSICS_ENGINE: readonly string[] = [
     "balance_cleared_at_reset", // 0x004CEA60: the skater's reset clears every balance
     "exception_ends_balance", // 0x004B5CF0: an exception the skater takes ends its balance trick, but SetExceptionThatPreservesBalanceTrick's
     "ground_turn_float_rate", // 0x004B7DA0: the ground turn's rate a float, the velocity turned by rate x frame unrounded
-    // (round TWINTH16: not "ground_snap_acos_unclamped" - the twin's sf2 K 3242 and sch K 28261 noted THPS4.exe's check
-    // 0x004BBD40 with the turn 1.00000012 taking acos 0x00574AD0 to 0 (tan 0 noted at 0x004BC348, the reach the
-    // Physics_Ground_Snap_Down minimum, off the ground at a 12-unit drop): THUG2's clamp to 1, not a NaN kept to the ground)
+    "ground_snap_acos_unclamped", // (round TWINTH20) 0x004BBD40 (kept to the ground): acos of the turn at 0x004BC32B calls the static CRT acos 0x00574AD0 unclamped - past 1 by rounding its domain path gives the indefinite (0x5BAF10; _matherr 0x005697E7 returns 0), the reach NaN and the skater kept to the ground. Ported as the vanilla exe has it: PartyMod's partymod.dll patches that call to its own clamp, whose fcom branches without fnstsw / sahf and so always gives 1 (reach the Physics_Ground_Snap_Down minimum) - a PartyMod bug, not THPS4's (as THUG1's precedent). TWINTH16's sf2 K 3242 / sch K 28261 notes were PartyMod's function, so the twin (THPS4 under PartyMod) can't check this path
     "spine_lean", // 0x004B8B90 (axis set by 0x004B93A0): a spine transfer leans at Physics_Spine_Lean_stat, no slerp
     "turns_before_grind", // 0x004C8ED0: a script's Rotate turns (0x004C5970) right after the state, before try_grind (0x004C6270)
     "turn_fixed_rate", // 0x004C5970: a Rotate turn steps (degrees / duration) x frame x pi / 180 each frame until its time is up - no last step cut
