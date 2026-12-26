@@ -92,10 +92,8 @@ back - they must come out byte-identical - and parses every THPS4 level file.
   THPS4's generic ped scripts - its sk4_Ped*.qb, Sk4_PedAnim.qb, ped.qb, brought under THPS4's names
   (`thps4_Ped_InitAI`...: `thps4_ped_scripts.ts`) -, standing, walking its path, jumping aside and waving as in THPS4. No
   THUG2 ped AI.
-- The pause menu in free skate (`thps4_pause.ts`, round FSPAUSE): THPS4's own list - gamemenu.qb's create_pause_menu evaluated
-  for free skate by thug2-level-converter-core's level_pause.ts (freeSkatePause) and written into the level's .qb as
-  `ported_level_pause_list`, which the content pipeline's pause menu builds in the new front end: Continue, Change level, Options, View Gaps, YOUR OPTIONS, the tools, Quit; Save Game, Instant Replay, Goto Restart, Debug Menu and Set / Goto Cust Restart are not made
-  (named in the convert report's `pause items not made`).
+- The pause menu in free skate is THUG2's own, unchanged (round FSMENUS, port decision D-189): the level writes no pause
+  list of its own. THPS4's career keeps its career items (`thps4_pause.ts` pauseItemsScript).
 - Level structure: THPS4's name, sky and lighting (from its Levels.qb); no music, no goals.
 - The career (`thps4_career.ts`, unless `--no-career`): each level's `<level>_career.qb`, loaded only in THUG2's ported
   career - THPS4's goals, the nodes they use, and THPS4's camera animations of the level (`thps4_cameras.ts`: the goals'
