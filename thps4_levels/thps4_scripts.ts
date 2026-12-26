@@ -36,6 +36,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { rewriteBouncyObjects } from "thug2-level-converter-core/level_port/bouncy_object.ts";
 import { recordDrops } from "thug2-level-converter-core/level_port/drop_audit.ts";
+import * as menuScreens from "thug2-level-converter-core/level_port/menu_screens.ts";
 import * as nodes from "thug2-level-converter-core/level_port/nodes.ts";
 import * as pathSpawns from "thug2-level-converter-core/level_port/path_spawns.ts";
 import * as pedsCars from "thug2-level-converter-core/level_port/peds_cars.ts";
@@ -1310,7 +1311,15 @@ export function convert(
                 platform: THPS4_PLATFORM, // (round PLATFORMTESTS: THPS4 PC's platform answers, D-157)
                 proximInside: true, // (round PROXIMFIRE: THPS4's `if Inside` is the engine's Inside command - its ProximNodes are THUG2's)
                 // (round REACH-T4NODES2, D-151: THPS4's own particle textures by their own names - thps4_particle_textures.ts)
-                renames: thps4ParticleTextures.ownTextureRenames(port.sources),
+                // (round FSMENUS2, D-189: and the level's calls of a helper of THUG2's pause menu THPS4 defines - a panel,
+                // a speech box's close... (core menu_screens.ts: no screen) - THPS4's, under its own name thps4_src_<name>,
+                // which the content pipeline's level layer brings; THUG2's pause menu keeps THUG2's)
+                renames: menuScreens.addedRenames(
+                    thps4ParticleTextures.ownTextureRenames(port.sources),
+                    menuScreens.ownHelperRenames("thps4", menuScreens.thug2MenuDefinitions(port.thug2.root), (n) =>
+                        port.sources.some((s) => s.scripts.has(n)),
+                    ),
+                ),
                 // (round FREEANIMS2, D-118: a model's scripts are written once, into its .qb, for free skate and the
                 // career - the states they send the skater to stay by name, as the career's skater layer has them)
                 sharedLabels: [MODEL_SCRIPTS],
