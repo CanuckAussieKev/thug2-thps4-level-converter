@@ -144,12 +144,14 @@ test("collisionFlags: the camera bit inverted in every level, the skate shop too
     // Read by hand: THPS4's Data\levels\SkateShop\SkateShopcol.dat (version 8), object 24 (checksum 0x040e1106),
     // face 0 - bytes `81 a0`: flags 0xA081 (THPS4's camera collides with it: 0x80). THUG2's camera passes 0x80 faces,
     // so the port clears it: 0xA081 ^ 0x80 less 0x2000 = 0x8001 with THUGPRO's collision layout (TP-61 keeps
-    // 0x8000), 0 without (thps4.ts FACE_KEEP). Before round FIX the skate shop kept 0x8081 (TP-61 camera_as_is).
+    // 0x8000), and without it too since round TWINTH16 (thps4.ts FACE_KEEP). Before round FIX the skate shop kept 0x8081 (TP-61 camera_as_is).
     setCompat("thugpro");
     assert.equal(collisionFlags(0xa081), 0x8001);
     assert.equal(collisionFlags(0xa001), 0x8081); // a prop: the camera passes through it in THUG2 as in THPS4
     setCompat("none");
-    assert.equal(collisionFlags(0xa081), 0x0000); // (THPS4 0x1 left out without the profile: thps4.ts FACE_KEEP)
+    assert.equal(collisionFlags(0xa081), 0x8001); // (every bit but 0x2000 without the profile too: thps4.ts FACE_KEEP)
+    assert.equal(collisionFlags(0x2081), 0x0001); // (THPS4's skatable wall, Prox_W2_Floor05: round TWINTH16)
+    assert.equal(collisionFlags(0x2a02), 0x0a82); // (not skatable, 0x200, 0x800 kept; the camera bit inverted)
     setCompat("thugpro");
 });
 
