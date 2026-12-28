@@ -1450,7 +1450,7 @@ export function cmdConvert(args: Args): void {
             report.push(`  links to waypoints the peds and cars made again moved onto the copy: ${redirected}`);
         const asPos = positionAsPos([...converted, ...moving], names, base); // (TP-62)
         if (asPos) report.push(`  TP-62: ${asPos} nodes' Position written as Pos`);
-        let text = nodes.nodeArrayNs(`${name}_NodeArray`, [...converted, ...moving], names, kills);
+        let text = nodes.nodeArrayNs(`${name}_NodeArray`, [...converted, ...moving], names, kills, brought.values());
         text += pedsCars.scriptsNs(movingScripts) + extraText + netScripts + animsText + netAnimsText;
         // (TrickObject / Cluster stay on every node, also on skinned sectors convertScene leaves out - as THPS4 and
         // THUGPRO have them; the graffiti code tolerates a missing sector: PC-THPS4-7 retired, round TPPASS2-GEO)
