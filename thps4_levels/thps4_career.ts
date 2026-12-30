@@ -1388,8 +1388,6 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     made.raceWaypoints = thps4Races.raceWaypointIds(sources); // (round C4RACE)
     const candidates = new Map<number, Struct>(); // name -> made node
     const sourceIndex = new Map<number, number>(); // name -> index in THPS4's array
-    // (round C4RULES: and the files defining a script the level's nodes name - thps4_scripts.nodeScriptFiles)
-    const nodeFiles = thps4Scripts.nodeScriptFiles(sources, array);
     // (round C4RULES2: a ped runs his own trigger script; round T4PEDS: one handing him to THPS4's generic ped runs the
     // level's copy - ownScriptPeds)
     const ambient = ownScriptPeds(input.converted, array, names, pedScripts.genericAiScripts(sources, map));
@@ -1419,14 +1417,10 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     }
     for (const [k, v] of made.objects) if (candidates.has(k)) objects.set(k, v);
     objects.set(checksum("Skater"), [scriptPort.SKATER, true]);
-    const translatable = (label: string): boolean =>
-        label === "level" ||
-        label === vehicleModels.MODEL_SCRIPTS ||
-        CAREER_FILE.test(label) ||
-        thps4Scripts.SOURCES.includes(label) ||
-        thps4Scripts.SHARED_FILES.includes(label) ||
-        nodeFiles.has(label) ||
-        pedFiles.has(label); // (round T4PEDS: THPS4's generic ped's files, renamed - thps4_ped_scripts.ts)
+    // (round PORTGAP: the career brings from every THPS4 script file but the skater's - core gameScriptFile; before, the
+    // level's, the vehicles' model scripts, the goal files - CAREER_FILE -, the designers' and shared helper files, the
+    // files defining a script the level's nodes name and the generic ped's files)
+    const translatable = scriptPort.gameScriptFile;
     const nodeNames = new Set([...levelNames, ...candidates.keys()]);
     // the goal wrappers (a goal file's script calling GoalManager_CreateGoalName goal_type=... and GoalManager_AddGoal:
     // thps4_AddGoal_*, and - round T4MINI - thps4_AddMinigame_* / thps4_AddBettingGuy) and their goal types; the

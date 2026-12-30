@@ -61,8 +61,11 @@ import { startRunsWhereReset } from "./thps4_run_state.ts";
 import * as thps4Sounds from "./thps4_sounds.ts";
 import { MODEL_SCRIPTS, type ModelScripts, VehicleModels } from "./vehicle_models.ts";
 
-// THPS4's script files whose scripts may be brought along (the level's own files: "level"; the designers' shared
-// files). Goals, menus, peds' and the skater's scripts are THPS4's game, not the level's.
+// THPS4's level designers' shared script files: with the level's own ("level"), the level scripts the pro challenges'
+// trick checker reads (thps4_career.ts proLevelBodies - Kona's is CPF_Scripts.qb's). (Round PORTGAP: what a level's
+// scripts bring is no longer chosen by file - every file but the skater's, core gameScriptFile; before, these, the shared
+// helper files skutils.qb / proset.qb, the files defining a script the level's nodes name, the vehicles' model scripts
+// and the generic ped's files. Goals, menus, peds' and the skater's scripts were THPS4's game, not the level's.)
 export const SOURCES = [
     "ajc_scripts.qb",
     "alf_scripts.qb",
@@ -73,32 +76,6 @@ export const SOURCES = [
     "js_scripts.qb",
     "sk4_scripts.qb",
 ];
-// (round GOALSWEEP) THPS4's shared helper files its level scripts call into: skutils.qb (the arrow over a person,
-// attach_arrow_to_object) and proset.qb (the switching of a level's optional parts, toggle_geo_nomenu - how the
-// Junkyard's medium combo and gap goals clear the competition's ramps away). What THUG2 has a script of is THUG2's.
-export const SHARED_FILES: readonly string[] = ["skutils.qb", "proset.qb"];
-// (round C4RULES) The node keys naming a script THPS4 runs on the node's object or on what arrives at it.
-export const NODE_SCRIPT_KEYS: readonly string[] = [
-    "TriggerScript",
-    "SpawnObjScript",
-    "CollideScript",
-    "SwitchObjScript",
-];
-// Besides SOURCES, the THPS4 script files that define a script the level's own nodes name (NODE_SCRIPT_KEYS): the
-// level's data hands that script to its objects, wherever THPS4 keeps it - the skate shop's pro path's waypoints spawn
-// Skateshop_PedProRotateUp, which is in sK4_PedSkaterAI.qb (the peds' files are otherwise THPS4's game, not the
-// level's), and it was taken off for lack of a script.
-export function nodeScriptFiles(sources: readonly scriptPort.Source[], array: readonly qb.QbValue[]): Set<string> {
-    const keys = new Set(NODE_SCRIPT_KEYS.map(checksum));
-    const named = new Set<number>();
-    for (const n of array) {
-        if (!(n instanceof Struct)) continue;
-        for (const [k, v] of n.entries) if (k !== null && keys.has(k.value) && v instanceof Name) named.add(v.value);
-    }
-    const out = new Set<string>();
-    for (const s of sources) for (const name of s.scripts.keys()) if (named.has(name)) out.add(s.label);
-    return out;
-}
 // THPS4's commands left out although THUG2 has them (besides script_port.LEFT_OUT) - goals, the skater's career,
 // cameras, THPS4's panels: a port change (PC-THPS4-8), its list in thug2-thugpro-compat/thugpro/thps4_levels.json port_changes, given
 // to convert() as options.leftOut by thps4_levels.ts.
@@ -1244,14 +1221,6 @@ export function convert(
     startRunsWhereReset(sources, port.thug2.scripts);
     for (const n of ["RunStarted", "Skater"]) names.set(checksum(n), n);
     for (const n of ["GameModeEquals", IS_PORTED_CAREER]) names.set(checksum(n), n); // (isCareerMode's)
-    const allowed = new Set([
-        ...SOURCES,
-        ...SHARED_FILES,
-        "level",
-        MODEL_SCRIPTS,
-        ...nodeScriptFiles(port.sources, array),
-        ...peds.files, // (round T4PEDS)
-    ]);
     const allNames = new Set<number>();
     for (const n of array) if (n instanceof Struct && nameOf(n) !== null) allNames.add(nameOf(n)!);
     const rewrites = new Map([
@@ -1284,7 +1253,7 @@ export function convert(
     const animCommands = options.animCommands?.(
         () => tr?.translating ?? null,
         made.triggers.map(([node, script]) => [node, script] as const),
-        sources.filter((s) => allowed.has(s.label)),
+        sources.filter((s) => scriptPort.gameScriptFile(s.label)),
         animLeftOut,
         () => tr?.onTarget ?? null,
     );
@@ -1323,7 +1292,7 @@ export function convert(
         const translator = new DropRecordingTranslator(
             sources,
             port.thug2,
-            (label) => allowed.has(label),
+            scriptPort.gameScriptFile, // (round PORTGAP: every THPS4 script file but the skater's - SOURCES)
             nodeNames,
             allNames,
             names,
