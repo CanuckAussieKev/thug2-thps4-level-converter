@@ -546,6 +546,8 @@ export class Nodes {
     skinned: ((node: Struct) => Omit<Animal, "set"> | null) | null = null;
     // (round CAREERSHOP3) whether THPS4 creates the node at the start or names it anywhere (namedByThps4)
     thps4Named: (node: Struct) => boolean = (node) => node.hasFlag("CreatedAtStart");
+    // (round PORTGAP 4) whether a script of THPS4's creates the node by its name or a prefix of it (createdByName)
+    thps4Creates: (name: number, text: string) => boolean = () => false;
     readonly counts = new Map<string, number>();
     private index: Map<qb.QbValue, number> | null = null;
 
@@ -798,9 +800,19 @@ export class Nodes {
                 // (round CAREERSHOP3: with a trigger script or without - THPS4 creates it at the start either way: College's
                 // TRG_MG_Sch_GarbageDay, the garbage-day minigame's holder of the SkaterLanded exception CPF_Scripts.qb sets,
                 // was left out as a goal object)
-                const atStart = node.hasFlag("CreatedAtStart") && !CASH_ICONS.test(qb.nameText(name.value, n));
-                if (!atStart) return this.leftOut("goal objects");
-                this.count("script objects (other types, created at the start)");
+                // (round PORTGAP 4: and one a THPS4 script creates by its name - thps4Creates -, made as THPS4 makes it,
+                // not there until that script creates it: College's basketball minigame's TRG_MG_BB_AnimControl, which
+                // Basketball2 creates and then waits on its flag - left out, the wait never ended. Not the cash icons,
+                // as above. What no script creates is left out again after the scripts are translated - "not created")
+                const cash = CASH_ICONS.test(qb.nameText(name.value, n));
+                const atStart = node.hasFlag("CreatedAtStart") && !cash;
+                const created = !cash && !atStart && this.thps4Creates(name.value, n.get(name.value) ?? "");
+                if (!atStart && !created) return this.leftOut("goal objects");
+                this.count(
+                    atStart
+                        ? "script objects (other types, created at the start)"
+                        : "script objects (other types, created by a THPS4 script)",
+                );
             } else this.count("script objects");
             // (round CAREERSHOP: the object draws THPS4's own model wherever THPS4's install has its file - a Ghost draws
             // its model in THPS4: the skate shop's decks TRG_Deck_01..10, TRG_Deck_Main that boardshop.qb hides and
@@ -1190,6 +1202,8 @@ export function convert(
     for (const s of [...levelSources, ...[...(options.modelScripts?.values() ?? [])].map((m) => m.source)])
         pedScripts.renamedSource(s, peds.renames);
     made.thps4Named = namedByThps4([...port.sources, ...levelSources], array, names); // (round CAREERSHOP3)
+    const creates = createdByName([...port.sources, ...levelSources]);
+    made.thps4Creates = (name, text) => isGameCreated(creates, name, text); // (round PORTGAP 4)
     useAnimals(made, options.animals);
     // (round CAREERSHOP) the objects' own THPS4 models, as the career's (thps4_career.ts sets its own)
     const ownModels = new thps4CareerModels.OwnModels(port.vehicles);
@@ -1298,6 +1312,7 @@ export function convert(
             names,
             {
                 scopeGlobals: "thps4", // (round CAREERGLOBALS: a global of THUG2's name is THPS4's own copy)
+                levelLabels: ["level"], // (round PORTGAP 4: THPS4's state once for every level - core levelLabels)
                 platform: THPS4_PLATFORM, // (round PLATFORMTESTS: THPS4 PC's platform answers, D-157)
                 proximInside: true, // (round PROXIMFIRE: THPS4's `if Inside` is the engine's Inside command - its ProximNodes are THUG2's)
                 // (round REACH-T4NODES2, D-151: THPS4's own particle textures by their own names - thps4_particle_textures.ts)
@@ -1456,6 +1471,7 @@ export function convert(
         }
     }
     const run = [...new Set(starts)].filter((s) => out.has(s));
+    translator.scopeNodes([...converted, ...moving]); // (round PORTGAP 4: the nodes name THPS4's globals by their declared names)
     let text = translator.globalsNs();
     if (run.length) {
         text += `script ${setupName(level)} {\n${run.map((s) => `    SpawnScript ${qb.nameText(s, names)} \n`).join("")}}\n`;

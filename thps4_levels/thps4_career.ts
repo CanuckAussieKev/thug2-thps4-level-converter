@@ -1867,6 +1867,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         for (let round = 0; round < 20; round++) {
             translator = new scriptPort.Translator(sources, thug2, translatable, nodeNames, allNames, names, {
                 scopeGlobals: "thps4", // (round CAREERGLOBALS: a global of THUG2's name is THPS4's own copy)
+                levelLabels: ["level"], // (round PORTGAP 4: THPS4's state once for every level - core levelLabels)
                 platform: THPS4_PLATFORM, // (round PLATFORMTESTS: THPS4 PC's platform answers, D-157)
                 proximInside: true, // (round PROXIMFIRE: THPS4's `if Inside` is the engine's Inside command - its ProximNodes are THUG2's)
                 // (round REACH-T4NODES2, D-151: THPS4's own particle textures by their own names - thps4_particle_textures.ts)

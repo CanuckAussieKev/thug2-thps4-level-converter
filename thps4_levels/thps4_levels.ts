@@ -1912,6 +1912,8 @@ export function cmdConvert(args: Args): void {
             if (lock !== undefined) e.source_lock = lock;
         }
     }
+    // (round PORTGAP 4: the game's state its levels' scripts read and change, once for them all - core takeStateGlobals)
+    portedLevels.addStateGlobals(manifest, scriptPort.takeStateGlobals());
     portedLevels.writeManifest(path.join(out, portedLevels.MANIFEST), manifest);
     // (THPS4's people the levels use: models\THPS4_Peds, anims\THPS4, peds.json - thps4_peds.ts)
     if (peds !== null && peds.unusable === null) {
