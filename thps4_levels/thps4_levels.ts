@@ -3,7 +3,7 @@
 //
 //   node thps4_levels/thps4_levels.ts selfcheck [--thug2 C:\Games\THUG2] [--thps4 C:\Games\THPS4]
 //   node thps4_levels/thps4_levels.ts convert [levels...] [--thug2 ...] [--thps4 ...] [--out <folder>]
-//        [--compat thugpro|none] [--no-thugpro-new] [--no-port-changes]
+//        [--compat thugpro|free-skate|identity|none] [--no-thugpro-new] [--no-port-changes]
 //   then: node tools/pipeline/menu_level/make_menu_level.ts   (installs them into the data overlay, with level select signs)
 //
 // convert writes <thug2>\thug2-decomp-thps4\ (not read by the game): levels\thps4_<lvl>\thps4_<lvl>.scn.xbx /
@@ -24,6 +24,7 @@ import * as common from "thug2-level-converter-core/level_port/common.ts";
 import { setDropScope } from "thug2-level-converter-core/level_port/drop_audit.ts";
 import * as geometry from "thug2-level-converter-core/level_port/geometry.ts";
 import * as localCollision from "thug2-level-converter-core/level_port/local_collision.ts";
+import * as modeLayers from "thug2-level-converter-core/level_port/mode_layers.ts";
 import * as nodes from "thug2-level-converter-core/level_port/nodes.ts";
 import * as overlayBias from "thug2-level-converter-core/level_port/overlay_bias.ts";
 import * as pathSpawns from "thug2-level-converter-core/level_port/path_spawns.ts";
@@ -142,6 +143,7 @@ export const COMPAT = {
     loadNames: new Map<string, string>(),
     netNodes: new Map<string, NetNodes>(),
     edits: new Map<thugproEdits.SectionName, Map<string, unknown>>(),
+    restartsOnly: false, // (profile "free-skate" - round NETSCOPE: of the node edits the restarts')
     doorWalls: false,
     thugproNew: [] as thugproNew.NewEntry[],
     newFiles: {} as Record<string, thugproNew.FileRef>,
@@ -209,6 +211,7 @@ function writeStreams(
 // The compatibility profile's THPS4 data (thug2-thugpro-compat/profile.ts): "thugpro" (the default) or "none".
 export function setCompat(name: string, withNew = true): void {
     const profile = compat.load(name);
+    COMPAT.restartsOnly = compat.restartsOnly(profile);
     // (THUGPRO's own content - thugpro_new, thugpro_new.ts: none with --compat none or --no-thugpro-new)
     COMPAT.thugproNew = withNew ? (compat.thugproNew(profile, "thps4_levels") as unknown as thugproNew.NewEntry[]) : [];
     const section = profile.file("thps4_levels").thugpro_new as
@@ -544,7 +547,10 @@ export function markNetRigs(
 // The profile's THUGPRO edits of a level (empty with --compat none).
 // TP-76's setup state joins TP-24's flags (a node in both: both edits).
 export function editsOf(base: string): thugproEdits.LevelEdits {
-    const edits = thugproEdits.levelEdits(COMPAT.edits, base);
+    const edits: thugproEdits.LevelEdits = {
+        ...thugproEdits.levelEdits(COMPAT.edits, base),
+        restartsOnly: COMPAT.restartsOnly,
+    };
     const setup = COMPAT.setupState.get(base.toLowerCase());
     if (!setup) return edits;
     const flags: Record<string, thugproEdits.FlagEdit> = { ...edits.flags };
@@ -657,7 +663,9 @@ export function addNetNodes(
             ]),
         );
     });
-    net.crowns.forEach((c, i) => {
+    // (a crown is King of the Hill's, in network games: free skate gets the restarts only)
+    const crowns = COMPAT.restartsOnly ? [] : net.crowns;
+    crowns.forEach((c, i) => {
         converted.push(
             new Struct([
                 [key("Position"), position(c.pos)],
@@ -671,7 +679,7 @@ export function addNetNodes(
     });
     report.push(
         `  ${base}: TP-21 - ${net.multiplayer.length} restart(s) made multiplayer, ${net.restarts.length} spawn(s) and ` +
-            `${net.crowns.length} crown(s) added`,
+            `${crowns.length} crown(s) added`,
     );
     return `script ${dropInName(level)} {\n    MakeSkaterGoto DropIn \n}\n`;
 }
@@ -991,7 +999,10 @@ interface Args {
     // (port decision D-144: the career plays the levels as THPS4 had them - careerSource.careerFromSource; the
     // converter's arguments for the second conversion, and whether to make it)
     argv: readonly string[];
+    compat: string; // (the profile's name)
     careerSource: boolean;
+    // (--one-view: the profile's conversion alone, no network variants - what core level_port/mode_layers.ts compares)
+    oneView: boolean;
 }
 
 const sceneSectors = (scene4: thps4.Scene): Set<number> =>
@@ -2057,6 +2068,11 @@ export function cmdConvert(args: Args): void {
         fs.writeFileSync(path.join(out, "careers", "thps4.json"), `${JSON.stringify(career, null, 2)}\n`);
         print(`career: careers/thps4.json - ${(career.levels as unknown[]).length} levels`);
     }
+    // (round NETSCOPE: THUGPRO's edits in network games only - the same levels converted again as every other mode plays
+    // them, --compat free-skate, their files the levels' own and those a network game has other its network variants -
+    // core level_port/mode_layers.ts)
+    if (args.compat === modeLayers.NETWORK_PROFILE && !args.oneView)
+        modeLayers.networkLayer(fileURLToPath(import.meta.url), args.argv, out, report);
     // (port decision D-144, the user 2026-12-18: in the career every level exactly as THPS4's - none of the profile's
     // edits, whatever entry made them: the same levels converted again with --compat none and the difference made the
     // career's layer - its nodes, scripts and collision; core level_port/career_source.ts)
@@ -2182,6 +2198,7 @@ export function main(argv: readonly string[] = process.argv.slice(2)): number {
             "thugpro-banners": { kind: "flag" },
             // no second conversion for the career (D-144: without it the career gets the profile's edits)
             "no-career-source": { kind: "flag" },
+            "one-view": { kind: "flag" },
             extra: { kind: "list" },
         },
         argv,
@@ -2210,7 +2227,9 @@ export function main(argv: readonly string[] = process.argv.slice(2)): number {
         thugproBanners: parsed.flags.get("thugpro-banners")!,
         extra: parsed.lists.get("extra")!,
         argv: [...argv],
-        careerSource: compatName !== "none" && !parsed.flags.get("no-career-source"),
+        compat: compatName,
+        careerSource: compatName === modeLayers.NETWORK_PROFILE && !parsed.flags.get("no-career-source"),
+        oneView: parsed.flags.get("one-view")!,
     };
     // (the install root or the game folder itself: C:\Games\THUG2 -> C:\Games\THUG2\Game - thug2-level-converter-core/lib/install.ts)
     args.thug2 = resolveInstall(args.thug2, "thug2");

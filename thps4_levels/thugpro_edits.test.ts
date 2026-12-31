@@ -293,3 +293,23 @@ test("applyEdits: a node THPS4's own scripts name keeps its name (round GOALSWEE
     applyEdits("Sch", { ...emptyEdits(), renames: { Old_Restart: "New_Restart" } }, converted, names, refs, []);
     assert.ok(converted.some((c) => (c.get("Name") as Name).value === qb.checksum("Old_Restart")));
 });
+
+test("applyEdits: free skate gets the edits to restarts only (round NETSCOPE)", () => {
+    const [converted, names] = level();
+    const [before] = level();
+    applyEdits("Test", { ...edits(), restartsOnly: true }, converted, names, { text: "", scripts: new Map() }, []);
+    const named = (list: readonly Struct[]) =>
+        new Map(list.map((n) => [names.get((n.get("Name") as Name).value)!, n] as const));
+    const [was, now] = [named(before), named(converted)];
+    // (the restarts: renamed and added; every other node as THPS4's)
+    assert.deepEqual([...now.keys()].filter((k) => !was.has(k)).sort(), [
+        "Add_Restart",
+        "New_Restart",
+        "Other_Restart",
+    ]);
+    assert.deepEqual(
+        [...was.keys()].filter((k) => !now.has(k)),
+        ["Old_Restart", "Named_Restart"],
+    );
+    for (const [k, n] of now) if (was.has(k)) assert.deepEqual(n, was.get(k), k);
+});

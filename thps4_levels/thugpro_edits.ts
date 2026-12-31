@@ -97,6 +97,7 @@ export interface LevelEdits {
     removed: string[];
     added: AddedNode[];
     duplicates: string[];
+    restartsOnly?: boolean; // (profile "free-skate": the edits to Restart nodes only - round NETSCOPE)
     // what extractEdits saw and left out (not data: THUGPRO's scripts' nodes, class changes...), for the report
     leftOut: string[];
 }
@@ -531,8 +532,9 @@ export function applyEdits(
     // (round CAREERSHOP3: and nothing of a node a network game never has - AbsentInNetGames, as THPS4 or TP-24 above left
     // it - is physical there: THUGPRO's removal of the Zoo's TRG_meerkat_10 and Hoffman's TRG_G_HighCombo_Pro, both
     // AbsentInNetGames in THPS4, changed no network game and took them out of free skate and the career)
+    const inScope = (node: Struct): boolean => !edits.restartsOnly || editEffects.restartNode(node);
     const physical = (node: Struct): boolean =>
-        editEffects.physicalNode(node, names, facts) && !node.hasFlag("AbsentInNetGames");
+        inScope(node) && editEffects.physicalNode(node, names, facts) && !node.hasFlag("AbsentInNetGames");
     const byName = new Map<number, Struct>();
     for (const n of converted) {
         const nm = n.get("Name");
@@ -575,6 +577,7 @@ export function applyEdits(
             (node.hasFlag("AbsentInNetGames") && !lower(f.remove).includes("absentinnetgames"));
         const applies = (flag: string): boolean => {
             const yes =
+                inScope(node) &&
                 editEffects.flagEditApplies(flag, node, names, facts) &&
                 (editEffects.NET_ONLY_FLAGS.has(flag.toLowerCase()) || !netAbsent);
             if (!yes) leftOut.add("flags");
@@ -588,6 +591,7 @@ export function applyEdits(
         return true;
     });
     each("trick objects", "TP-25", edits.tricks, (node, t) => {
+        if (!inScope(node)) return false;
         setFlag(node, "TrickObject", t.trick_object, names);
         if (t.cluster === null) node.remove("Cluster");
         else {

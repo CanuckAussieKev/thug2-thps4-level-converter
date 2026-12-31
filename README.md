@@ -17,7 +17,7 @@ what is converted and what isn't: [thps4_levels/README.md](thps4_levels/README.m
 Each pinned to a tagged commit in package.json (`git+https://git@github.com/...#<commit>`; one copy of each: every repository that uses one pins the same commit):
 
 - [thug2-level-converter-core](https://github.com/CanuckAussieKev/thug2-level-converter-core): THUG2's formats (scenes, collision, textures, archives, scripts), the level port's common steps. THPS4's own formats are read here.
-- [thug2-thugpro-compat](https://github.com/CanuckAussieKev/thug2-thugpro-compat): the THUGPRO compatibility profile (`--compat`): the register's THPS4 data - level names, network nodes, node edits, THUGPRO's own content by reference - and its port changes; `thps4_levels/thugpro_compare.ts --extract-thugpro` rewrites it (in a clone of that repository).
+- [thug2-thugpro-compat](https://github.com/CanuckAussieKev/thug2-thugpro-compat): the THUGPRO compatibility profile (`--compat`): the register's THPS4 data - level names, network nodes, node edits, THUGPRO's own content by reference - and its port changes; `thps4_levels/thugpro_compare.ts --extract-thugpro` rewrites it (in a clone of that repository). It acts in network games only: a level's files that differ there are written beside its own as `<name>_network.<...>` (core `level_port/mode_layers.ts`); every other mode plays the source game's level, with the profile's restarts and kill zones. `--one-view`: one set of files, as network games have them.
 
 ## Public API
 
