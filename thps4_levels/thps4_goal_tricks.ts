@@ -23,7 +23,6 @@
 //       - the streams they play (a trick's Stream: THPS4's and THUG2's Grind and air scripts play it on the skater).
 // A brought structure holds a local string (THPS4's trick names are %"..."), written as such by core's globalsNs.
 
-import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { checksum, Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 
