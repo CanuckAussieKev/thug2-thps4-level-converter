@@ -170,8 +170,7 @@
       "kind": "unreached script",
       "mechanism": "level: defined in the port, nothing reaches it",
       "max": {
-        "jnk": 2,
-        "thps4_skateshop": 1
+        "jnk": 2
       },
       "reason": "GAP: the port's entry point that runs it (a call, a node field, an engine hook) as THPS4's"
     },
