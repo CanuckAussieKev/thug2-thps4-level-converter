@@ -19,9 +19,7 @@
         "kon": 1,
         "lon": 1,
         "motox": 2,
-        "sch": 1,
         "sf2": 1,
-        "thps4_skateshop": 1,
         "zoo": 1
       },
       "reason": "GAP: bring the definitions THPS4 runs in the level (level script not brought)"
@@ -130,7 +128,7 @@
         "sch": 6,
         "sf2": 12,
         "thps4_skateshop": 1,
-        "zoo": 13
+        "zoo": 12
       },
       "reason": "GAP: the port's entry point that runs it (a call, a node field, an engine hook) as THPS4's"
     },
