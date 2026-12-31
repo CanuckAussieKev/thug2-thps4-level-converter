@@ -2474,8 +2474,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     names.set(checksum(thps4Pictures.LOAD_TEXTURE), thps4Pictures.LOAD_TEXTURE); // (round GOALTRICKS 2)
     names.set(checksum(thps4Pictures.UNLOAD_TEXTURE), thps4Pictures.UNLOAD_TEXTURE);
     names.set(checksum("reward_cash"), "reward_cash");
-    // (round SPECIALTRICK: and the globals holding a local string - THPS4's trick structures -, which globalsNs leaves out)
-    let text = tr.globalsNs() + goalTricks.localGlobalsNs(globals, tr.globals, names);
+    let text = tr.globalsNs();
     text += `${nodesName} = [\n${careerNodes.map((n) => `    ${qb.toNs(n, names, 1)}`).join("\n")}\n]\n`;
     let bytes = 0;
     for (const code of out.values()) bytes += code.length;

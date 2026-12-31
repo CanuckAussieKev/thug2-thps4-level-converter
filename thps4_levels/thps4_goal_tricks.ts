@@ -21,12 +21,10 @@
 //         animload_human - less THUG2's): the content pipeline's thps4_skater retargets them onto THUG2's skeleton
 //         from the career's skater_anims list, the level's load_level_anims loads them (thps4_rides.ts rideAnims);
 //       - the streams they play (a trick's Stream: THPS4's and THUG2's Grind and air scripts play it on the skater).
-// A brought structure holds a local string (THPS4's trick names are %"..."): core's globalsNs leaves every such global
-// out without a word - which is how THPS4's trick structures were lost and SF2's special goal crashed THUG2's goal
-// manager -, so the career writes them itself (localGlobalsNs: NeverScript's %"..." form).
+// A brought structure holds a local string (THPS4's trick names are %"..."), written as such by core's globalsNs.
 
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
-import { checksum, Local, Name, type QbValue, Struct, toNs } from "thug2-level-converter-core/level_port/qb.ts";
+import { checksum, Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 
 export const PARAMS = checksum("params");
@@ -211,49 +209,6 @@ export function codeStreams(code: Uint8Array): number[] {
             out.push(scriptPort.u32(toks[k + 2]![1]));
     });
     return out;
-}
-
-// Whether a value holds a local string (core's globalsNs leaves such a global out).
-export function hasLocal(value: QbValue): boolean {
-    if (value instanceof Local) return true;
-    if (Array.isArray(value)) return value.some(hasLocal);
-    if (value instanceof Struct) return value.entries.some(([, v]) => hasLocal(v));
-    return false;
-}
-
-// A value as NeverScript, local strings as %"..." (NeverScript's form - core's toNs writes '...', which it doesn't read).
-export function localNs(value: QbValue, names: ReadonlyMap<number, string>, indent = 0): string {
-    const pad = "    ".repeat(indent);
-    if (value instanceof Local) return `%"${value.text.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
-    if (Array.isArray(value)) {
-        if (!value.some(hasLocal)) return toNs(value, names, indent);
-        const inner = value.map((v) => `${pad}    ${localNs(v, names, indent + 1)}`).join("\n");
-        return `[\n${inner}\n${pad}]`;
-    }
-    if (value instanceof Struct) {
-        if (!hasLocal(value)) return toNs(value, names, indent);
-        const lines = value.entries.map(([key, v]) => {
-            const text = localNs(v, names, indent + 1);
-            return `${pad}    ${key === null ? text : `${qb.nameText(key.value, names)}=${text}`}`;
-        });
-        return `{\n${lines.join("\n")}\n${pad}}`;
-    }
-    return toNs(value, names, indent);
-}
-
-// The globals of `used` that hold a local string, as NeverScript (core's globalsNs writes the others).
-export function localGlobalsNs(
-    used: Iterable<number>,
-    globals: ReadonlyMap<number, QbValue>,
-    names: ReadonlyMap<number, string>,
-): string {
-    const lines: string[] = [];
-    for (const name of [...used].sort((a, b) => a - b)) {
-        const value = globals.get(name);
-        if (value === undefined || !hasLocal(value)) continue;
-        lines.push(`${qb.nameText(name, names)} = ${localNs(value, names)}`);
-    }
-    return lines.length ? `${lines.join("\n")}\n` : "";
 }
 
 export interface TrickAudit {

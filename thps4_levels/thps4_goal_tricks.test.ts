@@ -8,8 +8,6 @@ import {
     auditTricks,
     codeTrickRefs,
     isTrickStructure,
-    localGlobalsNs,
-    localNs,
     prefixScripts,
     resolvedTrick,
     resolveTrickRefs,
@@ -157,31 +155,6 @@ test("prefixScripts: THPS4's grind scripts under the prefix, also where THUG2 ha
 test("streamNames: a trick's Stream", () => {
     const grind = st([["Params", st([["Stream", n("GhettoTagGrind")]])]]);
     assert.deepEqual(streamNames(grind), [checksum("GhettoTagGrind")]);
-});
-
-test('localNs / localGlobalsNs: a global with a local string written in NeverScript\'s %"..." form', () => {
-    const names = new Map([
-        [checksum("thps4_Trick_DarkSlide"), "thps4_Trick_DarkSlide"],
-        [checksum("params"), "params"],
-        [checksum("Name"), "Name"],
-        [checksum("IsSpecial"), "IsSpecial"],
-        [checksum("Template"), "Template"],
-        [checksum("Template1"), "Template1"],
-        [checksum("Prefix"), "Prefix"],
-    ]);
-    assert.equal(localNs(new Local('a "b"'), names), '%"a \\"b\\""');
-    const text = localGlobalsNs(
-        [checksum("thps4_Trick_DarkSlide"), checksum("plain")],
-        new Map<number, never>([
-            [checksum("thps4_Trick_DarkSlide"), darkslide as never],
-            [checksum("plain"), st([["Prefix", "x"]]) as never],
-        ]),
-        names,
-    );
-    assert.match(text, /^thps4_Trick_DarkSlide = \{/);
-    assert.match(text, /Name=%"Darkslide"/);
-    assert.match(text, /Prefix="Trick_Darkslide"/);
-    assert.doesNotMatch(text, /plain/); // (no local string: core's globalsNs writes it)
 });
 
 test("auditTricks: every trick named is THUG2's, brought or missing", () => {
