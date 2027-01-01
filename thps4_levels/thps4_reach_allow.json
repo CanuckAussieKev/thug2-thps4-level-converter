@@ -50,14 +50,6 @@
     },
     {
       "kind": "unreached global",
-      "mechanism": "object: in the career's source scripts, nothing in the port reaches it",
-      "max": {
-        "lon": 1
-      },
-      "reason": "GAP: the port's entry point that runs it (a call, a node field, an engine hook) as THPS4's"
-    },
-    {
-      "kind": "unreached global",
       "mechanism": "profile_ped: in the career's source scripts, nothing in the port reaches it",
       "max": {
         "alc": 1,
