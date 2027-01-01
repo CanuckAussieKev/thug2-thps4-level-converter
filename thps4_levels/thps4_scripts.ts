@@ -34,7 +34,6 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { rewriteBouncyObjects } from "thug2-level-converter-core/level_port/bouncy_object.ts";
 import { recordDrops } from "thug2-level-converter-core/level_port/drop_audit.ts";
 import * as menuScreens from "thug2-level-converter-core/level_port/menu_screens.ts";
 import * as nodes from "thug2-level-converter-core/level_port/nodes.ts";
@@ -50,6 +49,7 @@ import { decodeLatin1, valueText } from "thug2-level-converter-core/lib/text.ts"
 import * as thugproKills from "thug2-thugpro-compat/thugpro_kills.ts";
 import { installPath } from "./install_path.ts";
 import type { Animal, Thps4Animals } from "./thps4_animals.ts";
+import * as thps4Bouncy from "./thps4_bouncy.ts";
 import * as thps4CareerModels from "./thps4_career_models.ts";
 import { fixGlyphs } from "./thps4_glyphs.ts";
 import * as thps4Jumps from "./thps4_jumps.ts";
@@ -516,6 +516,8 @@ export class Nodes {
     readonly sectors: ReadonlySet<number>;
     readonly assets: pedsCars.Thug2Assets;
     readonly collides: ReadonlySet<number>; // the collision objects' names (CollisionMode=Geometry needs one)
+    // (round THPS4DRIFT) the collision objects' boxes: the bouncy objects' sizes (thps4_bouncy.ts)
+    collisionBoxes: thps4Bouncy.CollisionBoxes = new Map();
     readonly movingNames: ReadonlySet<number>; // nodes peds_cars.ts made again (peds, cars)
     readonly pedPaths: ReadonlySet<number>; // array indices of the waypoints peds_cars.ts made again
     readonly vehicleModels: ReadonlyMap<number, VehicleModel>; // the Vehicles kept: their THUG2 model (vehicle_models.ts)
@@ -647,8 +649,7 @@ export class Nodes {
 
     // (round C4VEH) The career's bouncy objects keep THPS4's CollideScript - the script THPS4 runs on the object when the
     // skater knocks it: Alcatraz's tour counts its three kegs so (alc_Race2_HitBottle) - with its params, the last
-    // non-empty CollideScriptParams (THPS4's nodes repeat the key), as THUG2's CallbackParams: THUG2's rigid body runs
-    // CollideScript with them (rigidbody_component.cpp, as THUG2's Australia's tables, AU_Table_Knock). The career takes
+    // non-empty CollideScriptParams (THPS4's nodes repeat the key), as THUG2's CallbackParams. The career takes
     // it off again when the script isn't brought (thps4_career.ts). Round C4RULES: free skate the same (convert() takes it
     // off when not brought) - it was left out there, the level's own knock scripts lost.
     private collideEntries(node: Struct): qb.Entry[] {
@@ -704,25 +705,23 @@ export class Nodes {
                 return this.leftOut("level objects without a sector");
             }
             if (node.hasFlag("Bouncy")) {
-                // (round FIX: THPS4's bouncy props - cans, cones, signs, hurdles - stay THUG2's bouncy objects, as THUGPRO's
-                // ports have them: THUG2 makes a LevelObject with the Bouncy flag a rigid body - composite object +
-                // bouncyobj_add_components: suspend, rigidbody, model, sound - src/engine/objects/node_objects.cpp
-                // create_node_object 0x00468EC0; without it a game object that draws and, without CollisionMode, doesn't
-                // collide. CollisionMode kept as THPS4 and THUGPRO have it - the rigid body doesn't read it. THPS4's own Type kept (a tag only: entity.cpp). THPS4's bounce fields - Bounciness, Gravity,
-                // UpMagnitude, ConstRot, BounceRot, HitSound... - THUG2 doesn't read; its CollideScript / BounceScript
-                // (rigidbody_component.cpp) name THPS4 scripts this port doesn't bring along: left out.)
+                // (round THPS4DRIFT: THPS4's bouncy object, its parameters in SourceBouncy - thps4_bouncy.ts; a THUG2
+                // rigid body before: a LevelObject with the Bouncy flag, whose body the engine swaps for it. Round FIX:
+                // without the flag a game object that only draws. CollisionMode as THPS4 has it where its collision has
+                // faces: the skater collides with it too. THPS4's own Type kept (a tag only: entity.cpp). Its
+                // CollideScript runs at a knock, as THPS4's: collideEntries.)
                 this.count("bouncy objects");
                 const type = node.get("Type");
+                const box = this.collisionBoxes.get(name.value);
                 return this.made(
                     node,
                     [
                         ...this.base(node, "LevelObject"),
-                        ...this.collision(node),
+                        ...(box?.faces
+                            ? ([[key(n, "CollisionMode"), key(n, "Geometry")]] as qb.Entry[])
+                            : this.collision(node)),
                         [null, key(n, "Bouncy")],
-                        // (round BOUNCEALL: THPS4's bouncy object ran its CollideScript only for a hit at rest, not again
-                        // while it was still bouncing - THPS4.exe 0x004981A0, state +0x712 != 2; THUG2's rigid body runs it
-                        // at every push, again after its 1/12 s pusher pause. The engine reads this flag per body.)
-                        [null, key(n, "CollideScriptAtRestOnly")],
+                        [key(n, "SourceBouncy"), thps4Bouncy.sourceBouncy(node, box, (text) => key(n, text))],
                         [key(n, "Type"), type instanceof Name ? type : key(n, "Normal")],
                         [key(n, "SuspendDistance"), 0],
                         [key(n, "lod_dist1"), 10000],
@@ -1119,6 +1118,7 @@ export interface ConvertOptions {
     neverCreated?: boolean;
     emptyRestartScripts?: boolean;
     goalObjects?: ReadonlySet<number>; // (TP-73) goal pick-ups kept for THUGPRO's goal scripts
+    collisionBoxes?: thps4Bouncy.CollisionBoxes; // (round THPS4DRIFT) the collision objects' boxes
     killKey?: string; // (TP-76) THUGPRO's load key of the level: its kill zones (thugpro_kills.ts)
     animals?: Thps4Animals | null; // (round C4ANIMALS) THPS4's animals as themselves (thps4_animals.ts)
     // (rounds C4ANIMALS, C4RULES2) the ped animation commands (Obj_PlayAnim, Obj_CycleAnim, Obj_WaitAnimFinished) kept
@@ -1196,6 +1196,7 @@ export function convert(
         collides,
     );
     made.goalObjects = options.goalObjects ?? new Set();
+    made.collisionBoxes = options.collisionBoxes ?? new Map(); // (round THPS4DRIFT)
     // (round T4PEDS: THPS4's generic ped under THPS4's names - its files' scripts and globals, and every name of them in
     // the level's and the models' scripts: thps4_ped_scripts.ts)
     const peds = port.pedScripts(names, options.taken);
@@ -1225,8 +1226,7 @@ export function convert(
     // (round FLOATGOAL: the Vehicles' models' scripts - each model's once)
     const modelSources = [...new Set([...(options.modelScripts?.values() ?? [])].map((m) => m.source))];
     for (const s of modelSources) for (const [k, v] of s.names) if (!names.has(k)) names.set(k, v);
-    // (round GOALSWEEP: THPS4's bouncy objects' own commands as the rigid bodies' - core bouncy_object.ts)
-    const [sources] = rewriteBouncyObjects([...port.sources, ...levelSources, ...modelSources]);
+    const sources = [...port.sources, ...levelSources, ...modelSources];
     // (round C4PEDANIM: THPS4's RunScriptOnObject spawns the script on the object - thps4_run_on_object.ts)
     spawnOnObjects(sources);
     names.set(checksum("Obj_SpawnScript"), "Obj_SpawnScript");

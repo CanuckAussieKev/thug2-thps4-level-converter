@@ -271,7 +271,8 @@ test("a THPS4 bouncy LevelObject stays a bouncy object, with its Type (round FIX
     );
     const out = made.convert(hurdle)!;
     assert.equal(out.hasFlag("Bouncy"), true);
-    assert.equal(out.hasFlag("CollideScriptAtRestOnly"), true); // (BOUNCEALL: THPS4's bouncy object's rule)
+    assert.ok(out.get("SourceBouncy") instanceof qb.Struct); // (THPS4DRIFT: THPS4's bouncy object - thps4_bouncy.ts)
+    assert.equal(out.hasFlag("CollideScriptAtRestOnly"), false);
     assert.equal(out.hasFlag("CreatedAtStart"), true);
     assert.deepEqual(out.get("Type"), k("Bouncy_TrashCan"));
     assert.deepEqual(out.get("CollisionMode"), k("Geometry"));
@@ -280,7 +281,7 @@ test("a THPS4 bouncy LevelObject stays a bouncy object, with its Type (round FIX
     assert.deepEqual(made.objects.get(qb.checksum("Hurdle01")), [BOUNCY, true]);
     const other = made.convert(plain)!;
     assert.equal(other.hasFlag("Bouncy"), false);
-    assert.equal(other.hasFlag("CollideScriptAtRestOnly"), false);
+    assert.equal(other.get("SourceBouncy"), undefined);
     assert.deepEqual(other.get("Type"), k("Normal"));
 });
 

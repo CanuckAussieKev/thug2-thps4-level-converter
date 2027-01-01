@@ -15,6 +15,7 @@ import {
     careerMode,
     careerProvided,
     droppedLevelScripts,
+    engineNamedLists,
     goalWrapperCallFlags,
     goalWrapperCalls,
     KEPT_IN,
@@ -595,16 +596,32 @@ test("namedAnims / animRewrites (round C4ANIM): random choices checked, passed-i
     assert.equal(play(passed), null);
 });
 
-test("proAnimLists: each goal's lists as THPS4 finds them - <goal>_<type>, <pro>_goal_<type>, generic - or none", () => {
+test("proAnimLists: THPS4's lists of the goals' pros and alternates and its generic one, prefixed - or an empty one", () => {
     const S = (n: string) => checksum(n);
     const bodies = new Map<number, Tok[]>([
-        [S("sch_career_goals"), [NL, nm("thps4_AddGoal_Tetris"), op(0x03), nm("pro"), EQ, str("Tony"), op(0x04), NL]],
+        [
+            S("sch_career_goals"),
+            [
+                NL,
+                nm("thps4_AddGoal_Tetris"),
+                op(0x03),
+                nm("pro"),
+                EQ,
+                str("Tony"),
+                nm("alternate_pro"),
+                EQ,
+                str("Jamie"),
+                op(0x04),
+                NL,
+            ],
+        ],
         [S("pro_waits"), [NL, nm("RunScriptOnObject"), op(0x03), nm("type"), EQ, str("wait"), op(0x04), NL]],
         [S("pro_talks"), [NL, nm("RunScriptOnObject"), op(0x03), nm("type"), EQ, str("Talking"), op(0x04), NL]],
     ]);
     const list = [new Struct([[new Name(S("anims")), [new Name(S("Idle"))]]])];
     const globals = new Map<number, unknown>([
         [S("thps4_tony_goal_wait"), new Name(S("thps4_street_wait"))],
+        [S("jamie_goal_wait"), list],
         [S("thps4_street_wait"), list],
         [S("thps4_generic_pro_anims_wait"), list],
     ]);
@@ -619,9 +636,22 @@ test("proAnimLists: each goal's lists as THPS4 finds them - <goal>_<type>, <pro>
     assert.deepEqual(
         [...out.values()].map(([n, v]) => [n, v instanceof Name ? v.value : v]),
         [
-            ["sch_goal_tetris_talking", []],
-            ["sch_goal_tetris_wait", S("thps4_tony_goal_wait")],
+            ["thps4_generic_pro_anims_talking", []],
+            ["thps4_tony_goal_wait", S("thps4_street_wait")],
+            ["thps4_jamie_goal_wait", S("jamie_goal_wait")],
+            ["thps4_generic_pro_anims_wait", list],
         ],
+    );
+});
+
+test("engineNamedLists: a list declared as the career's copy is found by the name the engine formats (round THPS4DRIFT)", () => {
+    const lists = new Map<number, [string, never[]]>([
+        [1, ["thps4_generic_pro_anims_wait", []]],
+        [2, ["sch_goal_kill_midgoal", []]],
+    ]);
+    assert.equal(
+        engineNamedLists(lists, (name) => (name === 1 ? "thps4_global_thps4_generic_pro_anims_wait" : null)),
+        "thps4_generic_pro_anims_wait = thps4_global_thps4_generic_pro_anims_wait\n",
     );
 });
 

@@ -21,7 +21,6 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { rewriteBouncyObjects } from "thug2-level-converter-core/level_port/bouncy_object.ts";
 import { openFlag } from "thug2-level-converter-core/level_port/career_save.ts";
 import { recordDrop } from "thug2-level-converter-core/level_port/drop_audit.ts";
 import * as nodes from "thug2-level-converter-core/level_port/nodes.ts";
@@ -33,6 +32,7 @@ import { resolveInstall } from "thug2-level-converter-core/lib/install.ts";
 import { decodeLatin1, valueText } from "thug2-level-converter-core/lib/text.ts";
 import { installPath } from "./install_path.ts";
 import type { Thps4Animals } from "./thps4_animals.ts";
+import type { CollisionBoxes } from "./thps4_bouncy.ts";
 import * as thps4CareerModels from "./thps4_career_models.ts";
 import * as thps4Cash from "./thps4_cash.ts";
 import { fixGlyphs } from "./thps4_glyphs.ts";
@@ -952,14 +952,18 @@ export function proAnimTypes(bodies: Iterable<readonly scriptPort.Tok[]>): strin
     return [...out].sort();
 }
 
-// Each goal's pro animation lists as THPS4 finds them, for THUG2 to find first. THUG2's GoalManager_GetGoalAnimations
-// (0x0055A470, ObjectiveNpc 0x0055F270) and THPS4's (its exe formats "%s_goal_%s" and "generic_pro_anims_%s" alike)
-// look for the list <goal name>_<type>, then <pro>_goal_<type>, then take generic_pro_anims_<type> found or not. THUG2
-// has lists of THPS4's names playing its own animations (Tony_goal_wait: Ped_CopClipboard1-4) that THPS4's people
-// haven't, so the career names, per goal and type, THPS4's list (renamed with PREFIX, as the file's other globals):
-// `<level>_goal_<type>_<list type> = thps4_<THPS4's list>`, or an empty list where THPS4 found none (its generic name
-// undefined: nothing played, as THPS4 - GenericProTalking's "talking"). The goals: the wrappers the goals script
-// `root` calls (through the scripts it calls) and their `pro="<name>"`. Returns name -> [its text, its value].
+// The pro animation lists as THPS4 finds them, for THUG2 to find. THUG2's GoalManager_GetGoalAnimations (0x0055A470,
+// ObjectiveNpc 0x0055F270) and THPS4's (its exe formats "%s_goal_%s" and "generic_pro_anims_%s" alike) look for the
+// list <goal name>_<type>, then <pro>_goal_<type>, then take generic_pro_anims_<type> found or not. The pro is the one
+// giving the goal as it is asked: the goal's `pro`, or - to the skater who is that pro - its `alternate_pro`, or none
+// (round THPS4DRIFT: each goal's list was once settled here from its `pro`, so Tony Hawk met a second Tony Hawk
+// waiting as himself, where THPS4's waits with the generic list). THUG2 has lists of THPS4's names playing its own
+// animations (Tony_goal_wait: Ped_CopClipboard1-4) that THPS4's people haven't, so the career has THPS4's under
+// PREFIX + their name, which the engine finds in a career that has the type's generic list (src/game/goals/goal_ped.cpp):
+// every goal's own list under its own name, every pro's and alternate's THPS4 has, and the generic one - an empty list
+// where THPS4's is undefined (nothing played, as THPS4 - GenericProTalking's "talking"). The goals: the wrappers the
+// goals script `root` calls (through the scripts it calls), their `pro="<name>"` and `alternate_pro="<name>"`.
+// Returns name -> [its text, its value].
 export function proAnimLists(
     root: number,
     bodies: ReadonlyMap<number, readonly scriptPort.Tok[]>,
@@ -968,8 +972,8 @@ export function proAnimLists(
     careerBodies: readonly (readonly scriptPort.Tok[])[],
     level: string,
 ): Map<number, [string, qb.QbValue]> {
-    const proKey = checksum("pro");
-    const goals = new Map<string, string | null>(); // goal type (lower) -> pro
+    const proKeys: ReadonlySet<number> = new Set(["pro", "alternate_pro"].map(checksum));
+    const goals = new Map<string, Set<string>>(); // goal type (lower) -> the pros who may give it
     const seen = new Set<number>();
     const walk = (script: number): void => {
         if (seen.has(script)) return;
@@ -981,22 +985,32 @@ export function proAnimLists(
             if (lineStart) {
                 command = t.name() ?? 0;
                 const type = wrapperTypes.get(command);
-                if (type !== undefined && !goals.has(type.toLowerCase())) {
-                    let pro: string | null = null;
+                if (type !== undefined) {
+                    const pros = goals.get(type.toLowerCase()) ?? new Set<string>();
+                    goals.set(type.toLowerCase(), pros);
                     // (the statement's tokens: its structure may span lines)
                     for (let j = k + 1, depth = 0; j + 2 < body.length; j++) {
                         if (body[j]!.t === 0x03) depth += 1;
                         else if (body[j]!.t === 0x04) depth -= 1;
                         else if (depth <= 0 && scriptPort.EOL.includes(body[j]!.t)) break;
                         const v = body[j + 2]!;
-                        if (body[j]!.name() === proKey && body[j + 1]!.t === 0x07 && (v.t === 0x1b || v.t === 0x1c)) {
+                        const key = body[j]!.name();
+                        if (
+                            key !== null &&
+                            proKeys.has(key) &&
+                            body[j + 1]!.t === 0x07 &&
+                            (v.t === 0x1b || v.t === 0x1c)
+                        ) {
                             const end = v.p.indexOf(0);
-                            pro = v.p.subarray(0, end < 0 ? v.p.length : end).toString("latin1");
-                            break;
+                            pros.add(
+                                v.p
+                                    .subarray(0, end < 0 ? v.p.length : end)
+                                    .toString("latin1")
+                                    .toLowerCase(),
+                            );
                         }
                     }
-                    goals.set(type.toLowerCase(), pro);
-                } else if (type === undefined && bodies.has(command)) walk(command);
+                } else if (bodies.has(command)) walk(command);
             }
         });
     };
@@ -1006,28 +1020,42 @@ export function proAnimLists(
         for (let hops = 0; value instanceof Name && hops < 8; hops++) value = globals.get(value.value);
         return Array.isArray(value);
     };
-    const find = (candidates: string[]): number | null => {
-        for (const c of candidates) {
-            for (const n of [c, PREFIX + c]) if (isList(checksum(n))) return checksum(n);
-        }
-        return null;
-    };
     const out = new Map<number, [string, qb.QbValue]>();
-    const types = proAnimTypes(careerBodies);
-    for (const [type, pro] of goals) {
-        const goal = `${level}_goal_${type}`;
-        for (const t of types) {
-            const found = find([
-                `${goal}_${t}`,
-                ...(pro === null ? [] : [`${pro}_goal_${t}`]),
-                `generic_pro_anims_${t}`,
-            ]);
-            const name = `${goal}_${t}`;
-            if (found === checksum(name)) continue; // (the level's own list of the name: brought as it is)
-            out.set(checksum(name), [name, found === null ? [] : new Name(found)]);
+    const add = (name: string, value: qb.QbValue): void => void out.set(checksum(name), [name, value]);
+    // (THPS4's list `name`, as the sources have it - renamed or not - under PREFIX + name)
+    const bring = (name: string): boolean => {
+        const renamed = checksum(PREFIX + name);
+        if (isList(renamed)) add(PREFIX + name, globals.get(renamed)!);
+        else if (isList(checksum(name))) add(PREFIX + name, new Name(checksum(name)));
+        else return false;
+        return true;
+    };
+    for (const t of goals.size ? proAnimTypes(careerBodies) : []) {
+        for (const [type, pros] of goals) {
+            const goal = `${level}_goal_${type}_${t}`;
+            if (isList(checksum(goal))) add(goal, globals.get(checksum(goal))!);
+            else if (isList(checksum(PREFIX + goal))) add(goal, new Name(checksum(PREFIX + goal)));
+            for (const pro of pros) bring(`${pro}_goal_${t}`);
         }
+        if (!bring(`generic_pro_anims_${t}`)) add(`${PREFIX}generic_pro_anims_${t}`, []);
     }
     return out;
+}
+
+// The lists under the names the engine makes up (proAnimLists'), where the translation declares them as the career's own
+// copies (core scopedGlobalName: `thps4_global_<name>`, every script's reference renamed - not the engine's, which
+// formats the name): each `<name> = <its copy>`. Without them no goal's list was found since those copies, and every
+// waiting pro played THUG2's of the name.
+export function engineNamedLists(
+    lists: ReadonlyMap<number, readonly [string, qb.QbValue]>,
+    copyOf: (name: number) => string | null,
+): string {
+    return [...lists]
+        .flatMap(([name, [text]]) => {
+            const copy = copyOf(name);
+            return copy === null ? [] : [`${text} = ${copy}\n`];
+        })
+        .join("");
 }
 
 // The scripts a value's `script_name=<script>` entries name (an alias's list followed).
@@ -1212,6 +1240,7 @@ export interface CareerInput {
     array: readonly qb.QbValue[]; // THPS4's node array
     names: Map<number, string>;
     sectors: ReadonlySet<number>;
+    collisionBoxes?: CollisionBoxes; // (round THPS4DRIFT) the collision objects' boxes: the bouncy objects' sizes
     converted: readonly Struct[]; // the free-skate level's nodes (and its peds and cars)
     // the Vehicles whose THPS4 model THUG2 has (vehicle_models.ts): the career's cars made as the level's are
     vehicleModels?: ReadonlyMap<number, thps4Scripts.VehicleModel> | undefined;
@@ -1311,12 +1340,11 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     const modelSources = [
         ...new Map([...(input.modelScripts?.values() ?? [])].map((m) => [m.file, m.source])).values(),
     ];
-    // (round GOALSWEEP: the bouncy objects' own commands as the rigid bodies' - core bouncy_object.ts)
-    const [sources] = rewriteBouncyObjects([
+    const sources = [
         ...input.files.map((f) => new scriptPort.Source(fixGlyphs(f.data), f.label)),
         ...input.levelFiles.map((p) => new scriptPort.Source(fixGlyphs(fs.readFileSync(p)), "level")),
         ...modelSources,
-    ]);
+    ];
     for (const s of sources) for (const [k, v] of s.names) if (!names.has(k)) names.set(k, v);
     // (round REACH-T4NODES2, D-151: THPS4's own particle textures by their own names, in every translation of its scripts)
     const textureRenames = thps4ParticleTextures.ownTextureRenames(port.sources);
@@ -1375,6 +1403,7 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
         input.vehicleModels ?? new Map(),
     );
     made.career = true;
+    made.collisionBoxes = input.collisionBoxes ?? new Map(); // (round THPS4DRIFT)
     // (round GOALITEMS: the goal objects draw THPS4's own models - thps4_career_models.ts OwnModels)
     const ownModels = new thps4CareerModels.OwnModels(port.vehicles);
     made.ownModel = (m) => ownModels.path(m);
@@ -1739,8 +1768,8 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     }
     if (killZoneLevel.length)
         report.push(`kill zones run as THPS4's: ${killZoneLevel.length} trigger scripts translated again`);
-    // (round C4ANIM: each goal's pro animation lists as THPS4 finds them - proAnimLists -, under the names THUG2's
-    // GoalManager_GetGoalAnimations looks for first; the scripts their entries run (script_name) on the pro)
+    // (round C4ANIM: the goals' pro animation lists as THPS4 finds them - proAnimLists -, under the names the engine's
+    // GoalManager_GetGoalAnimations looks for in a career; the scripts their entries run (script_name) on the pro)
     const proLists = proAnimLists(
         checksum(goalsScript),
         bodies,
@@ -2475,6 +2504,10 @@ export function careerLevel(input: CareerInput): CareerLevel | null {
     names.set(checksum(thps4Pictures.UNLOAD_TEXTURE), thps4Pictures.UNLOAD_TEXTURE);
     names.set(checksum("reward_cash"), "reward_cash");
     let text = tr.globalsNs();
+    text += engineNamedLists(proLists, (name) => {
+        const copy = tr.scopeOf(name);
+        return copy === null ? null : qb.nameText(copy, names);
+    });
     text += `${nodesName} = [\n${careerNodes.map((n) => `    ${qb.toNs(n, names, 1)}`).join("\n")}\n]\n`;
     let bytes = 0;
     for (const code of out.values()) bytes += code.length;

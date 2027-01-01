@@ -57,6 +57,7 @@ import { installPath } from "./install_path.ts";
 import * as soundClash from "./sound_clash.ts";
 import * as thps4 from "./thps4.ts";
 import { Thps4Animals } from "./thps4_animals.ts";
+import { collisionBoxes } from "./thps4_bouncy.ts";
 import * as thps4Cameras from "./thps4_cameras.ts";
 import * as thps4Career from "./thps4_career.ts";
 import { fixGlyphs } from "./thps4_glyphs.ts";
@@ -1209,6 +1210,7 @@ export function cmdConvert(args: Args): void {
                     emptyRestartScripts: portChange("empty_restart_scripts", base), // (PC-THPS4-9)
                     // (TP-73: the pick-ups THUGPRO's goal scripts name)
                     ...(tpGoalNodes !== null ? { goalObjects: tpGoalNodes } : {}),
+                    collisionBoxes: collisionBoxes(col4.objects), // (round THPS4DRIFT: thps4_bouncy.ts)
                     killKey: load, // (TP-76)
                     modelScripts, // (round FLOATGOAL)
                     taken: peopleNames, // (round T4PEDS: THPS4's generic ped's renames - Port.pedScripts)
@@ -1614,6 +1616,7 @@ export function cmdConvert(args: Args): void {
                 names: new Map(names),
                 sectors: sceneSectors(scene4),
                 converted: [...converted, ...moving],
+                collisionBoxes: collisionBoxes(col4.objects), // (round THPS4DRIFT: thps4_bouncy.ts)
                 vehicleModels, // (round C4COMBO: the goals' cars - College's Viper - made as the level's are)
                 // (round FLOATGOAL: their models' scripts - a Source of the career's own)
                 modelScripts: careerModelScripts,

@@ -60,8 +60,6 @@ export const RENAMED: Readonly<Record<string, string>> = {
     objectinradius: "skaterinradius",
     objectoutofradius: "skateroutofradius",
     objectinavoidradius: "skaterinavoidradius",
-    rigidbody_setvelocities: "bouncyobj_go",
-    rigidbody_disableplayercollision: "bouncyobj_playercollisionoff",
 };
 
 export interface Loss {

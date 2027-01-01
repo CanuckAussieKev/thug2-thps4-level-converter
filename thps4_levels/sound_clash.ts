@@ -35,6 +35,8 @@ export interface Word {
 const EQUALS = 0x07;
 const PARAM = 0x2d; // `<name>`: a parameter's value
 const COLON = 0x42; // object:command
+// (round THPS4DRIFT) the fields of a bouncy object's node that name its sounds (thps4_bouncy.ts SourceBouncy)
+const SOUND_FIELDS: ReadonlySet<number> = new Set(["HitSound", "BounceSound"].map((f) => checksum(f)));
 const ENDS = [...EOL, 0x24, 0x04, 0x06]; // line ends, endscript, } and ]
 // what may stand before a command's first unnamed argument besides the command: a RANDOM's choice list and its jumps
 const CHOICE = [0x2e, 0x2f, 0x37, 0x40, 0x41, 0x47, 0x48, 0x49];
@@ -244,6 +246,14 @@ export function soundRefs(
         for (let j = i + 1; j < words.length && !ENDS.includes(words[j]!.t); j++)
             if (words[j]!.t === 0x16 && argument(words, i, j) && words[j + 1]?.t !== EQUALS) refs.add(j);
     }
+    for (let i = 0; i + 2 < words.length; i++)
+        if (
+            words[i]!.t === 0x16 &&
+            SOUND_FIELDS.has(nameOf(words[i]!)) &&
+            words[i + 1]!.t === EQUALS &&
+            words[i + 2]!.t === 0x16
+        )
+            refs.add(i + 2);
     for (const c of [...calls(words, known), ...structCalls(words, known)]) {
         const mine = params.get(c.head);
         if (mine !== undefined) for (const p of c.pairs) if (!p.param && mine.has(p.key)) refs.add(p.at);
